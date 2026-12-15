@@ -12,8 +12,8 @@ const completed = {
 	opiPerformance: { bodyTps: { 0: 2 } },
 };
 const initial = source({ messages: [user, completed, result], streaming: true });
-function render(source: TranscriptSource, entryIds = ["user", "checked", "result"], prunedToolCallIds = new Set<string>()) {
-	return renderRoot(createElement(Transcript, { source, entryIds, prunedToolCallIds }));
+function render(source: TranscriptSource, entryIds = ["user", "checked", "result"]) {
+	return renderRoot(createElement(Transcript, { source, entryIds }));
 }
 
 describe("当前轮次中的稳定内容", () => {
@@ -56,7 +56,7 @@ describe("当前轮次中的稳定内容", () => {
 		expect(document.querySelector(".reply-counts")?.textContent).toContain("1 次失败");
 	});
 
-	it("追加消息和裁剪工具结果后，已完成正文的速度与工具展开状态保持不变", async () => {
+	it("同一轮追加工具调用后，已完成正文的速度与工具展开状态保持不变", async () => {
 		await render(initial);
 		expect(document.querySelector('[data-entry-id="checked"]')?.closest(".reply-body")
 			?.querySelector(".reply-metrics")?.textContent).toContain("速度 2.0 tok/s");
@@ -64,14 +64,12 @@ describe("当前轮次中的稳定内容", () => {
 		const summary = document.querySelector(".activity-summary");
 		const output = document.querySelector(".activity-body pre");
 		expect(output?.textContent).toContain("file content");
-		const updated = { ...initial,
-			messages: [...initial.messages, assistant([{ type: "text", text: "新说明" }, { ...call, id: "next" }])] };
-		await render(updated, ["user", "checked", "result", "next-entry"], new Set([call.id]));
+		const messages = [...initial.messages, assistant([{ type: "text", text: "新说明" }, { ...call, id: "next" }])];
+		await render({ ...initial, messages }, ["user", "checked", "result", "next-entry"]);
 		expect(document.querySelector('.reply-body [data-entry-id="checked"] .streaming-markdown > p')?.textContent).toBe("已检查组件");
 		const metrics = document.querySelector('[data-entry-id="checked"]')?.closest(".reply-body")?.querySelector(".reply-metrics");
 		expect(metrics?.textContent).toContain("速度 2.0 tok/s");
 		expect(metrics?.textContent).toContain("输出");
-		expect(document.querySelector(".pruned-text-active")).not.toBeNull();
 		expect(document.querySelector(".activity-summary")).toBe(summary);
 		expect(summary?.getAttribute("aria-expanded")).toBe("true");
 		expect(document.querySelector(".activity-body pre")).toBe(output);

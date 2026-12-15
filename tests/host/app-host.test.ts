@@ -290,7 +290,7 @@ describe("会话宿主", () => {
 		const manager = SessionManager.create(cwd);
 		const userId = manager.appendMessage({ role: "user", content: "原始问题", timestamp: 1 }).id;
 		const replyId = manager.appendMessage(assistant([{ type: "text", text: "废弃尝试" }], "error")).id;
-		manager.omitFromContext(replyId);
+		manager.appendContextEdits([{ targetId: replyId, replacement: null }]);
 		appendPiReplacement(manager, userId, "模型实际问题");
 		const file = manager.getSessionFile();
 		await host.dispatch({ action: "openSession", path: file }, null);
@@ -817,6 +817,21 @@ describe("会话宿主", () => {
 		await dispatchCurrent(host, { action: "dialog", id: dialog.id, value: "Allow once" });
 		await task;
 		expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("GUI SDK result\n");
+	});
+
+	it("回复期间连续提交两次 /prune force，工具执行结束后只裁剪一次", async () => {
+		const reply = deferred<ModelResponse>();
+		firstTool = reply.promise;
+		const task = dispatchCurrent(host, prompt("读取并写入"));
+		await expect.poll(() => chatRequests.length).toBe(1);
+		const prune = () => dispatchCurrent(host, prompt("/prune force"));
+		const commands = [prune(), prune()];
+		reply.resolve({ tool: "read", args: { path: "input.txt" } });
+		await Promise.all([task, ...commands]);
+		const notices = events.findLast(event => event.type === "notices")?.value;
+		expect(notices?.slice(-2)).toMatchObject([
+			{ text: expect.stringContaining("Force-pruned 2 calls") }, { text: "No completed tool transactions to prune." },
+		]);
 	});
 
 	it("暂停后工作目录暂时不可用，目录恢复后仍可继续", async () => {

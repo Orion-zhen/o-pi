@@ -98,7 +98,7 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 				{located.preview && <div className="toolbar" role="status">正在只读预览历史分支或已压缩消息<Button variant="outline" onClick={() => { clearLocation(); requestAnimationFrame(transcript.followLatest); }}>返回当前会话</Button></div>}
 				<FileLinksContext value={fileLinks}><DisclosureMemoryContext value={view.disclosures}>
 					<MessageActionsProvider entries={located.entriesById} visible={snapshot !== null && !panels.sessionPanelOpen} send={send}>
-						<Transcript source={source} entryIds={located.entryIds} prunedToolCallIds={located.prunedToolCallIds} notices={inlineNotices} />
+						<Transcript source={source} entryIds={located.entryIds} notices={inlineNotices} />
 					</MessageActionsProvider>
 				</DisclosureMemoryContext></FileLinksContext>
 			</Fade>}

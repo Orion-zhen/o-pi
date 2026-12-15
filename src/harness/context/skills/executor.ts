@@ -1,6 +1,6 @@
+import { contentText } from "@earendil-works/pi-ai";
 import type { EntryWriter } from "../../session/contracts.ts";
 import { loadSkill } from "./loader.ts";
-import { findVisibleToolCallIds } from "../prune/state.ts";
 import { loadedSkillsByName } from "./state.ts";
 import { SKILL_CONTEXT_ENTRY, type IndexedSkill, type SkillCandidate, type SkillLoadEntry, type SkillLoadResult } from "./types.ts";
 
@@ -41,23 +41,24 @@ export async function executeSkillLoad(
 		...disclosure, name, path, root, scope, contentHash,
 		...(source.id !== undefined && { remoteWorkspace: source.id }),
 	};
-	const deduplicated = hasCurrentDisclosure(manager, entry);
-	if (!deduplicated) pi.appendEntry(SKILL_CONTEXT_ENTRY, entry);
-
 	const logicalRoot = `skill://${name}`;
 	const header = `<invoked_skill root="${logicalRoot}"/>`;
-	const disclosed = deduplicated ? "" : body;
+	const content = body ? `${header}\n\n${body}` : header;
+	const deduplicated = hasCurrentDisclosure(manager, entry, content);
+	if (!deduplicated) pi.appendEntry(SKILL_CONTEXT_ENTRY, entry);
 	return {
-		content: disclosed ? `${header}\n\n${disclosed}` : header,
-		details: { name, root: logicalRoot, scope, contentHash, loadedBy: invocation.loadedBy, deduplicated, chars: disclosed.length },
+		content: deduplicated ? header : content,
+		details: { name, root: logicalRoot, scope, contentHash, loadedBy: invocation.loadedBy, deduplicated, chars: deduplicated ? 0 : body.length },
 	};
 }
 
-function hasCurrentDisclosure(manager: SkillSession, skill: SkillLoadEntry): boolean {
+function hasCurrentDisclosure(manager: SkillSession, skill: SkillLoadEntry, content: string): boolean {
 	const branch = manager.getBranch();
 	const current = loadedSkillsByName(branch).get(skill.name);
 	if (!current || current.contentHash !== skill.contentHash || current.path !== skill.path || current.root !== skill.root
 		|| current.remoteWorkspace !== skill.remoteWorkspace || current.scope !== skill.scope) return false;
 	if (current.loadedBy === "manual") return true;
-	return findVisibleToolCallIds(manager.buildSessionProjection().messages, branch).has(current.toolCallId);
+	// context_edit 可以替换结果正文而保留原始 details。
+	return manager.buildSessionProjection().messages.some(message => message.role === "toolResult"
+		&& message.toolCallId === current.toolCallId && contentText(message.content) === content);
 }

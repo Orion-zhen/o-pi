@@ -10,7 +10,7 @@
 | `/skill:<名称> [任务]` | 加载成功后才处理任务。任务可展开一次模板，不会再次加载技能 |
 | `/<模板名> [参数]` | 展开[提示词模板](../harness/context/templates.md) |
 | `/compact [要求]` | [压缩上下文](../harness/session.md#压缩与重试)，可指定摘要要求 |
-| `/prune [force\|restore]` | 评估是否[裁剪工具事务](../harness/context/prune.md)，或强制裁剪、恢复上一次裁剪 |
+| `/prune [force]` | 评估是否[裁剪工具事务](../harness/context/prune.md)，`force` 跳过成本检查 |
 | `/agents` | 列出[子代理预设](../harness/tools/subagent.md)、可用工具和加载错误 |
 | `/approval-check [--powershell] <命令>` | 查看[审批判定](../harness/tools/approval.md#检查与专题)，默认按 Bash 解析，不执行命令 |
 | `/mcp login\|logout\|reconnect [服务名]` | 登录、注销或重连 [MCP 服务](../harness/tools/mcp.md) |

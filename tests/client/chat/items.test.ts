@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { TranscriptSource, TranscriptItem } from "../../../src/client/chat/items.ts";
-import { transcriptReplies } from "../../../src/client/chat/replies.ts";
-import { assistant, call, result, shell, source } from "../../helpers/transcript-fixtures.ts";
+import { assistant, call, result, shell, source, transcriptRows } from "../../helpers/transcript-fixtures.ts";
 
-const transcriptItems = (source: TranscriptSource): TranscriptItem[] => transcriptReplies(source, new Set())
+const transcriptItems = (source: TranscriptSource): TranscriptItem[] => transcriptRows(source)
 	.flatMap((row) => row.kind === "message" ? [row] : row.items);
 
 describe("聊天活动投影", () => {
@@ -22,9 +21,9 @@ describe("聊天活动投影", () => {
 		expect(transcriptItems(source({ messages: [assistant([{ type: "thinking", thinking: "opaque", redacted: true }]), { role: "custom", customType: "internal", content: "hidden", display: false, timestamp: 1 }] }))).toEqual([]);
 	});
 
-	it("结果流式提交与历史缺少调用时仍各展示一次", () => {
-		expect(transcriptItems(source({ messages: [assistant([call])], streamingMessage: result }))).toHaveLength(1);
-		expect(transcriptItems(source({ messages: [result] }))).toMatchObject([{ kind: "tool", tool: { name: "read", state: "completed", output: { preview: { content: result.content, details: result.details } } } }]);
+	it("工具结果提交时原调用直接显示输出，不重复展示", () => {
+		const items = transcriptItems(source({ messages: [assistant([call])], streaming: true, streamingMessage: result }));
+		expect(items).toMatchObject([{ kind: "tool", tool: { id: call.id, state: "completed", output: { preview: { content: result.content } } } }]);
 	});
 
 	it("区分失败、取消和无结果，不把未执行的历史标为成功", () => {

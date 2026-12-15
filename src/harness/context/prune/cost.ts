@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getSystemMessageText, normalizeContext, resolveTranscript, type Api, type AssistantMessage, type Message, type Model, type UserMessage } from "@earendil-works/pi-ai";
 import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";
@@ -13,40 +14,33 @@ export interface PruneCostPreview {
 	shouldPrune: boolean;
 }
 
-interface PruneContext {
-	raw: readonly AgentMessage[];
-	before: AgentMessage[];
-	after: AgentMessage[];
-	candidates: ReadonlySet<string>;
-}
-
-export function previewPruneCost(model: Model<Api>, { raw, before, after, candidates }: PruneContext): PruneCostPreview {
+export function previewPruneCost(model: Model<Api>, before: AgentMessage[], after: AgentMessage[]): PruneCostPreview {
 	const compat = model.compat;
 	const supportsPatches = compat && "supportsMidConvoSystemMessages" in compat && compat.supportsMidConvoSystemMessages;
 	const project = (messages: AgentMessage[]) => transformMessages(resolveTranscript(
 		normalizeContext({ messages: convertToLlm(messages) }), supportsPatches,
 	).messages, model);
+	const original = project(before), edited = project(after);
+	let shared = 0;
+	while (shared < edited.length && isDeepStrictEqual(original[shared], edited[shared])) shared++;
 	const scope = { modelId: model.id };
-	const full = estimate(project(before), scope, candidates);
-	const pruned = estimate(project(after), scope);
-	const cached = Math.min(full.tokens, lastCacheableTokens(before));
-	const prefix = Math.min(pruned.tokens, cached, full.prefixTokens);
-	const miss = raw.some(m => m.role === "assistant" && m.usage.cacheWrite > 0) ? "cacheWrite" : "input";
-	const keepCostUsd = promptCost(model.cost, full.tokens, cached, miss);
-	const pruneCostUsd = promptCost(model.cost, pruned.tokens, prefix, miss);
-	const shouldPrune = full.lowConfidence || pruned.lowConfidence ? pruneCostUsd < keepCostUsd : pruneCostUsd <= keepCostUsd * 1.1;
-	return { fullTokens: full.tokens, prunedTokens: pruned.tokens, keepCostUsd, pruneCostUsd, shouldPrune };
+	const prefix = estimate(edited.slice(0, shared), scope);
+	const originalTail = estimate(original.slice(shared), scope);
+	const editedTail = estimate(edited.slice(shared), scope);
+	const fullTokens = prefix.tokens + originalTail.tokens;
+	const prunedTokens = prefix.tokens + editedTail.tokens;
+	const cached = Math.min(fullTokens, lastCacheableTokens(before));
+	const miss = before.some(m => m.role === "assistant" && m.usage.cacheWrite > 0) ? "cacheWrite" : "input";
+	const keepCostUsd = promptCost(model.cost, fullTokens, cached, miss);
+	const pruneCostUsd = promptCost(model.cost, prunedTokens, Math.min(cached, prefix.tokens), miss);
+	const lowConfidence = prefix.lowConfidence || originalTail.lowConfidence || editedTail.lowConfidence;
+	const shouldPrune = lowConfidence ? pruneCostUsd < keepCostUsd : pruneCostUsd <= keepCostUsd * 1.1;
+	return { fullTokens, prunedTokens, keepCostUsd, pruneCostUsd, shouldPrune };
 }
 
-function touchesCandidate(message: Message, ids: ReadonlySet<string>): boolean {
-	if (message.role === "toolResult") return ids.has(message.toolCallId);
-	return message.role === "assistant" && message.content.some(block => block.type === "toolCall" && ids.has(block.id));
-}
-
-function estimate(messages: readonly Message[], scope: TokenCounterScope, candidates?: ReadonlySet<string>) {
+function estimate(messages: readonly Message[], scope: TokenCounterScope) {
 	let tokens = 0;
 	let lowConfidence = false;
-	let prefixTokens = 0;
 	function addText(text: string) {
 		const count = countTextTokensSync(text, scope);
 		tokens += count.tokens;
@@ -84,12 +78,8 @@ function estimate(messages: readonly Message[], scope: TokenCounterScope, candid
 				addContent(message.content);
 				break;
 		}
-		if (candidates) {
-			if (touchesCandidate(message, candidates)) candidates = undefined;
-			else prefixTokens = tokens;
-		}
 	}
-	return { tokens, lowConfidence, prefixTokens };
+	return { tokens, lowConfidence };
 }
 
 function lastCacheableTokens(messages: readonly AgentMessage[]): number {

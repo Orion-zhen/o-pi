@@ -88,8 +88,7 @@ function Reader() {
 				<div className="conversation-canvas"><div className="transcript-shell">
 					<TranscriptViewport transcript={transcript} sessionId={leafId}>
 						<PayloadQueryContext value={query}><DisclosureMemoryContext value={memory}>
-							<Transcript source={{ ...idleTranscript, messages: branch.messages }}
-								entryIds={branch.entryIds} prunedToolCallIds={branch.prunedToolCallIds} />
+							<Transcript source={{ ...idleTranscript, messages: branch.messages }} entryIds={branch.entryIds} />
 						</DisclosureMemoryContext></PayloadQueryContext>
 					</TranscriptViewport>
 				</div></div>

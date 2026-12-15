@@ -14,7 +14,7 @@
 会话文件保存整棵历史树，一次模型请求只使用当前分支。查看请求内容时，需区分以下阶段：
 
 1. **回放分支**。`Agent.prepareRequest` 通过 [`SessionManager`](../../../src/harness/session/history/manager.ts) 从当前叶节点[还原消息](../../../src/harness/session/history/projection.ts)，并取得本轮模型、思考等级和工具。`compaction` 指定摘要、保留区间和可选的系统快照，`context_edit` 改变目标条目对模型的贡献。
-2. **准备模型输入**。`transformContext` 应用[裁剪记录](context/prune.md)，过滤隐藏的[工具声明](tools/README.md)，并保存本次请求的[系统提示词](context/system-prompt.md)。[`convertToLlm`](../../../src/harness/context/convert.ts) 将会话消息转换成模型消息。
+2. **准备模型输入**。`transformContext` 过滤隐藏的[工具声明](tools/README.md)，并保存本次请求的[系统提示词](context/system-prompt.md)。[`convertToLlm`](../../../src/harness/context/convert.ts) 将会话消息转换成模型消息。
 3. **写回历史**。会话在 `message_end` 时追加用户、系统、助手和工具结果消息。嵌套写入的[差异](../../../src/harness/session/history/nested-mutation.ts)在工具事件发出前单独记录，供历史回放使用，不依赖界面订阅，也不进入模型上下文。用量的记账范围见[会话统计](stats.md)。
 
 JSONL 只用于持久化和回放。修改文件格式或回放逻辑时，遵循 [Pi 双向兼容约定](../development/upstream.md#jsonl-兼容约定)。
@@ -29,7 +29,7 @@ JSONL 只用于持久化和回放。修改文件格式或回放逻辑时，遵�
 
 分支摘要使用主会话模型。`branch_summary.reserve_tokens` 必须小于该模型的上下文窗口，否则生成摘要时会报错，当前分支保持不变。
 
-如果只想从模型上下文移除成对的工具调用和结果，使用 [`/prune`](context/prune.md)。它保留原始历史。压缩已移除恢复所需的事务时，`/prune restore` 无法恢复该次裁剪。
+如果只想从模型上下文移除成对的工具调用和结果，使用 [`/prune`](context/prune.md)。它通过 `context_edit` 裁剪当前分支的上下文，保留原始历史。
 
 ## 自动标题
 

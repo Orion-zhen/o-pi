@@ -10,7 +10,7 @@ export function useConversation({ connection, session, startupError, navigation 
 	const visible = waiting && session?.state === "ready" ? null : session;
 	const history = visible?.snapshot;
 	const target = location && location.sessionId === history?.sessionId ? location.entryId : undefined;
-	const located = useMemo(() => history && locateTranscript(history, target), [history?.entries, history?.contextEntryIds, history?.leafId, target]);
+	const located = useMemo(() => history && locateTranscript(history, target), [history?.entries, history?.contextEntryIds, target]);
 	if (visible && visible.state !== "loading" && located) return { ...visible, located, entryId: target };
 	const empty = !waiting && connection.connected && !session;
 	const error = empty ? startupError : null;

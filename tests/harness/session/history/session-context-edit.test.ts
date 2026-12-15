@@ -14,7 +14,7 @@ it("Pi 编辑后的回复保留原始正文和用量，重试隐藏失败尝试�
 	expect(resumed.buildSessionProjection().messages).toEqual([
 		question.message, { ...failed.message, content: [{ type: "text", text: "替换回复" }] },
 	]);
-	resumed.omitFromContext(failed.id);
+	resumed.appendContextEdits([{ targetId: failed.id, replacement: null }]);
 	const reply = resumed.appendMessage(assistant([{ type: "text", text: "重试成功" }]));
 
 	const reopened = SessionManager.open(session.getSessionFile());

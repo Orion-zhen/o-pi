@@ -91,12 +91,12 @@ export class Transcript extends ScrollView {
 		if (previous?.history === history) return previous.rows;
 		let project: Projection["project"];
 		if (previous && previous.history.entries === history.entries
-			&& previous.history.contextEntryIds === history.contextEntryIds && previous.history.leafId === history.leafId) {
+			&& previous.history.contextEntryIds === history.contextEntryIds) {
 			project = previous.project;
 		} else {
-			const { messages, prunedToolCallIds } = locateTranscript(history, undefined);
+			const { messages } = locateTranscript(history, undefined);
 			// 终端不展示回复的模型名，无需索引模型目录或随目录刷新重建历史。
-			project = prepareTranscript(messages, [], prunedToolCallIds);
+			project = prepareTranscript(messages, []);
 		}
 		const rows = project(snapshot ?? idleTranscript);
 		this.projection = { history, project, rows };

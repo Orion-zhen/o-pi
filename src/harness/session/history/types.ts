@@ -96,10 +96,13 @@ export type ContextEditableContent =
 	| ToolResultMessage["content"]
 	| CustomMessage["content"];
 
-export interface ContextEditEntry extends SessionEntryBase {
-	type: "context_edit";
+export interface ContextEdit {
 	targetId: string;
 	replacement: { content: ContextEditableContent } | null;
+}
+
+export interface ContextEditEntry extends SessionEntryBase, ContextEdit {
+	type: "context_edit";
 }
 
 export type SessionEntry =

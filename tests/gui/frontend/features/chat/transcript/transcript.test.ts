@@ -3,13 +3,12 @@ import { projectToolOutput } from "../../../../../../src/host/history/tool-outpu
 import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
 import { describe, expect, it } from "vitest";
 import type { ToolActivity } from "../../../../../../src/client/chat/tool-activity.ts";
-import { transcriptReplies } from "../../../../../../src/client/chat/replies.ts";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
 import { ToolActivity as ToolActivityView } from "../../../../../../src/gui/frontend/features/chat/tools/tool-activity.tsx";
 import { Message } from "../../../../../../src/gui/frontend/features/chat/messages/message.tsx";
 import { StreamingText } from "../../../../../../src/gui/frontend/ui/content/markdown.tsx";
 
-import { assistant, call, result, shell, source } from "../../../../../helpers/transcript-fixtures.ts";
+import { assistant, call, replies, result, shell, source } from "../../../../../helpers/transcript-fixtures.ts";
 
 const render = useChatFixture();
 
@@ -88,9 +87,9 @@ describe("工具语义呈现", () => {
 		const call = { type: "toolCall", name: "subagent", id: "delegate", arguments: args } as const;
 		const details = { agent: args.profile, task: args.task, runId: "child", sessionFile: "child.jsonl", warnings: [], durationMs: 1500,
 			status: "completed", exitCode: 1, error, output: "已检查入口文件" };
-		const [reply] = transcriptReplies(source({ messages: [assistant([call]), { role: "toolResult", toolCallId: call.id,
-			toolName: call.name, isError: true, timestamp: 101, content: [{ type: "text", text: error }], details }] }), new Set());
-		if (reply?.kind !== "reply" || reply.items[0]?.kind !== "tool") throw new Error("缺少子代理调用");
+		const [reply] = replies(source({ messages: [assistant([call]), { role: "toolResult", toolCallId: call.id,
+			toolName: call.name, isError: true, timestamp: 101, content: [{ type: "text", text: error }], details }] }));
+		if (reply?.items[0]?.kind !== "tool") throw new Error("缺少子代理调用");
 		await render(createElement(ToolActivityView, { tool: reply.items[0].tool }));
 		expect(document.querySelector(".subagent-task-state")?.textContent).toBe(state);
 		expect(document.querySelector(".subagent-error")?.textContent).toBe(error);

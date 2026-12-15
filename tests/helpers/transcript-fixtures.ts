@@ -3,6 +3,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SKILL_CONTEXT_MESSAGE } from "../../src/harness/context/skills/types.ts";
 import { AttachmentStore } from "../../src/host/history/attachment-store.ts";
 import { idleTranscript, type TranscriptSource } from "../../src/client/chat/items.ts";
+import { prepareTranscript } from "../../src/client/chat/replies.ts";
 
 export function assistant(content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"] = "toolUse"): AssistantMessage {
 	return {
@@ -21,6 +22,14 @@ export function source(value: Partial<Omit<TranscriptSource, "messages" | "strea
 		messages: (value.messages ?? []).map((message) => payloads.message(message)),
 		streamingMessage: value.streamingMessage ? payloads.message(structuredClone(value.streamingMessage)) : null,
 	};
+}
+
+export function transcriptRows(snapshot: TranscriptSource) {
+	return prepareTranscript(snapshot.messages, snapshot.models)(snapshot);
+}
+
+export function replies(snapshot: TranscriptSource) {
+	return transcriptRows(snapshot).filter(row => row.kind === "reply");
 }
 
 export const user: UserMessage = { role: "user", content: "检查项目", timestamp: 1 };

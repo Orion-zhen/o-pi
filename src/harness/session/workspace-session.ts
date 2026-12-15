@@ -9,12 +9,11 @@ import {
 	type Api, type AssistantMessage, type Model, type SystemMessage, type ToolResultMessage, type UserMessage, clampThinkingLevel, cleanupSessionResources,
 	contentText, getCurrentSystemPrompt, getCurrentTools, getToolStateChanges, modelsAreEqual,
 } from "@earendil-works/pi-ai";
-import { applyPersistedToolPruning } from "../context/prune/state.ts";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadResult } from "../context/skills/types.ts";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import type { SessionManager } from "./history/manager.ts";
 import type { CustomMessage } from "./history/messages.ts";
-import type { SessionEntry } from "./history/types.ts";
+import type { ContextEdit, SessionEntry } from "./history/types.ts";
 import { systemPromptUpdates } from "../context/system-prompt/sections.ts";
 import { prepareSystemPrompt, readCurrentSystemPrompt } from "../context/system-prompt/current.ts";
 import { SessionPause, readCheckpoint, type ResumePlan } from "./turn/pause.ts";
@@ -127,8 +126,7 @@ export class WorkspaceSession {
 			return { context: { ...context, messages, tools: this.modelCalls.delegates() }, model, thinkingLevel };
 		};
 		this.agent.transformContext = async messages => {
-			const pruned = applyPersistedToolPruning(messages, this.sessionManager.getBranch());
-			const visible = this.loadout.filterHiddenDeclarations(pruned);
+			const visible = this.loadout.filterHiddenDeclarations(messages);
 			this.requestPrompt = getCurrentSystemPrompt(visible);
 			return visible;
 		};
@@ -305,6 +303,13 @@ export class WorkspaceSession {
 
 	get messages(): AgentMessage[] {
 		return this.agent.state.messages;
+	}
+
+	editContext(edits: ContextEdit[]) {
+		const entries = this.sessionManager.appendContextEdits(edits);
+		const projection = this.refreshContext();
+		for (const entry of entries) this.emit({ type: "entry_appended", entry });
+		return projection;
 	}
 
 	refreshContext() {

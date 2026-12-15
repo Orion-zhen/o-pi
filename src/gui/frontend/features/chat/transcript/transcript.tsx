@@ -16,15 +16,13 @@ import { NoticeGroupContent, type NoticeGroup } from "../messages/notices.tsx";
 interface InlineNotice { group: NoticeGroup; live: boolean; clear(ids: string[]): void }
 type Row = TranscriptRow | ({ kind: "notices"; key: string } & InlineNotice);
 const noEntries: (string | undefined)[] = [];
-const noPrunedTools = new Set<string>();
 
-export const Transcript = memo(function Transcript({ source, entryIds = noEntries, notices, prunedToolCallIds = noPrunedTools }: {
+export const Transcript = memo(function Transcript({ source, entryIds = noEntries, notices }: {
 	source: TranscriptSource;
 	entryIds?: (string | undefined)[];
 	notices?: { groups: NoticeGroup[]; tail: number; clear(ids: string[]): void } | undefined;
-	prunedToolCallIds?: ReadonlySet<string>;
 }) {
-	const replies = useTranscriptRows(source, prunedToolCallIds);
+	const replies = useTranscriptRows(source);
 	const rows = useMemo(() => {
 		if (!notices?.groups.length) return replies;
 		const rows: Row[] = [...replies];

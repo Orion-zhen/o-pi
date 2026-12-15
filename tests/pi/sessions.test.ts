@@ -2,6 +2,7 @@ import { chmod, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createAgentSession, SessionManager as PiSessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { assert, expect, it, onTestFinished } from "vitest";
+import { pruneCommand } from "../../src/harness/context/prune/command.ts";
 import { SessionManager as OpiSessionManager } from "../../src/harness/session/history/manager.ts";
 import { configureModel } from "../helpers/model-fixture.ts";
 import { writeConfigs } from "../helpers/configs.ts";
@@ -54,7 +55,7 @@ async function branchAndCompact(history: History, fork: string) {
 	await runtime.session.prompt(readPrompt);
 	history.appendCustomMessageEntry("note", "RAW_NOTE", false);
 	const note = leaf(history);
-	if (history instanceof OpiSessionManager) history.omitFromContext(note);
+	if (history instanceof OpiSessionManager) history.appendContextEdits([{ targetId: note, replacement: null }]);
 	else history.appendContextEdit(note, { content: "EDITED_NOTE" });
 	await runtime.compact();
 	return note;
@@ -103,6 +104,29 @@ async function setup(prompt: string) {
 	return server;
 }
 
+it("opi 裁剪后 Pi 续聊不回放工具事务，裁剪前的分支仍保留原始调用和结果", async () => {
+	const server = await setup("READ_FILE");
+	const created = OpiSessionManager.create(workspace.cwd);
+	let original: string;
+	{
+		await using runtime = await openOpi(created);
+		const { session } = runtime;
+		await session.prompt("READ_FILE");
+		original = leaf(created);
+		await pruneCommand(session).handler("force", session.tools.context());
+	}
+	const resumed = PiSessionManager.open(created.getSessionFile());
+	{
+		await using runtime = await open(resumed);
+		await runtime.session.prompt("PI_FOLLOWUP");
+	}
+	expect(server.requests.at(-1)?.messages.filter(m => m.role !== "system")).toMatchObject([
+		user("READ_FILE"), { role: "assistant", content: "READ_COMPLETE" }, user("PI_FOLLOWUP"),
+	]);
+	resumed.branch(original);
+	expect(resumed.buildSessionProjection().messages.some(m => m.role === "toolResult")).toBe(true);
+});
+
 it("opi 暂停并恢复工具调用后，Pi 和 opi 依次续聊，只回放一次实际结果", async () => {
 	const server = await setup("READ_FILE");
 	const created = OpiSessionManager.create(workspace.cwd);
@@ -114,6 +138,8 @@ it("opi 暂停并恢复工具调用后，Pi 和 opi 依次续聊，只回放一�
 		unsubscribe();
 		expect(session.canResume).toBe(true);
 		expect(created.getLeafEntry()).toMatchObject({ type: "custom", customType: "opi.pause", data: { kind: "tools" } });
+		await pruneCommand(session).handler("force", session.tools.context());
+		expect(session.messages.at(-1)).toMatchObject({ role: "toolResult", details: { status: "paused" } });
 		await session.resume();
 		expect(session.getLastAssistantText()).toBe("READ_COMPLETE");
 	}

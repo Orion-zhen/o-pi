@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
-import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
+import { useChatFixture } from "../../../../helpers/render.ts";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
-import { transcriptReplies } from "../../../../../../src/client/chat/replies.ts";
-import { assistant, call, manualSkill, result, source, text, thinking, user } from "../../../../../helpers/transcript-fixtures.ts";
+import { assistant, call, manualSkill, replies, result, source, text, thinking, transcriptRows, user } from "../../../../../helpers/transcript-fixtures.ts";
 
 const mount = useChatFixture();
-const replies = (value: ReturnType<typeof source>) => transcriptReplies(value, new Set()).filter((row) => row.kind === "reply");
 
 describe("回复末尾活动标记", () => {
 	it.each([
@@ -44,24 +42,15 @@ describe("回复末尾活动标记", () => {
 });
 
 describe("整轮处理过程折叠", () => {
-	it("导入的历史消息分隔调用和结果时，历史与当前分组仍只展示一个已完成工具", async () => {
-		const snapshot = source({ messages: [user, assistant([call]), manualSkill, result, assistant([text("完成")], "stop")] });
-		await mount(createElement(Transcript, { source: snapshot }));
-		expect(document.querySelector(".reply-activity .activity-summary")).toBeNull();
-		await clickButton(".reply-activity > .disclosure-trigger");
-		const reads = [...document.querySelectorAll(".activity-summary")].filter((summary) => summary.textContent.includes("读取"));
-		expect(reads).toHaveLength(1);
-		expect(reads[0]?.textContent).toContain("完成");
-	});
-
-	it("裁剪后立即标记过程和思考工具折叠栏，恢复后移除标记", async () => {
+	it("裁剪后立即标记过程和思考工具折叠栏，切换到未裁剪分支后移除标记", async () => {
 		const second = { ...call, id: "read-2" };
 		const secondResult = { ...result, toolCallId: second.id };
 		const snapshot = source({ messages: [user,
 			assistant([text("先检查"), thinking, call, second]), result, secondResult,
 			assistant([text("检查完成")], "stop"),
 		] });
-		await mount(createElement(Transcript, { source: snapshot, prunedToolCallIds: new Set([call.id, second.id]) }));
+		const messages = snapshot.messages.map(m => m.role === "toolResult" ? { ...m, pruned: true } : m);
+		await mount(createElement(Transcript, { source: { ...snapshot, messages } }));
 		expect(document.querySelector(".reply-pruned-label")?.textContent).toBe("已裁剪");
 		expect(document.querySelectorAll(".reply-activity .pruned-text-active")).toHaveLength(2);
 		await mount(createElement(Transcript, { source: snapshot }));
@@ -114,18 +103,10 @@ describe("整轮处理过程折叠", () => {
 		expect(completed[0]?.lastAnswer?.text).toBe("最终报告");
 	});
 
-	it("历史记录只有工具结果时仍可展开查看", async () => {
-		await mount(createElement(Transcript, {
-			source: source({ messages: [result] }),
-		}));
-		expect(document.querySelectorAll(".reply-process")).toHaveLength(1);
-		expect(document.querySelector(".reply-activity")?.getAttribute("data-state")).toBe("closed");
-	});
-
 	it("上一轮完成后手动加载，再开始下一轮，技能卡片保持在两轮之间", async () => {
 		const snapshot = source({ messages: [user, assistant([text("上一轮完成")], "stop"), manualSkill,
 			{ ...user, content: "下一轮任务", timestamp: 300 }], streamingMessage: assistant([text("下一轮回复")], "pending"), streaming: true });
-		const rows = transcriptReplies(snapshot, new Set());
+		const rows = transcriptRows(snapshot);
 		expect(rows.map((row) => row.kind)).toEqual(["message", "reply", "message", "message", "reply"]);
 		expect(rows[1]).toMatchObject({ state: "completed", process: { count: 0 }, messageIndices: [1] });
 		expect(rows[4]).toMatchObject({ state: "running", process: { count: 0 }, messageIndices: [4] });

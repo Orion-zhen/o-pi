@@ -26,7 +26,7 @@ export type ChatMessage =
 	| Exclude<AgentMessage, { role: "user" | "custom" | "toolResult" }>
 	| { role: "user"; content: MessageContent; timestamp: number | null }
 	| (CustomMessage & ({ view: "raw" } | { view: "skill"; details: SkillLoadDetails }))
-	| (Omit<Extract<AgentMessage, { role: "toolResult" }>, "content" | "details" | "nestedCalls"> & { output: ToolOutputView; nestedCalls?: NestedCallsView });
+	| (Omit<Extract<AgentMessage, { role: "toolResult" }>, "content" | "details" | "nestedCalls"> & { output: ToolOutputView; nestedCalls?: NestedCallsView; pruned?: boolean });
 
 export type StandaloneMessage = Exclude<ChatMessage, { role: "system" | "assistant" | "toolResult" }>;
 
@@ -38,7 +38,7 @@ export interface HistoryEntry {
 	timestamp: string;
 	messages: ChatMessage[];
 	label: string | undefined;
-	prunedToolCallIds?: string[];
+	contextEdit?: { targetId: string; omitted: boolean };
 }
 
 export type ToolState = "paused" | "preparing" | "pending" | "running" | "completed" | "failed" | "stopped" | "unavailable";

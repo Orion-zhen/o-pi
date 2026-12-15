@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { ContextEditEntry, SessionEntry } from "../session/history/types.ts";
+import type { ContextEdit, SessionEntry } from "../session/history/types.ts";
 
 export function sessionEntryToContextMessages(entry: SessionEntry): AgentMessage[] {
 	switch (entry.type) {
@@ -33,7 +33,7 @@ export function sessionEntryToContextMessages(entry: SessionEntry): AgentMessage
 	}
 }
 
-export function projectContextEntry(entry: SessionEntry, edit: ContextEditEntry | undefined): AgentMessage[] {
+export function projectContextEntry(entry: SessionEntry, edit: ContextEdit | undefined): AgentMessage[] {
 	if (edit?.replacement === null) return [];
 	const messages = sessionEntryToContextMessages(entry);
 	if (!edit) return messages;

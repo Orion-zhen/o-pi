@@ -6,7 +6,7 @@ import { SessionManager } from "../../../src/harness/session/history/manager.ts"
 import { AppHost } from "../../../src/host/app-host.ts";
 import type { AppClient } from "../../../src/host/client.ts";
 import type { HostEvent } from "../../../src/protocol/events.ts";
-import { locateTranscript } from "../../../src/client/chat/locate.ts";
+import { locateBranch, locateTranscript } from "../../../src/client/chat/locate.ts";
 import { prompt, storeSession } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent } from "../current-session.ts";
 
@@ -146,18 +146,13 @@ export function sidebarTests(context: () => { host: AppClient; cwd: string; agen
 		it("prune 完成后快照立即记录裁剪工具，不需新消息", async () => {
 			const { host } = context();
 			await dispatchCurrent(host, prompt("执行工具"));
-			const calls = readSnapshot(host).messages.flatMap((message) => message.role === "assistant"
-				? message.content.flatMap((block) => block.type === "toolCall" ? [block.id] : []) : []);
-			if (calls.length === 0) throw new Error("测试会话没有工具调用");
+			const before = readSnapshot(host);
+			expect(before.messages.some(m => m.role === "toolResult")).toBe(true);
 			await dispatchCurrent(host, prompt("/prune force"));
 			const pruned = readSnapshot(host);
-			expect([...locateTranscript(pruned, undefined).prunedToolCallIds]).toEqual(calls.sort());
-			await dispatchCurrent(host, prompt("/prune restore"));
-			const restored = readSnapshot(host);
-			expect([...locateTranscript(restored, undefined).prunedToolCallIds]).toEqual([]);
-			const checkpoint = pruned.entries.findLast((entry) => entry.prunedToolCallIds !== undefined)?.id;
-			if (!checkpoint) throw new Error("缺少裁剪记录");
-			expect([...locateTranscript(restored, checkpoint).prunedToolCallIds]).toEqual(calls.sort());
+			expect(pruned.messages).toEqual(before.messages.map(m => m.role === "toolResult" ? { ...m, pruned: true } : m));
+			const byId = new Map(pruned.entries.map(entry => [entry.id, entry]));
+			expect(locateBranch(byId, before.leafId).messages).toEqual(before.messages);
 		});
 
 		it("会话信息在回复、标签、新建和重载后自动更新，重连获得当前数据", async () => {

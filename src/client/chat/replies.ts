@@ -3,7 +3,7 @@ import { summarizeActivity } from "./activity-summary.ts";
 import { replyMetrics } from "./reply-metrics.ts";
 import { getAssistantPerformance } from "../../harness/observability/message-performance/types.ts";
 import { isRecord } from "../../harness/platform/record.ts";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
 import { idleTranscript, isReplyBoundary, type TranscriptItem, type TranscriptSource } from "./items.ts";
 import type { ChatMessage, ToolState } from "../../protocol/messages.ts";
 
@@ -29,44 +29,27 @@ interface ReplyDraft extends Pick<TranscriptReply, "key" | "items" | "messageInd
 	lastAssistant: { message: AssistantMessage; index: number; identity: { model: string; timestamp: number } } | undefined;
 }
 
-function callIds(message: ChatMessage) {
-	return message.role === "assistant" ? message.content.flatMap(block => block.type === "toolCall" ? [block.id] : []) : [];
-}
-
 type LiveTranscript = Omit<TranscriptSource, "messages" | "models">;
 
-/** 流式更新只重建最后一组。跨组的工具调用和结果仍需按整段历史关联。 */
-export function prepareTranscript(messages: ChatMessage[], models: TranscriptSource["models"], pruned: ReadonlySet<string>) {
-	const full = (live: LiveTranscript) => transcriptReplies({ ...live, models, messages }, pruned);
+/** 流式更新只重建最后一组。 */
+export function prepareTranscript(messages: ChatMessage[], models: TranscriptSource["models"]) {
 	const offset = messages.findLastIndex(isReplyBoundary);
-	if (offset <= 0) return full;
+	if (offset <= 0) return (live: LiveTranscript) => transcriptReplies({ ...live, models, messages });
 	// 保留下一组起点以判断上一轮是否接续，起点本身交给实时组显示。
 	const history = messages.slice(0, offset + 1);
-	const tail = messages.slice(offset);
-	// 历史里已配对的 ID 可以在新一轮复用，只有未配对的调用或结果需要跨组查找。
-	const calls = new Set(history.flatMap(callIds));
-	const results = new Set(history.flatMap(message => message.role === "toolResult" ? [message.toolCallId] : []));
-	const pending = calls.difference(results);
-	const orphaned = results.difference(calls);
-	const crosses = (message: ChatMessage) => message.role === "toolResult"
-		? pending.has(message.toolCallId) : orphaned.size > 0 && callIds(message).some(id => orphaned.has(id));
-	if (tail.some(crosses)) return full;
-	const rows = transcriptReplies({ ...idleTranscript, models, messages: history }, pruned);
+	const rows = transcriptReplies({ ...idleTranscript, models, messages: history });
 	rows.pop();
-	return (live: LiveTranscript) => {
-		const message = live.streamingMessage;
-		if (message && crosses(message) || live.liveTools.some(tool => pending.has(tool.toolCallId))) return full(live);
-		return rows.concat(transcriptReplies({ ...live, models, messages: tail }, pruned, offset));
-	};
+	const tail = messages.slice(offset);
+	return (live: LiveTranscript) => rows.concat(transcriptReplies({ ...live, models, messages: tail }, offset));
 }
 
 /** 每条用户消息开启一组，直接按消息顺序投影。工具结果按调用 ID 关联。 */
-export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: ReadonlySet<string>, offset = 0): TranscriptRow[] {
+function transcriptReplies(source: TranscriptSource, offset = 0): TranscriptRow[] {
 	const messages = source.streamingMessage ? [...source.messages, source.streamingMessage] : source.messages;
 	const lastAssistant = messages.findLastIndex((message) => message.role === "assistant");
-	const results = new Map(messages.flatMap((message) => message.role === "toolResult" ? [[message.toolCallId, message] as const] : []));
+	const results = new Map<string, Extract<ChatMessage, { role: "toolResult" }>>();
+	for (const message of messages) if (message.role === "toolResult") results.set(message.toolCallId, message);
 	const live = new Map(source.liveTools.map((event) => [event.toolCallId, event]));
-	const calls = new Set(messages.flatMap(callIds));
 	const models = modelIndex(source.models);
 	const rows: TranscriptRow[] = [];
 	let current: ReplyDraft | undefined;
@@ -80,7 +63,7 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 		if (reply) rows.push(reply);
 		current = undefined;
 	}
-	function activity(id: string, name: string, args: unknown, idle: ToolState, messageIndex: number): TranscriptItem {
+	function activity({ id, name, arguments: args }: ToolCall, idle: ToolState, messageIndex: number): TranscriptItem {
 		const result = results.get(id);
 		const event = live.get(id);
 		const output = result?.output ?? event?.output;
@@ -92,7 +75,7 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 			? paused ? "paused" : preview?.aborted ? "stopped" : completion.isError ? "failed" : "completed"
 			: event ? "running" : idle;
 		return {
-			key: `tool:${id}`, kind: "tool", messageIndex, pruned: prunedToolCallIds.has(id),
+			key: `tool:${id}`, kind: "tool", messageIndex, pruned: result?.pruned === true,
 			tool: { id, name, args, state, output, durationMs: completion?.durationMs, nestedCalls },
 		};
 	}
@@ -112,10 +95,8 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 		}
 		const reply = current ?? begin(`history:${messageIndex}:${message.timestamp}`);
 		reply.messageIndices.push(messageIndex);
-		if (message.role === "toolResult") {
-			// 压缩或导入的历史可能只保留结果，仍允许查看。
-			if (!calls.has(message.toolCallId)) reply.items.push(activity(message.toolCallId, message.toolName, undefined, "unavailable", messageIndex));
-		} else if (message.role === "assistant") {
+		if (message.role === "toolResult") return;
+		if (message.role === "assistant") {
 			reply.assistants.push(message);
 			const streaming = message === source.streamingMessage;
 			const model = models.get(`${message.provider}/${message.model}`);
@@ -130,7 +111,7 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 				if (block.type === "toolCall") {
 					const idle = message.stopReason === "aborted" ? "stopped" : streaming ? "preparing"
 						: source.streaming && index === lastAssistant ? "pending" : "unavailable";
-					reply.items.push(activity(block.id, block.name, block.arguments, idle, messageIndex));
+					reply.items.push(activity(block, idle, messageIndex));
 				} else if (block.type === "thinking") {
 					if (block.thinking && !block.redacted) reply.items.push({
 						key: blockKey, messageIndex, kind: "thinking", text: block.thinking,

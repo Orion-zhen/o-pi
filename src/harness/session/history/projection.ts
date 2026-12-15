@@ -1,5 +1,5 @@
 import { projectContextEntry } from "../../context/messages.ts";
-import type { ContextEditEntry, ProjectedSessionEntry, SessionEntry, SessionProjection } from "./types.ts";
+import type { ContextEdit, ContextEditEntry, ProjectedSessionEntry, SessionEntry, SessionProjection } from "./types.ts";
 
 function getSessionContextSettings(path: SessionEntry[]): Pick<SessionProjection, "thinkingLevel" | "model"> {
 	let thinkingLevel: string | undefined;
@@ -27,6 +27,14 @@ export function buildContextEntries(path: SessionEntry[]): SessionEntry[] {
 	const kept = start < 0 ? [] : path.slice(start, boundary)
 		.filter(entry => entry.type !== "message" || entry.message.role !== "system");
 	return [compaction, ...kept, ...path.slice(boundary + 1)];
+}
+
+export function previewContextEdits({ entries }: SessionProjection, edits: ContextEdit[]) {
+	const changes = new Map(edits.map(edit => [edit.targetId, edit]));
+	return entries.flatMap(({ sourceEntry, messages }) => {
+		const edit = changes.get(sourceEntry.id);
+		return edit ? projectContextEntry(sourceEntry, edit) : messages;
+	});
 }
 
 /** 模型与思考级别沿用完整分支，只有消息应用压缩和上下文编辑。 */

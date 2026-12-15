@@ -14,7 +14,7 @@ const checkpoint = union([
 const isCheckpoint = compile(checkpoint).check;
 export type ToolCheckpoint = Extract<Static<typeof checkpoint>, { kind: "tools" }>;
 
-/** 只解析当前分支末尾的检查点。结果条目 ID 按提交顺序保存，不依赖跨轮唯一的调用 ID。 */
+/** 只解析当前分支末尾的检查点。结果条目 ID 按提交顺序保存。 */
 export function readCheckpoint(manager: SessionManager) {
 	let entry = manager.getLeafEntry();
 	while (entry) {

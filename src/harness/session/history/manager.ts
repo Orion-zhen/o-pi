@@ -8,17 +8,16 @@ import { buildSessionProjection, buildContextEntries } from "./projection.ts";
 import type { CustomMessage, BashExecutionMessage } from "./messages.ts";
 import { CURRENT_SESSION_VERSION } from "./types.ts";
 import type {
-	SessionEntry, FileEntry, SessionHeader, CompactionEntry, BranchSummaryEntry, ContextEditEntry,
+	SessionEntry, FileEntry, SessionHeader, CompactionEntry, BranchSummaryEntry, ContextEdit, ContextEditEntry,
 	CustomEntry, CustomMessageEntry, LabelEntry, ModelChangeEntry, SessionInfoEntry, SessionMessageEntry,
 	SessionProjection, ThinkingLevelChangeEntry, UsageEntry,
 } from "./types.ts";
 
-function generateId(byId: { has(id: string): boolean }): string {
+function generateId(existing: { has(id: string): boolean }, batch?: ReadonlySet<string>): string {
 	for (let i = 0; i < 100; i++) {
 		const id = randomUUID().slice(0, 8);
-		if (!byId.has(id)) return id;
+		if (!existing.has(id) && !batch?.has(id)) return id;
 	}
-
 	return randomUUID();
 }
 
@@ -130,13 +129,14 @@ export class SessionManager {
 		);
 	}
 
-	private persistEntry(entry: SessionEntry): void {
+	private persistEntries(entries: SessionEntry[]): void {
 		if (!this.flushed) {
 			if (!this.existingEmpty && !this.hasConversation()) return;
 			this.writeInitialFile();
 			this.flushed = true;
 		} else {
-			appendFileSync(this.sessionFile, `${this.needsSeparator ? "\n" : ""}${JSON.stringify(entry)}\n`);
+			const lines = entries.map(entry => JSON.stringify(entry)).join("\n");
+			appendFileSync(this.sessionFile, `${this.needsSeparator ? "\n" : ""}${lines}\n`);
 			this.needsSeparator = false;
 		}
 	}
@@ -153,15 +153,19 @@ export class SessionManager {
 		return { id: generateId(this.byId), parentId, timestamp: new Date().toISOString() };
 	}
 
-	private append<T extends SessionEntry>(entry: T): T {
-		this.fileEntries.push(entry);
+	private appendBatch(entries: SessionEntry[]): void {
+		this.fileEntries.push(...entries);
 		try {
-			this.persistEntry(entry);
+			this.persistEntries(entries);
 		} catch (error) {
-			this.fileEntries.pop();
+			this.fileEntries.length -= entries.length;
 			throw error;
 		}
-		this.index(entry);
+		for (const entry of entries) this.index(entry);
+	}
+
+	private append<T extends SessionEntry>(entry: T): T {
+		this.appendBatch([entry]);
 		return entry;
 	}
 
@@ -212,8 +216,18 @@ export class SessionManager {
 			...(details !== undefined && { details }) });
 	}
 
-	omitFromContext(targetId: string): ContextEditEntry {
-		return this.append({ type: "context_edit", ...this.entryBase(), targetId, replacement: null });
+	appendContextEdits(edits: ContextEdit[]): ContextEditEntry[] {
+		const ids = new Set<string>();
+		const timestamp = new Date().toISOString();
+		const entries: ContextEditEntry[] = [];
+		for (const { targetId, replacement } of edits) {
+			const id = generateId(this.byId, ids);
+			ids.add(id);
+			const parentId = entries.at(-1)?.id ?? this.leafId;
+			entries.push({ type: "context_edit", id, parentId, timestamp, targetId, replacement });
+		}
+		this.appendBatch(entries);
+		return entries;
 	}
 
 	getLeafId(): string | null {

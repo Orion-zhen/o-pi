@@ -1,41 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { projectToolOutput } from "../../../src/host/history/tool-output.ts";
 import type { TextContent } from "@earendil-works/pi-ai";
-import { prepareTranscript, transcriptReplies } from "../../../src/client/chat/replies.ts";
-import { assistant, call, manualSkill, result, shell, source, text, thinking, user } from "../../helpers/transcript-fixtures.ts";
+import { prepareTranscript } from "../../../src/client/chat/replies.ts";
+import { assistant, call, manualSkill, replies, result, shell, source, text, thinking, transcriptRows, user } from "../../helpers/transcript-fixtures.ts";
 
 const phase = (value: string, phase: "commentary" | "final_answer"): TextContent => ({
 	...text(value), textSignature: JSON.stringify({ v: 1, id: `msg-${phase}`, phase }),
 });
-const replies = (value: ReturnType<typeof source>) => transcriptReplies(value, new Set()).filter((row) => row.kind === "reply");
 
 describe("回复分组和状态", () => {
-	it("流式接续时保留历史状态、裁剪标记和消息索引", () => {
-		const snapshot = source({ messages: [user, assistant([call]), result, { ...user, content: "继续", timestamp: 2 }],
+	it("裁剪后继续对话，流式更新保留历史状态和消息索引", () => {
+		const snapshot = source({ messages: [user, assistant([call]), result, assistant([text("检查完成")], "stop"), { ...user, content: "继续", timestamp: 2 }],
 			streamingMessage: assistant([text("正在检查")], "pending"), streaming: true });
-		const project = prepareTranscript(snapshot.messages, snapshot.models, new Set([call.id]));
+		const messages = snapshot.messages.map(m => m.role === "toolResult" ? { ...m, pruned: true } : m);
+		const project = prepareTranscript(messages, snapshot.models);
 		const rows = project(snapshot);
-		expect(rows[1]).toMatchObject({ state: "continued", items: [{ pruned: true }] });
-		expect(rows[3]).toMatchObject({ state: "running", messageIndices: [4], items: [{ text: "正在检查" }] });
+		expect(rows[1]).toMatchObject({ state: "completed", items: [{ pruned: true }, { text: "检查完成" }] });
+		expect(rows[3]).toMatchObject({ state: "running", messageIndices: [5], items: [{ text: "正在检查" }] });
 		const next = project({ ...snapshot, streamingMessage: assistant([text("正在检查文件")], "pending") });
 		expect(next[1]).toBe(rows[1]);
 		expect(next[3]).toMatchObject({ items: [{ text: "正在检查文件" }] });
-	});
-
-	it("导入的工具结果跨过消息分组时仍只关联到原调用一次", () => {
-		const snapshot = source({ messages: [user, assistant([call]), manualSkill, result, assistant([text("完成")], "stop")] });
-		const project = prepareTranscript(snapshot.messages, snapshot.models, new Set());
-		const tools = project(snapshot).flatMap(row => row.kind === "reply" ? row.items : []).filter(item => item.kind === "tool");
-		expect(tools).toMatchObject([{ messageIndex: 1, tool: { id: call.id, state: "completed", args: call.arguments } }]);
-	});
-
-	it("导入会话不同轮次复用调用 ID 时，各自显示本轮工具结果", () => {
-		const next = { ...call, arguments: { path: "other.ts" } };
-		const snapshot = source({ messages: [user, assistant([call]), result, { ...user, timestamp: 2 },
-			assistant([next]), { ...result, content: [text("other content")] }] });
-		const rows = prepareTranscript(snapshot.messages, snapshot.models, new Set())(snapshot);
-		const tools = rows.flatMap(row => row.kind === "reply" ? row.items : []).filter(item => item.kind === "tool");
-		expect(tools.map(({ tool }) => tool.output?.preview.content)).toEqual([result.content, [text("other content")]]);
 	});
 
 	it.each([false, true])("并行读取时先完成的结果立即显示状态和耗时（失败 %s）", (isError) => {
@@ -113,8 +97,8 @@ describe("回复分组和状态", () => {
 	});
 
 	it("连续引导不生成空的历史过程，只有最后一个阶段需要追踪", () => {
-		const rows = transcriptReplies(source({ messages: [user, assistant([thinking, call]), result,
-			{ ...user, content: "先检查样式", timestamp: 2 }, { ...user, content: "不要改代码", timestamp: 3 }], streaming: true }), new Set());
+		const rows = transcriptRows(source({ messages: [user, assistant([thinking, call]), result,
+			{ ...user, content: "先检查样式", timestamp: 2 }, { ...user, content: "不要改代码", timestamp: 3 }], streaming: true }));
 		expect(rows.map((row) => row.kind)).toEqual(["message", "reply", "message", "message", "reply"]);
 		expect(rows.filter((row) => row.kind === "reply").map((row) => row.state)).toEqual(["continued", "running"]);
 	});
@@ -161,18 +145,18 @@ describe("回复分组和状态", () => {
 
 	it("连续手动加载分别显示，重复加载也不生成或修改模型回复", () => {
 		const duplicate = { ...manualSkill, timestamp: 201, content: '<invoked_skill root="skill://development"/>', details: { ...manualSkill.details, deduplicated: true, chars: 0 } };
-		const rows = transcriptReplies(source({ messages: [user, assistant([text("任务完成")], "stop"), manualSkill, duplicate] }), new Set());
+		const rows = transcriptRows(source({ messages: [user, assistant([text("任务完成")], "stop"), manualSkill, duplicate] }));
 		expect(rows.map((row) => row.kind)).toEqual(["message", "reply", "message", "message"]);
 		expect(rows[1]).toMatchObject({ state: "completed", process: { count: 0 }, messageIndices: [1] });
 		expect(rows.slice(2)).toMatchObject([{ message: manualSkill }, { message: duplicate }]);
 	});
 
 	it("用户 Shell 和压缩摘要不折入上一份模型回复", () => {
-		const rows = transcriptReplies(source({ messages: [
+		const rows = transcriptRows(source({ messages: [
 			{ role: "compactionSummary", summary: "历史摘要", tokensBefore: 1000, timestamp: 0 }, user,
 			assistant([text("报告")], "stop"),
 			{ role: "bashExecution", command: "pwd", output: "/workspace", exitCode: 0, cancelled: false, truncated: false, timestamp: 200 },
-		] }), new Set());
+		] }));
 		expect(rows.map((row) => row.kind)).toEqual(["message", "message", "reply", "message"]);
 	});
 });

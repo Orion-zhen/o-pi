@@ -42,7 +42,7 @@ describe("会话树遍历", () => {
 		manager.appendUsage("cache_warm", "test", "test", usage);
 		const userId = manager.appendMessage({ role: "user", content: "继续", timestamp: 1 }).id;
 		const failed = manager.appendMessage(assistant([{ type: "text", text: "失败尝试" }], "error"));
-		manager.omitFromContext(failed.id);
+		manager.appendContextEdits([{ targetId: failed.id, replacement: null }]);
 		const tree = sessionTree(new TranscriptHistory(new AttachmentStore()).project(manager).entries, manager.getLeafId());
 		expect(tree).toMatchObject([{ entry: { id: userId }, children: [{ entry: { id: failed.id }, children: [] }] }]);
 	});

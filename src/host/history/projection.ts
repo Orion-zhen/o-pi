@@ -1,7 +1,6 @@
 import { sessionEntryToContextMessages } from "../../harness/context/messages.ts";
 import type { SessionEntry } from "../../harness/session/history/types.ts";
 import type { SessionManager } from "../../harness/session/history/manager.ts";
-import { readPruneEntry } from "../../harness/context/prune/state.ts";
 import type { HistoryEntry, ChatMessage, NestedCallsView } from "../../protocol/messages.ts";
 import type { AttachmentStore } from "./attachment-store.ts";
 import { NestedMutationPath, nestedCallsWithWrites, restoreNestedMutations } from "./nested-mutations.ts";
@@ -56,10 +55,9 @@ export class TranscriptHistory {
 			const label = getLabel(entry.id);
 			const cached = previous[index];
 			if (cached) return cached.label === label ? cached : { ...cached, label };
-			const pruned = readPruneEntry(entry);
 			return { id: entry.id, parentId: entry.parentId, type: entry.type, timestamp: entry.timestamp, label,
 				messages: entryMessages(entry, this.payloads, nested.get(entry.id)),
-				...(pruned ? { prunedToolCallIds: pruned.toolCallIds } : {}),
+				...(entry.type === "context_edit" && { contextEdit: { targetId: entry.targetId, omitted: entry.replacement === null } }),
 			};
 		});
 	}

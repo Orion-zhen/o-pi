@@ -98,11 +98,7 @@ export class SessionRecovery {
 				if (messages.some(next => next.role === "toolResult" && toolCallIds.has(next.toolCallId))) targets.push(sourceEntry.id);
 			}
 		}
-		for (const target of targets) {
-			const entry = this.session.sessionManager.omitFromContext(target);
-			this.session.emit({ type: "entry_appended", entry });
-		}
-		return this.session.refreshContext();
+		return this.session.editContext(targets.map(targetId => ({ targetId, replacement: null })));
 	}
 
 	get summaryStatus() {
