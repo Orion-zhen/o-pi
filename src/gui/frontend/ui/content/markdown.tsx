@@ -35,20 +35,28 @@ function MarkdownSpan({ node, children, ...props }: ComponentProps<"span"> & Ext
 	</Suspense>;
 }
 
-function MarkdownLink({ href, children }: ComponentProps<"a">) {
+const MarkdownSource = createContext("");
+
+function MarkdownLiteral({ node }: ExtraProps) {
+	const source = useContext(MarkdownSource);
+	const position = node?.position;
+	return position && source.slice(position.start.offset, position.end.offset);
+}
+
+function MarkdownLink({ href = "", children, node }: ComponentProps<"a"> & ExtraProps) {
 	const files = useContext(FileLinksContext);
 	const path = href && files?.resolve(href);
 	if (files && path) return <Hint content={path}><a href={fileLinkHref(path)} onClick={(event) => {
 		event.preventDefault();
 		files.openFile(path);
 	}}>{children}</a></Hint>;
-	return href ? <ExternalLink href={href}>{children}</ExternalLink> : <span>{children}</span>;
+	return <ExternalLink href={href} fallback={<MarkdownLiteral node={node} />}>{children}</ExternalLink>;
 }
 
-function MarkdownImage({ src, alt }: ComponentProps<"img">) {
+function MarkdownImage({ src, alt, node }: ComponentProps<"img"> & ExtraProps) {
 	const files = useContext(FileLinksContext);
 	const path = files && typeof src === "string" && files.resolve(src);
-	return path ? files.renderImage(path, alt || path, src) : <span>[图片链接: {alt}]</span>;
+	return path ? files.renderImage(path, alt || path, src) : <MarkdownLiteral node={node} />;
 }
 
 const Streaming = createContext(false);
@@ -73,6 +81,9 @@ const revealPlugins = [rehypeTextReveal];
 export const MarkdownText = memo(function MarkdownText({ text, reveal = false }: { text: string; reveal?: boolean }) {
 	const streaming = useContext(Streaming);
 	const plugins = useMemo(() => streaming ? [...markdownPlugins, streamingMarkdown()] : markdownPlugins, [streaming]);
-	return <Markdown remarkPlugins={plugins} rehypePlugins={reveal ? revealPlugins : undefined}
-		components={markdownComponents} urlTransform={markdownUrl}>{stripAnsi(text)}</Markdown>;
+	const source = stripAnsi(text);
+	return <MarkdownSource value={source}>
+		<Markdown remarkPlugins={plugins} rehypePlugins={reveal ? revealPlugins : undefined}
+			components={markdownComponents} urlTransform={markdownUrl}>{source}</Markdown>
+	</MarkdownSource>;
 });

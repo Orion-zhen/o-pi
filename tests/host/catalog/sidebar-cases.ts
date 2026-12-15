@@ -143,14 +143,15 @@ export function sidebarTests(context: () => { host: AppClient; cwd: string; agen
 			expect(await readFile(external, "utf8")).not.toContain("不允许");
 		});
 
-		it("prune 完成后快照立即记录裁剪工具，不需新消息", async () => {
-			const { host } = context();
+		it("prune 完成后立即标记裁剪工具，通知位于聊天记录末尾", async () => {
+			const { host, events } = context();
 			await dispatchCurrent(host, prompt("执行工具"));
 			const before = readSnapshot(host);
 			expect(before.messages.some(m => m.role === "toolResult")).toBe(true);
 			await dispatchCurrent(host, prompt("/prune force"));
 			const pruned = readSnapshot(host);
 			expect(pruned.messages).toEqual(before.messages.map(m => m.role === "toolResult" ? { ...m, pruned: true } : m));
+			expect(events.findLast(event => event.type === "notices")?.value.at(-1)?.anchor).toBe(pruned.messages.length);
 			const byId = new Map(pruned.entries.map(entry => [entry.id, entry]));
 			expect(locateBranch(byId, before.leafId).messages).toEqual(before.messages);
 		});

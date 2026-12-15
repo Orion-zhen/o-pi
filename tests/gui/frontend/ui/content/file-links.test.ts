@@ -39,12 +39,19 @@ describe("聊天文件链接", () => {
 		expect(doc.querySelector("a")?.getAttribute("href")).toBe("./%E5%BC%95%E7%94%A8%20%E7%A9%BA%E6%A0%BC.md");
 	});
 
-	it("工作区图片交给文件预览，外部图片仍显示链接说明", () => {
+	it("工作区图片交给文件预览，外部图片保留原始 Markdown", () => {
 		const doc = render("![图示](./docs/demo.png) ![外部](https://example.com/example.png)");
 		expect(doc.querySelectorAll("img")).toHaveLength(1);
 		expect(doc.querySelector("img")?.getAttribute("src")).toBe("docs/demo.png");
 		expect(doc.querySelector("img")?.getAttribute("alt")).toBe("图示");
-		expect(doc.querySelector("p")?.textContent).toContain("[图片链接: 外部]");
+		expect(doc.querySelector("p")?.textContent).toContain("![外部](https://example.com/example.png)");
+	});
+
+	it("不支持的链接和图片原样显示为纯文本", () => {
+		const text = '查看 [**文件**](sandbox:/tmp/示例.txt) 和 ![动图](sandbox:/tmp/demo.gif "动画对比")。';
+		const doc = render(text);
+		expect(doc.querySelector("p")?.textContent).toBe(text);
+		expect(doc.querySelector("a, img, strong")).toBeNull();
 	});
 
 	it("网页、邮件链接继续在外部打开", () => {

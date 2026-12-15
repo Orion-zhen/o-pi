@@ -10,11 +10,10 @@ import { CODEX_SPEEDS, type CodexSpeed } from "../../../../harness/models/codex-
 import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import type { ClientAction } from "../../../../protocol/actions.ts";
 import { Hint } from "@/ui/tooltip.tsx";
-import { Crossfade } from "@/ui/motion/animated.tsx";
-import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
+import { TextLoop } from "@/ui/motion/text-loop.tsx";
 import { TextMorph } from "@/ui/motion/text-morph.tsx";
 import { controlShift, listDepth } from "@/ui/motion/transitions.ts";
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue, ToolbarSelectTrigger } from "@/ui/select.tsx";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, ToolbarSelectTrigger } from "@/ui/select.tsx";
 import { modelCatalog, modelKey } from "../../../../client/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import "./models.css";
@@ -79,9 +78,9 @@ export function ThinkingControl({ snapshot, change, disabled, toolbar = false }:
 	const levels = snapshot.model?.thinking.levels ?? MODEL_THINKING_LEVELS;
 	const Trigger = toolbar ? ToolbarSelectTrigger : SelectTrigger;
 	return <ParameterSelect value={snapshot.thinking} options={levels} disabled={disabled} change={change}>
-		<Trigger disabled={disabled} aria-label="思考级别"><SelectValue>
-			<TransitionPanel activeIndex={MODEL_THINKING_LEVELS.indexOf(snapshot.thinking)} axis="y">{snapshot.thinking}</TransitionPanel>
-		</SelectValue></Trigger>
+		<Trigger disabled={disabled} aria-label="思考级别">
+			<TextLoop activeIndex={MODEL_THINKING_LEVELS.indexOf(snapshot.thinking)}>{snapshot.thinking}</TextLoop>
+		</Trigger>
 	</ParameterSelect>;
 }
 
@@ -92,8 +91,11 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 	const manageOnClose = useRef(false);
 	const { available, scoped: models } = modelCatalog(snapshot);
 	const current = snapshot.model ? modelKey(snapshot.model) : "";
-	if (snapshot.model && !models.some((model) => modelKey(model) === current))
+	let activeIndex = models.findIndex((model) => modelKey(model) === current);
+	if (snapshot.model && activeIndex < 0) {
+		activeIndex = models.length;
 		models.push(snapshot.model);
+	}
 	const byName = Map.groupBy(models, ({ name }) => name);
 	return (
 		<Toolbar.Root className="model-controls" aria-label="模型参数">
@@ -109,7 +111,7 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 				if (model) change({ action: "model", provider: model.provider, id: model.id });
 			}}>
 				<Hint content={current || "选择模型"}><ToolbarSelectTrigger disabled={disabled} className="model-control" aria-label="模型">
-					<Crossfade value={snapshot.model?.name ?? "选择模型"} />
+					<TextLoop activeIndex={activeIndex}>{snapshot.model?.name ?? "选择模型"}</TextLoop>
 				</ToolbarSelectTrigger></Hint>
 				<SelectContent onCloseAutoFocus={() => {
 					if (!manageOnClose.current) return;

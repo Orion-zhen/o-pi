@@ -18,7 +18,7 @@
 .model-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-inline-size: 0; max-inline-size: 100%; }
 .model-controls [data-slot="select-trigger"] { flex-shrink: 0; min-inline-size: 0; max-inline-size: 100%; }
 .model-controls [data-slot="select-trigger"].model-control { flex: 1 1 8em; max-inline-size: max-content; }
-.model-control > .crossfade { overflow: visible; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.model-control > .text-loop { white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .codex-speed [data-slot="select-icon"] { display: none; }
 .codex-speed-label { display: inline-flex; align-items: center; overflow: visible; }
 .codex-speed-icon { display: inline-flex; flex-shrink: 0; }

@@ -1,24 +1,20 @@
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, type Variants } from "motion/react";
-import { Fade, InlineFade } from "./animated.tsx";
-import { fade, dismiss, controlShift, panelSlide } from "./transitions.ts";
+import { Fade } from "./animated.tsx";
+import { dismiss, panelSlide } from "./transitions.ts";
 
-type Movement = { axis: "x" | "y"; direction: number };
 const variants: Variants = {
-	enter: ({ axis, direction }: Movement) => ({ opacity: 0, x: axis === "x" ? direction * panelSlide.after.x : 0, y: axis === "y" ? direction * 4 : 0 }),
-	center: { opacity: 1, x: 0, y: 0 },
-	exit: ({ axis, direction }: Movement) => ({ opacity: 0, x: axis === "x" ? direction * panelSlide.before.x : 0, y: axis === "y" ? direction * -4 : 0, transition: axis === "x" ? dismiss : controlShift }),
+	enter: (direction: number) => ({ opacity: 0, x: direction * panelSlide.after.x }),
+	center: panelSlide.center,
+	exit: (direction: number) => ({ opacity: 0, x: direction * panelSlide.before.x, transition: dismiss }),
 };
 
-export function TransitionPanel({ activeIndex, axis = "x", children }: { activeIndex: number; axis?: Movement["axis"]; children: ReactNode }) {
+export function TransitionPanel({ activeIndex, children }: { activeIndex: number; children: ReactNode }) {
 	const [selection, setSelection] = useState({ index: activeIndex, direction: 0 });
 	if (selection.index !== activeIndex) setSelection({ index: activeIndex, direction: Math.sign(activeIndex - selection.index) });
-	const movement = { axis, direction: selection.direction };
-	const Container = axis === "y" ? "span" : "div";
-	const Content = axis === "y" ? InlineFade : Fade;
-	return <Container className="transition-panel" data-axis={axis}>
-		<AnimatePresence initial={false} mode="popLayout" custom={movement}>
-			<Content key={activeIndex} custom={movement} variants={variants} initial="enter" animate="center" exit="exit" transition={axis === "y" ? controlShift : fade.transition}>{children}</Content>
+	return <div className="transition-panel">
+		<AnimatePresence initial={false} mode="popLayout" custom={selection.direction}>
+			<Fade key={activeIndex} custom={selection.direction} variants={variants} initial="enter" animate="center" exit="exit">{children}</Fade>
 		</AnimatePresence>
-	</Container>;
+	</div>;
 }

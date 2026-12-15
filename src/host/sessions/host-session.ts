@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { AutoTitleState } from "../../harness/session/auto-title/session.ts";
 import { InteractionLifetime, InteractiveSession } from "../interaction/interactive-session.ts";
 import { SessionDialogs } from "./dialogs.ts";
+import { sessionEntryToContextMessages } from "../../harness/context/messages.ts";
 import type { SessionManager } from "../../harness/session/history/manager.ts";
 import { existsSync, statSync } from "node:fs";
 import type { SessionStartEvent } from "../../harness/session/events.ts";
@@ -205,8 +206,8 @@ export class HostSession {
 
 	private start(manager: SessionManager, client?: AppClient, takeRemote?: TakeRemoteWorkspace): Promise<Loaded> {
 		const dialogs = new SessionDialogs(event => { this.emit(event); this.refreshActivity(); }, () => {
-			const session = this.interactive?.runtime.session;
-			return session ? session.messages.length + (session.state.streamingMessage ? 1 : 0) : manager.buildSessionProjection().messages.length;
+			const count = manager.buildContextEntries().reduce((n, entry) => n + sessionEntryToContextMessages(entry).length, 0);
+			return count + (this.interactive?.runtime.session.state.streamingMessage ? 1 : 0);
 		});
 		const lifetime = new InteractionLifetime(() => dialogs.cancel());
 		const payloads = new AttachmentStore();

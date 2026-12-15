@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent, type HTMLMotionProps } from "motion/react";
 import { fade, reveal, settle } from "./transitions.ts";
 
@@ -14,14 +14,10 @@ export function InlineFade(props: HTMLMotionProps<"span">) {
 
 export function Crossfade({ value, children = value }: { value: string; children?: ReactNode }) {
 	return <motion.span className="crossfade" layout="size" layoutDependency={value} transition={settle}>
-		<AnimatePresence initial={false} mode="popLayout"><CrossfadeContent key={value}>{children}</CrossfadeContent></AnimatePresence>
+		<AnimatePresence initial={false} mode="popLayout">
+			<InlineFade key={value} className="crossfade-content">{children}</InlineFade>
+		</AnimatePresence>
 	</motion.span>;
-}
-
-function CrossfadeContent({ ref, children }: { ref?: Ref<HTMLSpanElement>; children: ReactNode }) {
-	const present = useIsPresent();
-	return <motion.span ref={ref} {...fade} className="crossfade-content" layout="position"
-		transition={{ ...fade.transition, layout: settle }} inert={!present} aria-hidden={!present}>{children}</motion.span>;
 }
 
 export function ListItem(props: HTMLMotionProps<"li">) {

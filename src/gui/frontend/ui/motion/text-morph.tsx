@@ -16,7 +16,7 @@ export function TextMorph({ children, transition = { ...fade.transition, layout:
 	return <span className="text-morph">
 		<span className="sr-only">{children}</span>
 		<span aria-hidden="true"><AnimatePresence initial={false} mode="popLayout">{characters.map(({ key, text }) =>
-			<motion.span key={key} layout className="text-morph-character" {...fade}
+			<motion.span key={key} layout layoutDependency={children} className="text-morph-character" {...fade}
 				transition={transition}>{text}</motion.span>,
 		)}</AnimatePresence></span>
 	</span>;
