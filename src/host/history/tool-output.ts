@@ -17,6 +17,7 @@ function subagentSummary(run: SubagentCard): SubagentDetails {
 	const activity = { ...identity, model: run.model, thinkingLevel: run.thinkingLevel,
 		runId: run.sessionFile && queryableId(runId) ? runId : undefined };
 	if (status === "running") return { ...activity, status };
+	if (status === "paused") return { ...activity, status, ...(run.output && { output: run.output.slice(0, 320) }) };
 	return { ...activity, output: run.output.slice(0, 320), error: run.error,
 		status: run.error === "subagent aborted" ? "stopped" : run.error !== undefined ? "failed" : "completed" };
 }
@@ -75,7 +76,7 @@ export function projectToolOutput(name: string, output: ToolOutput, isError: boo
 	const result = classify(name, details);
 	if (result.view === "subagent") return { ...result, content: [], facts: "",
 		error: stripAnsi(result.details.error ?? "").slice(0, 240), aborted: result.details.status === "stopped" };
-	const error = isError ? errorSummary(details.error, output.content) : "";
+	const error = isError && details.status !== "paused" ? errorSummary(details.error, output.content) : "";
 	return { ...output, ...result, facts: facts(name, result, details), error, aborted: details.status === "aborted" };
 }
 

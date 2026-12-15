@@ -21,7 +21,7 @@ describe("文件工具的模型输出", () => {
 		const { registered, files } = localFileTools();
 		const cwd = workspace.path;
 		const ctx = { cwd, sessionManager: createTestSession(cwd) };
-		onTestFinished(async () => { await files.close({ reason: "quit" }, ctx); });
+		onTestFinished(async () => { await files.close(ctx, false); });
 		return (name: string, params: unknown) => executeTool(registered, name, params, ctx);
 	}
 

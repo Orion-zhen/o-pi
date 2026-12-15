@@ -3,6 +3,7 @@ import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { PromptInput } from "../../protocol/session-actions.ts";
 import { parseShellCommand } from "../../harness/context/commands.ts";
 import { fileReference } from "../../client/file-reference.ts";
+import { interruptAction } from "../../client/interrupt.ts";
 import { toolStatus } from "../../client/tool-status.ts";
 import { ButtonRow } from "../ui/button-row.ts";
 import { contextIcon, line, toolIcons } from "../ui/theme.ts";
@@ -13,7 +14,8 @@ import { Completion } from "./completion.ts";
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const tokens = (n: number) => compact.format(n).replace("K", "k");
 
-function activity({ compacting, retrying, bashCommand, liveTools, streamingMessage }: SessionSnapshot) {
+function activity({ compacting, retrying, bashCommand, liveTools, streamingMessage, pausing }: SessionSnapshot) {
+	if (pausing) return "暂停中";
 	if (compacting) {
 		const { kind, retry } = compacting;
 		const label = kind === "branchSummary" ? "总结分支" : "压缩上下文";
@@ -40,7 +42,7 @@ class Progress extends Loader {
 		const spinner = this.getRenderedIndicator();
 		const label = activity(snapshot);
 		const elapsed = Math.floor((performance.now() - this.started) / 1000);
-		const stop = "Esc 停止";
+		const stop = interruptAction(snapshot) === "pause" ? "Esc 暂停" : "Esc 停止";
 		for (const text of [`${label}  ${elapsed}s  ${stop}`, `${label}  ${stop}`, stop]) {
 			if (visibleWidth(text) + 2 <= width) return spinner + " " + this.workbench.theme.muted(text);
 		}
@@ -123,7 +125,7 @@ export class Composer extends Editor {
 	}
 
 	update() {
-		if (!this.ui.busy) return this.stop();
+		if (!this.ui.snapshot?.running) return this.stop();
 		this.loader ??= new Progress(this.ui);
 	}
 
@@ -150,7 +152,7 @@ export class Composer extends Editor {
 		const status = loader.status(snapshot, room);
 		this.statusWidth = visibleWidth(status);
 		const hint = " Alt+Enter 跟进 ";
-		const tail = overflow || (snapshot.streaming && room - this.statusWidth >= visibleWidth(hint) ? hint : "");
+		const tail = overflow || (snapshot.streaming && snapshot.canSubmit && room - this.statusWidth >= visibleWidth(hint) ? hint : "");
 		const rule = "─".repeat(width - this.statusWidth - 5 - visibleWidth(tail));
 		return borderColor("── ") + status + borderColor(" " + rule) + this.ui.theme.muted(tail) + borderColor("─");
 	}
@@ -239,7 +241,7 @@ export class Composer extends Editor {
 				return { handled: true };
 			}
 			let action: Action | undefined;
-			if (y === 0 && x >= 3 && x < 3 + this.statusWidth) action = "abort";
+			if (y === 0 && x >= 3 && x < 3 + this.statusWidth && this.ui.snapshot?.running) action = interruptAction(this.ui.snapshot);
 			if (y === this.footerRow) action = this.buttons?.at(x);
 			if (action) {
 				if (type === "click") this.ui.activate(action);

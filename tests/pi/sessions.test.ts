@@ -15,11 +15,13 @@ const keepRecentTokens = 256;
 const readPrompt = "READ_FILE" + " keep".repeat(300);
 type History = PiSessionManager | OpiSessionManager;
 
+async function openOpi(history: OpiSessionManager) {
+	const { session, dispose } = await openTestSession(history);
+	return { session, compact: () => session.recovery.compact(), [Symbol.asyncDispose]: dispose };
+}
+
 async function open(history: History) {
-	if (history instanceof OpiSessionManager) {
-		const { session, dispose } = await openTestSession(history);
-		return { session, compact: () => session.recovery.compact(), [Symbol.asyncDispose]: dispose };
-	}
+	if (history instanceof OpiSessionManager) return openOpi(history);
 	const { session } = await createAgentSession({
 		sessionManager: history, tools: ["read"],
 		settingsManager: SettingsManager.inMemory({
@@ -58,28 +60,37 @@ async function branchAndCompact(history: History, fork: string) {
 	return note;
 }
 
-function checkContinuation({ messages }: ModelRequest, edited: boolean) {
-	const callId = messages.find(message => message.role === "tool")?.tool_call_id;
-	assert.isString(callId);
-	const user = (text: string) => ({ role: "user", content: [{ type: "text", text: expect.stringContaining(text) }] });
-	expect(messages.filter(message => message.role !== "system")).toMatchObject([
-		user("HISTORY_SUMMARY"),
-		user(readPrompt),
+function user(text: string) {
+	return { role: "user", content: [{ type: "text", text: expect.stringContaining(text) }] };
+}
+
+function readTurn(prompt: string, callId: string) {
+	return [
+		user(prompt),
 		{ role: "assistant", tool_calls: [{ id: callId, function: { name: "read" } }] },
 		{ role: "tool", tool_call_id: callId, content: expect.stringContaining("FILE_CONTENT") },
 		{ role: "assistant", content: "READ_COMPLETE" },
+	];
+}
+
+function checkContinuation({ messages }: ModelRequest, edited: boolean) {
+	const callId = messages.find(message => message.role === "tool")?.tool_call_id;
+	assert(callId);
+	expect(messages.filter(message => message.role !== "system")).toMatchObject([
+		user("HISTORY_SUMMARY"),
+		...readTurn(readPrompt, callId),
 		...(edited ? [user("EDITED_NOTE")] : []),
 		user("CONTINUE_BRANCH"),
 	]);
 	expect(JSON.stringify(messages)).not.toMatch(/COMMON_HISTORY|ORIGINAL_BRANCH|RAW_NOTE/);
 }
 
-it.each(directions)("$first → $second → $first 续聊，保留兄弟分支并回放压缩和上下文编辑", async ({ first, second }) => {
+async function setup(prompt: string) {
 	const { agentDir, cwd } = workspace;
 	await writeFile(join(cwd, "input.txt"), "FILE_CONTENT");
 	const server = await startModelServer(({ messages, tools }) => {
 		if (!tools?.length) return { text: "HISTORY_SUMMARY" };
-		if (JSON.stringify(messages.at(-1)).includes(readPrompt)) return { tool: "read", args: { path: "input.txt" } };
+		if (JSON.stringify(messages.at(-1)).includes(prompt)) return { tool: "read", args: { path: "input.txt" }, thinking: "准备读取" };
 		return { text: messages.at(-1)?.role === "tool" ? "READ_COMPLETE" : "REPLY" };
 	});
 	onTestFinished(server.close);
@@ -89,7 +100,50 @@ it.each(directions)("$first → $second → $first 续聊，保留兄弟分支�
 	await chmod(join(agentDir, "models.json"), 0o600);
 	await writeConfigs(agentDir, { session: { cache_warming: "off", compaction: { enabled: false, keep_recent_tokens: keepRecentTokens } } });
 	for (const name of ["auto-title", "discord-presence"]) await writeFile(join(agentDir, "configs", name + ".jsonc"), '{"enabled":false}');
+	return server;
+}
 
+it("opi 暂停并恢复工具调用后，Pi 和 opi 依次续聊，只回放一次实际结果", async () => {
+	const server = await setup("READ_FILE");
+	const created = OpiSessionManager.create(workspace.cwd);
+	{
+		await using runtime = await openOpi(created);
+		const { session } = runtime;
+		const unsubscribe = session.subscribe(event => { if (event.type === "message_update") session.pause(); });
+		await session.prompt("READ_FILE");
+		unsubscribe();
+		expect(session.canResume).toBe(true);
+		expect(created.getLeafEntry()).toMatchObject({ type: "custom", customType: "opi.pause", data: { kind: "tools" } });
+		await session.resume();
+		expect(session.getLastAssistantText()).toBe("READ_COMPLETE");
+	}
+	const file = created.getSessionFile();
+	assert(file);
+	const resumed = await readFile(file, "utf8");
+	expect(resumed).toContain("opi.pause");
+	{
+		await using runtime = await open(PiSessionManager.open(file));
+		await runtime.session.prompt("PI_FOLLOWUP");
+	}
+	expect((await readFile(file, "utf8")).startsWith(resumed)).toBe(true);
+	{
+		await using runtime = await openOpi(OpiSessionManager.open(file));
+		expect(runtime.session.canResume).toBe(false);
+		await runtime.session.prompt("OPI_FOLLOWUP");
+	}
+	expect(server.requests).toHaveLength(4);
+	const callId = server.requests[1]?.messages.at(-1)?.tool_call_id;
+	assert(callId);
+	const history = [...readTurn("READ_FILE", callId), user("PI_FOLLOWUP")];
+	expect(server.requests[2]?.messages.filter(m => m.role !== "system")).toMatchObject(history);
+	expect(server.requests[3]?.messages.filter(m => m.role !== "system")).toMatchObject([
+		...history, { role: "assistant", content: "REPLY" }, user("OPI_FOLLOWUP"),
+	]);
+});
+
+it.each(directions)("$first → $second → $first 续聊，保留兄弟分支并回放压缩和上下文编辑", async ({ first, second }) => {
+	const { cwd } = workspace;
+	const server = await setup(readPrompt);
 	const managers = { Pi: PiSessionManager, opi: OpiSessionManager };
 	const created = managers[first].create(cwd);
 	const { fork, original } = await start(created);

@@ -2,68 +2,77 @@ import { existsSync } from "node:fs";
 import { retainStoragePath } from "../../platform/storage/active.ts";
 import { subagentSessionFile } from "./session-file.ts";
 import { GENERAL_AGENT } from "./constants.ts";
-import { loadSubagentConfig } from "./config.ts";
-import { prepareAgent, type AgentSelectionContext } from "./profiles/prepare.ts";
-import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { CodexSpeed } from "../../models/codex-speed/types.ts";
+import { prepareAgent } from "./profiles/prepare.ts";
 import type { ModelUsage } from "../../observability/stats/background-usage.ts";
 import type { AskSubagentApproval } from "./process/channel.ts";
 import type { SubagentSession } from "./lifecycle.ts";
 import type { AgentWorkspace } from "./workspace.ts";
 import type {
-	ObserveSubagent, ProcessRunOutput, ProcessRunProgress, SubagentCompletedResult, SubagentProgressCallback, SubagentTask, SubagentToolResult,
+	ObserveSubagent, ProcessRunProgress, SubagentConfig, SubagentProgressCallback, SubagentResult, SubagentRun, SubagentTask, SubagentToolResult,
 } from "./types.ts";
 
-interface ExecutorContext extends AgentSelectionContext {
+interface ExecutorContext {
 	session: SubagentSession;
+	config: SubagentConfig;
 	workspace: AgentWorkspace;
-	currentThinkingLevel: ModelThinkingLevel;
-	codexSpeed: CodexSpeed | null;
 	askApproval: AskSubagentApproval;
 	signal: AbortSignal | undefined;
+	pause: AbortSignal;
+	defer(run: SubagentRun): void;
 	onProgress?: SubagentProgressCallback;
 	observeRun: ObserveSubagent;
 	onUsage(message: ModelUsage, agent: string): void;
 }
 
-export async function executeSubagent(request: SubagentTask, context: ExecutorContext, runId: string): Promise<SubagentToolResult<SubagentCompletedResult>> {
-	const { workspace, onProgress } = context;
+export async function executeSubagent(request: SubagentTask, context: ExecutorContext, run: SubagentRun): Promise<SubagentToolResult<SubagentResult>> {
+	const { workspace, onProgress, config, pause } = context;
+	const { runId } = run;
 	const agent = request.profile ?? GENERAL_AGENT;
 	const identity = { runId, agent, task: request.task };
-	onProgress?.({ content: [{ type: "text", text: "Subagent pending" }], details: { ...identity, status: "pending", warnings: [] } });
-	const config = await loadSubagentConfig();
-	return context.session.run(config.maxConcurrency, context.signal, async signal => {
-		const { profile, tools, model, warnings } = await prepareAgent(request.profile, config, context);
+	let selection = run.selection;
+	onProgress?.({ content: [{ type: "text", text: "Subagent pending" }], details: { ...identity, status: "pending", warnings: selection.warnings } });
+	const sessionFile = subagentSessionFile(workspace.sessionStorageKey(), runId);
+	const summary = await context.session.run(config.maxConcurrency, context.signal, pause, async signal => {
+		if (request.profile && !selection.profile) {
+			selection = await prepareAgent(request.profile, selection);
+			signal.throwIfAborted();
+			if (pause.aborted) return;
+		}
 		const cwd = await workspace.resolveCwd(request.cwd ?? ".", signal);
 		signal.throwIfAborted();
-		const sessionFile = subagentSessionFile(workspace.sessionStorageKey(), runId);
-		const base = { ...identity, warnings };
+		if (pause.aborted) return;
+		const { warnings, ...settings } = selection;
 		const onUpdate = onProgress && ((progress: ProcessRunProgress) => onProgress({
 			content: [{ type: "text", text: "Subagent running" }],
-			details: { ...base, status: "running", sessionFile, ...progress },
+			details: { ...identity, warnings, status: "running", sessionFile, ...progress },
 		}));
-		const observer = context.observeRun(runId);
+		const checkpointId = run.kind === "resume" ? run.checkpointId : undefined;
+		const observer = context.observeRun(runId, checkpointId);
 		const release = retainStoragePath(sessionFile);
-		let summary: ProcessRunOutput;
 		try {
-			onUpdate?.({ durationMs: 0 });
-			summary = await workspace.runProcess({
-				sessionFile, profile, task: request.task, model, tools, cwd, codexSpeed: context.codexSpeed,
-				thinkingLevel: config.defaultThinkingLevel ?? context.currentThinkingLevel,
+			return await workspace.runProcess({
+				sessionFile, ...settings, task: request.task, cwd, ...(checkpointId && { checkpointId }),
 				timeoutMs: config.timeoutSeconds * 1000,
 			}, {
-				signal, onUsage: message => context.onUsage(message, agent),
-				onEvent: observer.event, ...(onUpdate && { onUpdate }),
-				askApproval: context.askApproval,
+				signal, pause, onUsage: message => context.onUsage(message, agent),
+				onEvent: observer.event, ...(onUpdate && { onUpdate }), askApproval: context.askApproval,
 			});
 		} finally { release(); observer.close(); }
-		const details: SubagentCompletedResult = { ...base, ...summary, status: "completed",
-			...(existsSync(sessionFile) && { sessionFile }) };
-		const text = details.error === undefined
-			? details.output
-			: `${details.error}\n${truncateError(details.stderr ?? "")}`.trim();
-		return { content: [{ type: "text", text }], details, isError: details.error !== undefined };
 	});
+	const base = { ...identity, warnings: selection.warnings };
+	if (!summary || "checkpointId" in summary) {
+		const next: SubagentRun = summary ? { kind: "resume", runId, selection, checkpointId: summary.checkpointId } : { ...run, selection };
+		context.defer(next);
+		return {
+			content: [{ type: "text", text: "Paused" }], isError: true,
+			details: { ...base, status: "paused", ...(next.kind === "resume" && { sessionFile }), ...summary?.snapshot },
+		};
+	}
+	const text = summary.error === undefined ? summary.output : `${summary.error}\n${truncateError(summary.stderr ?? "")}`.trim();
+	return {
+		content: [{ type: "text", text }], isError: summary.error !== undefined,
+		details: { ...base, ...summary, status: "completed", ...(existsSync(sessionFile) && { sessionFile }) },
+	};
 }
 
 export function createRunId(): string {

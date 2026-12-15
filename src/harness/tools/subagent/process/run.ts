@@ -2,17 +2,18 @@ import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { resolve as resolvePath } from "node:path";
 import { getAgentDir } from "../../../platform/storage/agent-paths.ts";
-import type { ChildEvent, ChildTask } from "./protocol.ts";
+import type { ChildEvent, ChildFrame, ChildTask } from "./protocol.ts";
 import { hostServices, type AgentProcess } from "../../../platform/process/host-services.ts";
 import { childInvocation } from "../../../platform/process/invocation.ts";
 import type { ModelUsage } from "../../../observability/stats/background-usage.ts";
 import { openChildChannel, type AskSubagentApproval } from "./channel.ts";
 import { ChildProgress } from "./progress.ts";
-import type { ProcessRunOutput, ProcessRunProgress } from "../types.ts";
+import type { ProcessRunOutput, ProcessRunProgress, ProcessRunResult } from "../types.ts";
 
 export interface ProcessRunOptions {
 	askApproval: AskSubagentApproval;
 	signal: AbortSignal;
+	pause: AbortSignal;
 	onUpdate?: (progress: ProcessRunProgress) => void;
 	onUsage: (message: ModelUsage) => void;
 	onEvent: (event: ChildEvent) => void;
@@ -24,11 +25,15 @@ function spawnAgent(cwd: string, env: NodeJS.ProcessEnv): AgentProcess {
 	return spawn(invocation.command, invocation.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 }
 
-export async function runAgentProcess(timeoutMs: number, cwd: string, task: ChildTask, options: ProcessRunOptions, inherit: readonly string[] = []): Promise<ProcessRunOutput> {
-	const { signal, askApproval, onUpdate, onUsage, onEvent } = options;
-	await using channel = !signal.aborted ? await openChildChannel(task, askApproval, signal) : undefined;
+export async function runAgentProcess(timeoutMs: number, cwd: string, task: ChildTask, options: ProcessRunOptions, inherit: readonly string[] = []): Promise<ProcessRunResult> {
+	const { signal, pause, askApproval, onUpdate, onUsage, onEvent } = options;
+	signal.throwIfAborted();
+	if (pause.aborted) return;
+	await using channel = await openChildChannel(task, askApproval, signal, pause);
+	signal.throwIfAborted();
+	if (pause.aborted) return;
 	const progress = new ChildProgress();
-	if (!channel || signal.aborted) return { ...progress.summary(), durationMs: 0, exitCode: 1, error: "subagent aborted" };
+	let paused: Extract<ChildFrame, { type: "paused" }> | undefined;
 
 	const start = Date.now();
 	const stdoutDecoder = new StringDecoder("utf8");
@@ -77,9 +82,10 @@ export async function runAgentProcess(timeoutMs: number, cwd: string, task: Chil
 		}
 		function processJsonLine(line: string) {
 			if (callbackError || !line.trim()) return;
-			let event: ChildEvent, updated: boolean;
+			let event: ChildFrame, updated: boolean;
 			try {
 				event = parseJsonEvent(line);
+				if (event.type === "paused") { paused = event; return; }
 				updated = progress.consume(event);
 			} catch { parseErrors++; return; }
 			deliver(() => {
@@ -119,23 +125,24 @@ export async function runAgentProcess(timeoutMs: number, cwd: string, task: Chil
 		proc.on("error", onError);
 		proc.on("close", onClose);
 		signal.addEventListener("abort", abort, { once: true });
+		deliver(() => onUpdate?.({ durationMs: 0 }));
 	});
-	const summary = progress.summary();
-	const error = failureMessage(summary, exitCode, termination, processError, parseErrors);
-	return { ...summary, durationMs: Date.now() - start, exitCode, ...(stderr && { stderr }), ...(error !== undefined && { error }) };
+	const { protocolError, ...summary } = paused ? progress.snapshot() : progress.summary();
+	const durationMs = Date.now() - start;
+	let failure = processError ?? protocolError;
+	if (termination === "timeout") failure = "subagent timed out";
+	else if (termination === "aborted") failure = "subagent aborted";
+	else if (parseErrors > 0) failure = `Subagent protocol error: ${parseErrors} malformed event${parseErrors === 1 ? "" : "s"}`;
+	if (paused && exitCode === 0 && failure === undefined) {
+		if (!paused.checkpointId) return;
+		return { checkpointId: paused.checkpointId, snapshot: { ...summary, durationMs } };
+	}
+	const error = failure ?? failureMessage(summary, exitCode);
+	return { ...summary, durationMs, exitCode, ...(stderr && { stderr }), ...(error !== undefined && { error }) };
 }
 
-function failureMessage(
-	progress: Pick<ProcessRunOutput, "output" | "stopReason" | "error">,
-	exitCode: number,
-	termination: "timeout" | "aborted" | undefined,
-	processError: string | undefined,
-	parseErrors: number,
-): string | undefined {
-	if (termination === "timeout") return "subagent timed out";
-	if (termination === "aborted" || progress.stopReason === "aborted") return "subagent aborted";
-	if (parseErrors > 0) return `Subagent protocol error: ${parseErrors} malformed event${parseErrors === 1 ? "" : "s"}`;
-	if (processError !== undefined) return processError;
+function failureMessage(progress: Pick<ProcessRunOutput, "output" | "stopReason" | "error">, exitCode: number): string | undefined {
+	if (progress.stopReason === "aborted") return "subagent aborted";
 	if (progress.stopReason === "length") return "subagent output truncated: model output token limit reached";
 	if (progress.error !== undefined) return progress.error;
 	if (exitCode !== 0) return `subagent exited with code ${exitCode}`;
@@ -154,10 +161,10 @@ function buildChildEnv(inherit: readonly string[]): NodeJS.ProcessEnv {
 	return env;
 }
 
-function parseJsonEvent(line: string): ChildEvent {
+function parseJsonEvent(line: string): ChildFrame {
 	const value: unknown = JSON.parse(line);
 	if (typeof value !== "object" || value === null || Array.isArray(value) || typeof Reflect.get(value, "type") !== "string") {
 		throw new Error("Subagent event must be an object with a type");
 	}
-	return value as ChildEvent;
+	return value as ChildFrame;
 }

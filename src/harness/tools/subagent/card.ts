@@ -5,6 +5,7 @@ const identity = { runId: str(), agent: str(), task: str(), warnings: arr(str())
 const activity = { durationMs: num(), currentTool: opt(str()), model: opt(str()), thinkingLevel: opt(str()) };
 const card = union([
 	obj({ ...identity, status: lit("pending") }, { open: true }),
+	obj({ ...identity, status: lit("paused"), sessionFile: opt(str()), model: opt(str()), thinkingLevel: opt(str()), output: opt(str()) }, { open: true }),
 	obj({ ...identity, ...activity, status: lit("running"), sessionFile: str() }, { open: true }),
 	obj({ ...identity, ...activity, status: lit("completed"), sessionFile: opt(str()), output: str(), exitCode: num(),
 		stderr: opt(str()), error: opt(str()), stopReason: opt(str()) }, { open: true }),

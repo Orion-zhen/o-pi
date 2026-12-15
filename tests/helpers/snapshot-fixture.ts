@@ -11,7 +11,7 @@ export function modelFixture(overrides: Partial<ModelInfo> = {}): ModelInfo {
 export function sessionSnapshot(): SessionSnapshot {
 	return {
 		cwd: "/fixture", homeDirectory: "/home/test", leafId: null, sessionId: "fixture", name: "测试会话", titleGeneration: null,
-		remoteDisconnected: false, canSubmit: true, canChangeSession: true, running: false,
+		remoteDisconnected: false, canSubmit: true, canChangeSession: true, running: false, canResume: false, pausing: false,
 		liveTools: [], streaming: false, retrying: false, compacting: false,
 		contextEntryIds: [], inputHistory: [], entries: [], streamingMessage: null,
 		model: null, codexSpeed: null, models: [], scopedModels: [], modelScopeChanged: false, modelServicesRevision: 0,

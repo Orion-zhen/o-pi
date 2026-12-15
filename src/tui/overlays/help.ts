@@ -15,7 +15,8 @@ export function shortcuts(theme: Theme, width: number): string {
 		["PgUp/Dn", "翻页", "Ctrl+Shift+F", "搜索对话"],
 		["Ctrl+B", "开关侧栏", "F6", "切换焦点"],
 		["Esc Esc", "打开分支", "/", "搜索侧栏"],
-		["Esc", "取消或停止", "Ctrl+C ×2", "退出"],
+		["Esc", "取消或暂停", "Ctrl+C", "强制停止"],
+		["Esc", compact ? "暂停中停止" : "暂停中再按停止", "Ctrl+C ×2", "空闲时退出"],
 	] as const;
 	return rows.map(([key, label, other, action]) => {
 		const left = theme.accent(bold(key.padEnd(compact ? 10 : 13))) + label;

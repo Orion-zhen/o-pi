@@ -4,7 +4,6 @@ import { expect, it } from "vitest";
 import { getAgentDir } from "../../../../src/harness/platform/storage/agent-paths.ts";
 import { openWorkspaceSession } from "../../../../src/harness/runtime/open-session.ts";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
-import { loadSubagentConfig } from "../../../../src/harness/tools/subagent/config.ts";
 import { prepareAgent } from "../../../../src/harness/tools/subagent/profiles/prepare.ts";
 import { useTestConfigs, useTestHome } from "../../../helpers/lifecycle.ts";
 import { configureModel } from "../../../helpers/model-fixture.ts";
@@ -32,9 +31,9 @@ it.each(["general", "preset", "isolated"])("%s 子会话按委派配置加载指
 	const server = await startModelServer(() => ({ text: "done" }));
 	try {
 		await configureModel(agent, server.url, "fixture", { reasoning: true, settings: { default_tools: ["subagent", "read"] } });
-		const { profile, tools, model } = await prepareAgent(name, await loadSubagentConfig(), {
-			availableTools: new Set(name ? ["read", "subagent"] : ["subagent"]), currentModel: undefined,
-		});
+		const { profile, tools, model } = name ? await prepareAgent(name, {
+			tools: ["read", "subagent"], thinkingLevel: "low", codexSpeed: null, warnings: [],
+		}) : { profile: undefined, tools: [], model: undefined };
 		const ui = { notify() {}, async select() { return undefined; }, async input() { return undefined; } };
 		const runtime = await openWorkspaceSession(SessionManager.create(cwd), {
 			trust: new Map([[cwd, true]]), remote: undefined, signal: new AbortController().signal,

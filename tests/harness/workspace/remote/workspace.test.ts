@@ -317,7 +317,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		} finally { await before.close(ctx, "reload"); }
 		const after = bind();
 		try {
-			await after.files.start({ reason: "reload" }, ctx);
+			await after.files.restore(ctx);
 			const result = await executeTool(after.registered, "edit", { path: name, edits: [{ old: "before", new: "after" }] }, ctx);
 			expect(result.details).toMatchObject({ status: "applied" });
 			expect(await readFile(path.join(root, name), "utf8")).toBe("after reload");

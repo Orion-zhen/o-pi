@@ -2,16 +2,18 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
+import { isSubagentCard } from "../../../src/harness/tools/subagent/card.ts";
 import type { WorkspaceSession } from "../../../src/harness/session/workspace-session.ts";
 import { deferred } from "../../helpers/async.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import { configureModel } from "../../helpers/model-fixture.ts";
 import { startModelServer, type ModelRequest, type ModelResponse } from "../../helpers/model-server.ts";
-import { openTestSession } from "../../helpers/session.ts";
+import { openTestSession, type TestSession } from "../../helpers/session.ts";
 
 const temp = useTempDir("opi-scheduling-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 let cwd: string;
+let runtime: TestSession;
 let session: WorkspaceSession;
 let reply: (request: ModelRequest) => ModelResponse | Promise<ModelResponse>;
 
@@ -22,10 +24,117 @@ beforeEach(async () => {
 	process.env.PI_OFFLINE = "1";
 	const server = await startModelServer(request => reply(request));
 	await configureModel(agentDir, server.url, "fixture");
-	const runtime = await openTestSession(SessionManager.create(cwd));
+	runtime = await openTestSession(SessionManager.create(cwd));
 	session = runtime.session;
 	return async () => { try { await runtime.dispose(); } finally { await server.close(); } };
 });
+
+it("重复暂停并恢复并行子代理，复用已完成结果和子会话中的工具记录", async () => {
+	session.loadout.setActiveToolsByName(["subagent", "read"]);
+	for (const name of ["a", "b", "c"]) await writeFile(path.join(cwd, name), `content-${name}`);
+	let finished = 0, attempts = 0;
+	const releases = [deferred<ModelResponse>(), deferred<ModelResponse>()];
+	const results: string[] = [];
+	reply = request => {
+		const messages = JSON.stringify(request.messages);
+		if (messages.includes("parent-task")) {
+			if (request.messages.at(-1)?.role === "user") return { calls: ["slow-child", "fast-child"].map(task => ({ tool: "subagent", args: { task } })) };
+			results.push(...request.messages.filter(m => m.role === "tool").map(m => JSON.stringify(m.content)));
+			return { text: "done" };
+		}
+		if (messages.includes("fast-child")) { finished++; return { text: "fast-answer" }; }
+		if (!messages.includes("content-a")) return { tool: "read", args: { path: "a" } };
+		return releases[attempts++]?.promise ?? { text: request.messages.filter(m => m.role === "tool").map(m => m.content).join(",") };
+	};
+	const fast = deferred<void>();
+	session.subscribe(event => {
+		if (event.type === "tool_execution_end" && !event.isError) fast.resolve();
+	});
+	try {
+		for (const [i, release] of releases.entries()) {
+			const running = i === 0 ? session.prompt("parent-task") : session.resume();
+			await fast.promise;
+			await expect.poll(() => attempts, { timeout: 5000 }).toBe(i + 1);
+			session.pause();
+			release.resolve({ tool: "read", args: { path: i === 0 ? "b" : "c" } });
+			await running;
+			expect(session.canResume).toBe(true);
+			expect(results).toEqual([]);
+		}
+		await session.resume();
+	} finally { for (const release of releases) release.resolve({ text: "cancelled" }); }
+	expect(finished).toBe(1);
+	expect(results).toEqual([expect.stringMatching(/content-a.*content-b.*content-c/), expect.stringContaining("fast-answer")]);
+	expect(session.canResume).toBe(false);
+}, 20000);
+
+it("子代理等待自动重试时暂停，恢复后从子检查点继续而不交付上次错误", async () => {
+	const file = path.join(cwd, "agent/configs/model.jsonc");
+	const settings = JSON.parse(await readFile(file, "utf8"));
+	settings.retry = { enabled: true, max_retries: 1, base_delay_seconds: 30, provider: { max_retries: 0 } };
+	await writeFile(file, JSON.stringify(settings));
+	session.loadout.setActiveToolsByName(["subagent"]);
+	let attempts = 0;
+	reply = request => {
+		if (JSON.stringify(request.messages).includes("parent-task")) {
+			return request.messages.at(-1)?.role === "tool" ? { text: "done" } : { tool: "subagent", args: { task: "inspect" } };
+		}
+		if (++attempts === 1) throw new Error("overloaded");
+		return { text: "recovered" };
+	};
+	let sessionFile: string | undefined;
+	session.subscribe(event => {
+		if (event.type !== "tool_execution_update") return;
+		const details: unknown = event.partialResult.details;
+		if (isSubagentCard(details) && details.status === "running" && details.model) sessionFile = details.sessionFile;
+	});
+	const running = session.prompt("parent-task");
+	try {
+		await expect.poll(() => {
+			if (!sessionFile) return false;
+			return SessionManager.open(sessionFile).getBranch().some(e => e.type === "context_edit" && e.replacement === null);
+		}, { timeout: 5000 }).toBe(true);
+	} finally { session.pause(); await running; }
+	expect(session.canResume).toBe(true);
+	await session.resume();
+	expect(session.messages.find(m => m.role === "toolResult")).toMatchObject({
+		isError: false, content: [{ text: "recovered" }], details: { status: "completed", sessionFile },
+	});
+}, 15000);
+
+it("重开会话后排队的子代理沿用委派选择，不重试已失败或已完成的任务", async () => {
+	await writeFile(path.join(cwd, "agent/configs/subagent.jsonc"), '{"max_concurrency":1}');
+	session.loadout.setActiveToolsByName(["subagent", "read"]);
+	const tasks = ["first", "second", "third"];
+	const tools: string[][] = [];
+	const seen: string[] = [];
+	const release = deferred<ModelResponse>();
+	reply = request => {
+		const content = JSON.stringify(request.messages.at(-1)?.content);
+		if (request.messages.at(-1)?.role === "tool") return { text: "done" };
+		if (content.includes("parent-task")) return { calls: tasks.map(task => ({ tool: "subagent", args: { task } })) };
+		const task = tasks.find(name => content.includes(name)) ?? "unknown";
+		seen.push(task);
+		tools.push(request.tools?.map(t => t.function.name) ?? []);
+		if (seen.length === 1) return { text: "", finish: "length" };
+		return seen.length === 2 ? release.promise : { text: task };
+	};
+	const running = session.prompt("parent-task");
+	try {
+		await expect.poll(() => seen.length, { timeout: 5000 }).toBe(2);
+		session.pause();
+	} finally { release.resolve({ text: "finished" }); await running; }
+	expect(seen).toHaveLength(2);
+	const file = session.sessionManager.getSessionFile();
+	await runtime.dispose();
+	runtime = await openTestSession(SessionManager.open(file));
+	session = runtime.session;
+	session.loadout.setActiveToolsByName(["subagent", "find"]);
+	await session.resume();
+	expect(tools.at(-1)).toEqual(["read"]);
+	expect(seen.sort()).toEqual(tasks);
+	expect(session.messages.filter(m => m.role === "toolResult").map(m => m.isError).sort()).toEqual([false, false, true]);
+}, 15000);
 
 it("三名子代理同时请求模型，全部返回后才依次启动两条 Bash", async () => {
 	session.loadout.setActiveToolsByName(["subagent", "bash"]);
@@ -140,6 +249,38 @@ it("在前组结束时取消，不执行排队中的 Bash 和文件修改", asyn
 	expect(results.slice(1).map(m => m.durationMs)).toEqual([undefined, undefined]);
 	expect(await readFile(path.join(cwd, "input.txt"), "utf8")).toBe("SDK fixture\n");
 	await expect(readFile(path.join(cwd, "output.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("并行组启动时暂停，整组写完后才暂停，继续时不重复保存结果", async () => {
+	session.loadout.setActiveToolsByName(["write"]);
+	const files = ["a.txt", "b.txt"];
+	reply = request => request.messages.at(-1)?.role === "tool" ? { text: "done" } : {
+		calls: files.map(name => ({ tool: "write", args: { path: name, content: name } })),
+	};
+	session.subscribe(event => { if (event.type === "tool_execution_start") session.pause(); });
+	await session.prompt("并行写入两个文件");
+	expect(session.canResume).toBe(true);
+	for (const name of files) expect(await readFile(path.join(cwd, name), "utf8")).toBe(name);
+	await session.resume();
+	expect(session.getLastAssistantText()).toBe("done");
+	expect(session.messages.filter(m => m.role === "toolResult")).toHaveLength(2);
+});
+
+it.skipIf(process.platform === "win32")("暂停等待当前 Bash 完成，下一条命令留到继续时执行", async () => {
+	session.loadout.setActiveToolsByName(["bash"]);
+	await writeFile(path.join(cwd, "agent/configs/approval-gate.jsonc"), '{"enabled":false}');
+	reply = request => request.messages.some(m => m.role === "tool") ? { text: "done" } : { calls: [
+		{ tool: "bash", args: { command: "echo start >> steps; while [ ! -f go ]; do sleep 0.02; done; echo done >> steps" } },
+		{ tool: "bash", args: { command: "echo end >> steps" } },
+	] };
+	const steps = () => readFile(path.join(cwd, "steps"), "utf8");
+	const running = session.prompt("分步执行");
+	try { await expect.poll(steps).toBe("start\n"); }
+	finally { session.pause(); await writeFile(path.join(cwd, "go"), ""); await running; }
+	expect(await steps()).toBe("start\ndone\n");
+	await session.resume();
+	expect(await steps()).toBe("start\ndone\nend\n");
+	expect(session.messages.filter(m => m.role === "toolResult").map(m => m.isError)).toEqual([false, false]);
 });
 
 it("整轮都被 SDK 预检拒绝时，仍按顺序发布失败并提交结果", async () => {

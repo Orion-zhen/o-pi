@@ -1,10 +1,15 @@
-import type { ClientAction } from "../../../../protocol/actions.ts";
+import type { PromptInput } from "../../../../protocol/session-actions.ts";
 import type { ClientEvent } from "../../../../protocol/events.ts";
 import { DisclosureMemory } from "@/ui/disclosure-memory.ts";
 import { editDraft } from "../../../../client/draft.ts";
 
-export type ImageAttachment = Readonly<Extract<ClientAction, { action: "prompt" }>["images"][number] & { id: number }>;
-export type TextAttachment = Readonly<Extract<ClientAction, { action: "prompt" }>["files"][number] & { id: number; size: number }>;
+export type ImageAttachment = Readonly<PromptInput["images"][number] & { id: number }>;
+export type TextAttachment = Readonly<PromptInput["files"][number] & { id: number; size: number }>;
+
+// 跨组件挂载保持唯一，局域网 HTTP 不依赖 randomUUID 安全上下文。
+let attachmentId = 0;
+export function nextAttachmentId() { return attachmentId++; }
+
 export interface Draft {
 	readonly text: string;
 	readonly images: readonly ImageAttachment[];
@@ -42,9 +47,12 @@ export class SessionViews {
 		return record;
 	}
 	get(id: string): SessionViewState | undefined { return this.records.get(id); }
-	writeText(id: string, text: string, mode: "replace" | "prepend" = "replace"): void {
+	writeDraft(id: string, text: string, mode: "replace" | "prepend" = "replace", images?: PromptInput["images"]): void {
 		const record = this.records.get(id);
-		if (record) this.update(record, draft => ({ text: editDraft(draft.text, text, mode) }));
+		if (record) this.update(record, draft => ({
+			text: editDraft(draft.text, text, mode),
+			...(images && { images: [...images.map(image => ({ ...image, id: nextAttachmentId() })), ...draft.images] }),
+		}));
 	}
 	appendReference(record: SessionViewState, reference: string): void {
 		this.update(record, ({ text }) => ({ text: `${text}${text && !/\s$/.test(text) ? " " : ""}${reference}` }));

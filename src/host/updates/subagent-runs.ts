@@ -1,4 +1,5 @@
 import { SessionManager } from "../../harness/session/history/manager.ts";
+import { readCheckpoint } from "../../harness/session/turn/pause.ts";
 import path from "node:path";
 import { statSync } from "node:fs";
 import type { ChildEvent } from "../../harness/tools/subagent/process/protocol.ts";
@@ -60,8 +61,19 @@ export class SubagentRuns {
 	private live = new Map<string, LiveTranscript>();
 	private history = new Map<string, ChatMessage[]>();
 	constructor(private sessionStorageKey: () => string, private payloads: AttachmentStore) {}
-	observe: ObserveSubagent = id => {
-		const run = new LiveTranscript(this.payloads.child());
+	observe: ObserveSubagent = (id, checkpointId) => {
+		const payloads = this.payloads.child();
+		const run = new LiveTranscript(payloads);
+		if (checkpointId) {
+			const file = subagentSessionFile(this.sessionStorageKey(), id);
+			const manager = SessionManager.open(file, path.dirname(file));
+			const plan = readCheckpoint(manager);
+			if (plan?.id === checkpointId) {
+				const branch = manager.getBranch().filter(entry => plan.kind !== "tools" || !plan.replacements.has(entry.id));
+				run.messages.push(...projectBranchMessages(branch, payloads));
+			}
+		}
+		this.history.delete(id);
 		this.live.set(id, run);
 		return { event: e => run.accept(e), close: () => { run.close(); this.live.delete(id); } };
 	};

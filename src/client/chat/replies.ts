@@ -7,7 +7,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { idleTranscript, isReplyBoundary, type TranscriptItem, type TranscriptSource } from "./items.ts";
 import type { ChatMessage, ToolState } from "../../protocol/messages.ts";
 
-type ReplyState = "running" | "completed" | "continued" | "stopped" | "failed" | "incomplete";
+type ReplyState = "paused" | "running" | "completed" | "continued" | "stopped" | "failed" | "incomplete";
 export interface TranscriptReply {
 	kind: "reply";
 	key: string;
@@ -15,6 +15,7 @@ export interface TranscriptReply {
 	lastAssistant: { index: number; model: string; timestamp: number } | undefined;
 	metrics: ReturnType<typeof replyMetrics>;
 	state: ReplyState;
+	pausing: boolean;
 	retrying: boolean;
 	compacting: TranscriptSource["compacting"];
 	items: TranscriptItem[];
@@ -84,10 +85,11 @@ export function transcriptReplies(source: TranscriptSource, prunedToolCallIds: R
 		const event = live.get(id);
 		const output = result?.output ?? event?.output;
 		const completion = result ?? event?.completion;
-		const aborted = output?.preview.aborted;
+		const preview = output?.preview;
+		const paused = isRecord(preview?.details) && preview.details.status === "paused";
 		const nestedCalls = result?.nestedCalls ?? event?.nestedCalls;
 		const state = completion
-			? aborted ? "stopped" : completion.isError ? "failed" : "completed"
+			? paused ? "paused" : preview?.aborted ? "stopped" : completion.isError ? "failed" : "completed"
 			: event ? "running" : idle;
 		return {
 			key: `tool:${id}`, kind: "tool", messageIndex, pruned: prunedToolCallIds.has(id),
@@ -161,13 +163,16 @@ function finishReply(draft: ReplyDraft, source: TranscriptSource, next?: ChatMes
 		&& items.every((item) => item.kind !== "tool" || item.messageIndex !== last?.index
 			|| item.tool.state === "completed" || item.tool.state === "failed");
 	const state: ReplyState = active ? "running"
+		: !next && source.canResume ? "paused"
 		: message?.stopReason === "aborted" ? "stopped"
 		: message?.stopReason === "error" ? "failed"
 		: message?.stopReason === "stop" && lastAnswer ? "completed"
+		: items.some(item => item.kind === "tool" && item.messageIndex === last?.index && item.tool.state === "paused") ? "paused"
 		: continued ? "continued" : "incomplete";
 	const lastAssistant = last ? { index: last.index, ...last.identity } : undefined;
 	const metrics = replyMetrics(draft.assistants);
-	return { kind: "reply", lastAssistant, metrics, key: draft.key, messageIndices: draft.messageIndices, state, retrying, compacting: active && source.compacting, items, lastAnswer, error,
+	return { kind: "reply", lastAssistant, metrics, key: draft.key, messageIndices: draft.messageIndices, state, retrying,
+		pausing: active && source.pausing, compacting: active && source.compacting, items, lastAnswer, error,
 		process: summarizeActivity(items),
 	};
 }

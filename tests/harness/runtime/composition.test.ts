@@ -287,6 +287,27 @@ describe("原生会话集成", () => {
 		expect(JSON.stringify(server.requests.at(-1)?.messages.at(-1)?.content)).toContain("Unique skill body.");
 	});
 
+	it.each([false, true])("工具结果接近上下文上限时先压缩再请求模型，暂停后继续：%s", async paused => {
+		await writeConfigs(agentDir, { session: { compaction: { enabled: true, reserve_tokens: 16000, keep_recent_tokens: 1 } } });
+		const { session } = await createRuntime();
+		session.loadout.setActiveToolsByName(["read"]);
+		reply = request => {
+			if (!request.tools) return { text: "压缩后的任务摘要" };
+			if (request.messages.some(m => m.role === "tool")) return { text: "完成" };
+			return { tool: "read", args: { path: "input.txt" }, usage: { prompt_tokens: 120000, completion_tokens: 10, total_tokens: 120010 } };
+		};
+		if (paused) session.subscribe(event => { if (event.type === "message_update" && server.requests.length === 1) session.pause(); });
+		await session.prompt("执行任务");
+		if (paused) {
+			expect(server.requests).toHaveLength(1);
+			await session.resume();
+		}
+		expect(server.requests).toHaveLength(3);
+		const last = JSON.stringify(server.requests.at(-1)?.messages);
+		expect(last).toContain("压缩后的任务摘要");
+		expect(last).toContain("SDK fixture");
+	});
+
 	it("订阅事件并完成真实文件工具回路", async () => {
 		const host = await createRuntime();
 		expect(host.diagnostics).toEqual([]);

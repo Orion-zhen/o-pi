@@ -41,7 +41,7 @@ export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager
 		},
 		files: files as Record<keyof typeof files, (...args: unknown[]) => unknown>,
 		async close(ctx: unknown, reason: "quit" | "reload" = "quit") {
-			await files.close({ type: "session_shutdown", reason }, ctx as GateContext);
+			await files.close(ctx as GateContext, reason === "reload");
 			await workspace.closeTools(reason);
 		},
 	};

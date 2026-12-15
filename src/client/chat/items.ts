@@ -12,10 +12,10 @@ export function isReplyBoundary(message: ChatMessage): message is BoundaryMessag
 		|| message.role === "custom" && message.customType === SKILL_CONTEXT_MESSAGE && message.display !== false;
 }
 
-export type TranscriptSource = Pick<SessionSnapshot, "models" | "streamingMessage" | "liveTools" | "streaming" | "retrying" | "compacting"> & { messages: ChatMessage[] };
+export type TranscriptSource = Pick<SessionSnapshot, "models" | "streamingMessage" | "liveTools" | "streaming" | "pausing" | "retrying" | "compacting" | "canResume"> & { messages: ChatMessage[] };
 
 export const idleTranscript = {
-	models: [], liveTools: [], streamingMessage: null, streaming: false, retrying: false, compacting: false,
+	models: [], liveTools: [], streamingMessage: null, streaming: false, pausing: false, canResume: false, retrying: false, compacting: false,
 } satisfies Omit<TranscriptSource, "messages">;
 
 export type TranscriptItem = { key: string; messageIndex: number } & (

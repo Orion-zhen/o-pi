@@ -24,7 +24,7 @@ export function sessionHandlers(owner: HostSession, dialogs: SessionDialogs, sub
 		resourceWarnings: warnings => dialogs.resourceWarnings(warnings),
 		attention: owner.attention,
 		usage: value => send({ type: "panel", panel: { kind: "usage", value } }),
-		editor: (text, mode) => send({ type: "editor", sessionId: owner.id, text, mode }),
+		editor: (text, mode, images) => send({ type: "editor", sessionId: owner.id, text, mode, ...(images?.length && { images }) }),
 		export: async ({ sessionManager, sessionId, state }, format) => {
 			if (format === "jsonl") send({ type: "download", name: `${sessionId}.jsonl`, mimeType: "application/x-ndjson", content: serializeSessionBranch(sessionManager) });
 			else {

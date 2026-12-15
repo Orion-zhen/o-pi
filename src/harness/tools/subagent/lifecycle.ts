@@ -11,23 +11,28 @@ export class SubagentSession {
 		this.lifetime.abort(new DOMException("Subagent session shut down.", "AbortError"));
 	}
 
-	async run<T>(limit: number, external: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+	async run<T>(limit: number, external: AbortSignal | undefined, pause: AbortSignal, work: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
 		const signal = external ? AbortSignal.any([this.lifetime.signal, external]) : this.lifetime.signal;
 		signal.throwIfAborted();
+		if (pause.aborted) return;
 		this.limit = limit;
-		await new Promise<void>((resolve, reject) => {
-			const start = () => { signal.removeEventListener("abort", cancel); resolve(); };
-			const cancel = () => { this.waiting.delete(start); reject(signal.reason); };
-			signal.addEventListener("abort", cancel, { once: true });
+		const waiting = AbortSignal.any([signal, pause]);
+		const acquired = await new Promise<boolean>(resolve => {
+			const start = () => { waiting.removeEventListener("abort", cancel); resolve(true); };
+			const cancel = () => { this.waiting.delete(start); resolve(false); };
+			waiting.addEventListener("abort", cancel, { once: true });
 			this.waiting.add(start);
 			this.drain();
 		});
 		try {
 			signal.throwIfAborted();
+			if (pause.aborted) return;
 			return await work(signal);
 		} finally {
-			this.active--;
-			this.drain();
+			if (acquired) {
+				this.active--;
+				this.drain();
+			}
 		}
 	}
 

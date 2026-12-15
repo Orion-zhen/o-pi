@@ -237,12 +237,13 @@ export class SessionManager {
 		return this.append({ type: "label", ...this.entryBase(), targetId, label });
 	}
 
-	getBranch(fromId?: string): SessionEntry[] {
+	getBranch(fromId?: string, sinceId?: string): SessionEntry[] {
 		const path: SessionEntry[] = [];
 		const startId = fromId ?? this.leafId;
 		let current = startId ? this.byId.get(startId) : undefined;
 		while (current) {
 			path.push(current);
+			if (current.id === sinceId) break;
 			current = current.parentId ? this.byId.get(current.parentId) : undefined;
 		}
 		path.reverse();
@@ -272,6 +273,27 @@ export class SessionManager {
 	branch(leafId: string | null): void {
 		if (leafId !== null && !this.byId.has(leafId)) throw new Error(`Entry ${leafId} not found`);
 		this.leafId = leafId;
+	}
+
+	/** 在新分支上按原顺序替换暂停结果。原分支不变，复制的标签和上下文编辑跟随新条目。 */
+	async replayToolResults(tail: SessionEntry[], replacements: Map<string, string>, replace: (callId: string) => Promise<string>) {
+		const ids = new Map<string, string>();
+		for (const entry of tail) {
+			const callId = replacements.get(entry.id);
+			if (callId !== undefined) {
+				ids.set(entry.id, await replace(callId));
+				continue;
+			}
+			// 用量按整个会话统计，原分支已记账。回放不产生新的请求或工具费用。
+			if (entry.type === "usage") continue;
+			const copy = { ...entry, id: generateId(this.byId), parentId: this.leafId };
+			if (copy.type === "message" && copy.message.role === "toolResult" && copy.message.usage) {
+				const { usage: _usage, ...message } = copy.message;
+				copy.message = message;
+			}
+			if (copy.type === "label" || copy.type === "context_edit") copy.targetId = ids.get(copy.targetId) ?? copy.targetId;
+			ids.set(entry.id, this.append(copy).id);
+		}
 	}
 
 	branchWithSummary(parentId: string | null, result: Pick<BranchSummaryEntry, "summary" | "details" | "usage">): BranchSummaryEntry {

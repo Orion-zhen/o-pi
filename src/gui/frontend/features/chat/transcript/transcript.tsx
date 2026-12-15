@@ -70,11 +70,11 @@ function rowLastIndex(row: TranscriptRow): number {
 const Reply = memo(function Reply({ reply, entryIds }: { reply: TranscriptReply; entryIds: (string | undefined)[] }) {
 	const running = reply.state === "running";
 	const { lastAnswer } = reply;
-	const outcome = reply.state === "failed" ? "回复失败" : reply.state === "stopped" ? "已停止" : reply.state === "continued" ? "已接续" : "未收到完整回复";
+	const outcome = reply.state === "paused" ? "已暂停" : reply.state === "failed" ? "回复失败" : reply.state === "stopped" ? "已停止" : reply.state === "continued" ? "已接续" : "未收到完整回复";
 	return <section className="assistant-reply" style={replyTiming} data-state={reply.state} data-entry-ids={reply.messageIndices.map((index) => entryIds[index]).filter(Boolean).join(" ")}>
 		<ReplyContent reply={reply} entryIds={entryIds} />
 		<AnimatePresence initial={false}>
-			{running ? <ReplyBreathing key="breathing" compacting={reply.compacting} />
+			{running ? <ReplyBreathing key="breathing" pausing={reply.pausing} compacting={reply.compacting} />
 				: <Reveal key="result">
 					{reply.lastAssistant && !lastAnswer && <MessageIdentity name={reply.lastAssistant.model} timestamp={reply.lastAssistant.timestamp} />}
 					{reply.state !== "completed" && <div className="reply-outcome" role={reply.state === "failed" ? "alert" : "status"}>

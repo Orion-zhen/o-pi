@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { sep } from "node:path";
 import { HStack, MouseRegion, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { canResumeSession } from "../../client/interrupt.ts";
 import { bold, branchIcon, line, type Theme } from "../ui/theme.ts";
 import type { Workbench } from "./workbench.ts";
 
@@ -11,6 +12,7 @@ function status({ muted, danger, warning, accent, good }: Theme, history: Workbe
 	if (history.compacting) return warning(history.compacting.kind === "branchSummary" ? "◐ 总结中" : "◐ 压缩中");
 	if (history.retrying) return warning("◐ 重试中");
 	if (history.running) return accent("● 运行中");
+	if (history.canResume) return warning(canResumeSession(history) ? "Ⅱ 已暂停 · 空行回车继续" : "Ⅱ 已暂停");
 	return good("●") + muted(" 就绪");
 }
 

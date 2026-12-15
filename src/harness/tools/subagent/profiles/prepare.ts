@@ -1,32 +1,15 @@
 import { discoverAgents, type AgentDefinition } from "../../../context/resources/agents.ts";
-import { formatModelReference } from "./model.ts";
-import type { ParentModel, SubagentConfig } from "../types.ts";
+import type { SubagentSelection } from "../types.ts";
 
-export interface AgentSelectionContext {
-	availableTools: ReadonlySet<string>;
-	currentModel: ParentModel | undefined;
-}
-
-export function agentSettings(
-	agent: AgentDefinition,
-	config: SubagentConfig,
-	availableTools: ReadonlySet<string>,
-	parentModel: string | undefined,
-) {
+export function agentSettings(agent: AgentDefinition, availableTools: ReadonlySet<string>, fallback: string | undefined) {
+	const model = agent.model ?? fallback;
 	return {
-		model: agent.model ?? config.defaultModel ?? parentModel,
+		...(model && { model }),
 		tools: agent.tools.filter(tool => availableTools.has(tool)),
 	};
 }
 
-export async function prepareAgent(name: string | undefined, config: SubagentConfig,
-	{ availableTools, currentModel }: AgentSelectionContext) {
-	const parentModel = formatModelReference(currentModel);
-	if (name === undefined) return {
-		profile: undefined, model: config.defaultModel ?? parentModel,
-		tools: [...availableTools].filter(tool => tool !== "subagent"), warnings: [],
-	};
-
+export async function prepareAgent(name: string, selection: SubagentSelection): Promise<SubagentSelection> {
 	const { agents, warnings } = await discoverAgents();
 	const agent = agents.find(candidate => candidate.name === name);
 	if (!agent) {
@@ -34,5 +17,5 @@ export async function prepareAgent(name: string | undefined, config: SubagentCon
 		throw new Error(`Unknown profile "${name}". Available profiles: ${available}.`);
 	}
 	const profile = { body: agent.body.trim(), projectContext: agent.projectContext };
-	return { profile, ...agentSettings(agent, config, availableTools, parentModel), warnings };
+	return { ...selection, ...agentSettings(agent, new Set(selection.tools), selection.model), profile, warnings };
 }

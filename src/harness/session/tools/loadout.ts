@@ -63,7 +63,7 @@ export class SessionTools {
 		return this.catalog.get(name)?.executionMode === "sequential";
 	}
 
-	hooks(parentId?: string): ToolCallHooks {
+	hooks(parentId?: string): Required<ToolCallHooks> {
 		return {
 			beforeToolCall: (context, signal) => this.beforeToolCall(context, parentId, signal),
 			afterToolCall: context => this.afterToolCall(context, parentId),

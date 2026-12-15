@@ -1,9 +1,6 @@
-import type { ImageAttachment, TextAttachment } from "@/features/sessions/session-views.ts";
+import { nextAttachmentId, type ImageAttachment, type TextAttachment } from "@/features/sessions/session-views.ts";
 import { decodeFileText, detectFileMedia, FILE_HEADER_SIZE } from "../../../../../harness/platform/media/file-content.ts";
 import { convertHeicAttachment } from "./heic-attachment.ts";
-
-// 跨组件挂载保持唯一，局域网 HTTP 不依赖 randomUUID 安全上下文。
-let nextAttachmentId = 0;
 
 export async function prepareAttachments(inputs: File[], signal: AbortSignal) {
 	const images: ImageAttachment[] = [];
@@ -19,11 +16,11 @@ export async function prepareAttachments(inputs: File[], signal: AbortSignal) {
 			const converted = await convertHeicAttachment(file, signal);
 			if ("error" in converted) throw new Error(`${file.name}: ${converted.error}`);
 			const data = await imageData(converted.blob, signal);
-			images.push({ id: nextAttachmentId++, data, mimeType: "image/png", imageCount: converted.imageCount });
+			images.push({ id: nextAttachmentId(), data, mimeType: "image/png", imageCount: converted.imageCount });
 			continue;
 		}
 		if (media.kind === "image") {
-			images.push({ id: nextAttachmentId++, data: await imageData(file, signal), mimeType: media.mime });
+			images.push({ id: nextAttachmentId(), data: await imageData(file, signal), mimeType: media.mime });
 			continue;
 		}
 
@@ -34,7 +31,7 @@ export async function prepareAttachments(inputs: File[], signal: AbortSignal) {
 		}
 		const text = await decodeFileText(bytes);
 		if (text === undefined) throw new Error(`${file.name}: 不支持二进制附件或无法识别的文本编码，请引用后端文件路径。`);
-		files.push({ id: nextAttachmentId++, name: file.name, size: file.size, text });
+		files.push({ id: nextAttachmentId(), name: file.name, size: file.size, text });
 	}
 	return { images, files };
 }

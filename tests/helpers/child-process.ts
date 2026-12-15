@@ -17,7 +17,7 @@ export async function probeChild(command: string, args: string[], cwd: string, e
 	const channel = await openChildChannel(task, async ({ request }) => {
 		approvals.push(request.tool);
 		return { kind: "denied" };
-	}, new AbortController().signal);
+	}, new AbortController().signal, new AbortController().signal);
 	const model = await startModelServer(req => req.messages.at(-1)?.role === "tool"
 		? { text: "已拒绝", usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } }
 		: { tool: "write", args: { path: "blocked.txt", content: "blocked" } });

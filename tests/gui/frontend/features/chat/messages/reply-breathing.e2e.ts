@@ -134,6 +134,23 @@ test("页面隐藏时暂停，重新显示后恢复过程动画", async ({ gui: 
 	} finally { answer.resolve({ text: "检查完成" }); }
 });
 
+test("暂停等候模型生成完整调用，继续时才读取文件", async ({ gui: { page }, workspace: { cwd } }) => {
+	const call = Promise.withResolvers<ModelResponse>();
+	respond = async request => request.messages.some(message => message.role === "tool") ? { text: "总结完成" } : call.promise;
+	await page.getByRole("textbox", { name: "消息", exact: true }).fill("读取 example.txt 后总结");
+	await page.getByRole("button", { name: "发送", exact: true }).click();
+	await expect.poll(() => model.requests.length).toBe(1);
+	await page.getByRole("button", { name: "暂停", exact: true }).click();
+	await expect(page.getByText(/暂停中，等待当前操作完成/)).toBeVisible();
+	call.resolve({ tool: "read", args: { path: "example.txt" } });
+	await expect(page.locator('.assistant-reply[data-state="paused"]')).toBeVisible();
+	await writeFile(path.join(cwd, "example.txt"), "暂停期间更新");
+	await page.getByRole("button", { name: "继续", exact: true }).click();
+	await expect(page.locator('.assistant-reply[data-state="completed"]')).toContainText("总结完成");
+	expect(model.requests).toHaveLength(2);
+	expect(JSON.stringify(model.requests[1]?.messages)).toContain("暂停期间更新");
+});
+
 test("停止请求后移除活动标记", async ({ gui: { page } }) => {
 	const answer = Promise.withResolvers<ModelResponse>();
 	respond = () => answer.promise;
@@ -141,6 +158,8 @@ test("停止请求后移除活动标记", async ({ gui: { page } }) => {
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	const indicator = page.getByRole("status", { name: "正在处理", exact: true });
 	await expect(indicator).toBeVisible();
+	await page.getByRole("button", { name: "暂停", exact: true }).click();
+	await expect(page.getByText(/暂停中，等待当前操作完成/)).toBeVisible();
 	await page.getByRole("button", { name: "停止", exact: true }).click();
 	await expect(indicator).toHaveCount(0);
 	await expect(page.locator('.assistant-reply[data-state="stopped"]')).toContainText("已停止");

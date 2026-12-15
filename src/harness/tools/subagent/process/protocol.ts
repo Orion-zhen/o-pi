@@ -22,6 +22,7 @@ function delta(event: Extract<AgentSessionEvent, { type: "message_update" }>) {
 	return change;
 }
 
+export type ChildFrame = ChildEvent | { type: "paused"; checkpointId?: string };
 export type ChildEvent = TranscriptEvent | {
 	type: "message_update";
 	usage: Usage;

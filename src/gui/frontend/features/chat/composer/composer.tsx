@@ -22,6 +22,7 @@ import { SendButton } from "./send-button.tsx";
 import type { GuiPreferences } from "../../../../../protocol/config/preferences.ts";
 import type { ReadySession } from "@/features/sessions/session-state.ts";
 import { parseShellCommand } from "../../../../../harness/context/commands.ts";
+import { canResumeSession, interruptAction } from "../../../../../client/interrupt.ts";
 import { toolStatus } from "../../../../../client/tool-status.ts";
 import type { SessionViews } from "@/features/sessions/session-views.ts";
 import { ModelControls } from "@/features/models/model-controls.tsx";
@@ -77,11 +78,14 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 	const fileDrop = useFileDrop();
 	const { attach, pending: attaching } = useAttachments(view, views, setError);
 	const hasContent = Boolean(draft.trim() || images.length || files.length);
-	const canPrompt = gui.canSubmit && !gui.workspaceMissing && hasContent && !attaching;
+	const ready = gui.canSubmit && !gui.workspaceMissing && !attaching;
+	const resume = ready && !hasContent && canResumeSession(snapshot);
+	const canPrompt = resume || ready && hasContent;
 	const setup = modelSetup(snapshot);
 	const queuedCount = snapshot.queue.steering.length + snapshot.queue.followUp.length;
-	const stopping = !!snapshot.compacting || running && (!hasContent || snapshot.remoteDisconnected);
-	const stopMode = snapshot.compacting ? (snapshot.compacting.kind === "branchSummary" ? "stop-summary" : "stop-compaction") : "stop";
+	const interrupt = running && (!hasContent || !snapshot.canSubmit || snapshot.compacting) ? interruptAction(snapshot) : undefined;
+	const stopMode = snapshot.compacting ? (snapshot.compacting.kind === "branchSummary" ? "stop-summary" : "stop-compaction")
+		: interrupt === "pause" ? "pause" : "stop";
 	const steering = behavior === "steer";
 	const behaviorIcon = steering ? CornerUpRight : ListEnd;
 	const behaviorLabel = steering ? "Steering" : "Follow-up";
@@ -92,6 +96,11 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 			return;
 		}
 		setError("");
+		if (resume) {
+			onSubmit();
+			void send({ action: "resume" }).catch(reportError);
+			return;
+		}
 		views.update(view, () => ({ text: "", images: [], files: [] }));
 		onSubmit();
 		void send({ action: "prompt", text: draft, images: images.map(({ id, ...image }) => image),
@@ -157,6 +166,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 					<Feedback compact message={error} tone="error" />
 					<Feedback compact message={queryError} tone="warning" />
 					<Feedback message={attaching ? "正在处理附件…" : ""} />
+					<Feedback compact message={snapshot.pausing ? "暂停中，等待当前操作完成。点击停止可立即中断。" : ""} />
 				</div>
 				<AnimatePresence initial={false}>
 				{queuedCount > 0 && (
@@ -190,7 +200,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 					data-focus-entry
 					ref={editor}
 					aria-label={commandMode ? commandLabel : "消息"}
-					placeholder="描述你的任务，或输入 / 命令、@ 引用文件…"
+					placeholder={resume ? "已暂停，点击继续或发送新指令…" : "描述你的任务，或输入 / 命令、@ 引用文件…"}
 					rows={1}
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
@@ -259,9 +269,9 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 						disabled={!gui.canSubmit} openManager={() => gui.setPanel({ kind: "model" })} />
 					<ContextUsage snapshot={snapshot} />
 					<SendButton
-						mode={stopping ? stopMode : commandMode ? "execute" : running ? steering ? "steer" : "follow-up" : "send"}
-						onActivate={stopping ? () => void send({ action: "abort" }).catch(reportError) : submit}
-						disabled={!connected || !stopping && !canPrompt}
+						mode={interrupt ? stopMode : resume ? "resume" : commandMode ? "execute" : running ? steering ? "steer" : "follow-up" : "send"}
+						onActivate={interrupt ? (gesture) => void send({ action: gesture === "sling" ? "abort" : interrupt }).catch(reportError) : submit}
+						disabled={!connected || !interrupt && !canPrompt}
 					/>
 				</div>
 			</div>

@@ -169,7 +169,42 @@ it.each([false, true])("底栏和统计页区分未定价与零费用，服务�
 	expect(screen().join("\n").includes("$0.0000")).toBe(totalFromProvider);
 });
 
-it("输入长草稿时仍可见运行提示与上方隐藏行数，点击停止取回未发消息", async () => {
+it("忙碌时 Ctrl+C 直接强制停止，不等待暂停", async () => {
+	const pending = Promise.withResolvers<{ text: string }>();
+	reply.mockReturnValueOnce(pending.promise);
+	await start();
+	terminal.type("原任务\r");
+	try {
+		await shown("Esc 暂停");
+		terminal.input("\x03");
+		await shown("就绪");
+		expect(ui.snapshot?.canResume).toBe(false);
+		expect(quit).not.toHaveBeenCalled();
+	} finally { pending.resolve({ text: "完成" }); }
+});
+
+it("长按 Esc 不会从暂停升级为停止，空行回车继续原请求", async () => {
+	await writeFile(join(cwd, "test.txt"), "resume-content");
+	const pending = Promise.withResolvers<{ tool: string; args: { path: string } }>();
+	reply.mockReturnValueOnce(pending.promise);
+	await start();
+	terminal.type("原任务\r");
+	try {
+		await expect.poll(() => model.requests.length).toBe(1);
+		terminal.input("\x1b");
+		await shown("暂停中");
+		terminal.input("\x1b[27;1:2u");
+		expect(screen().join("\n")).not.toContain("Alt+Enter 跟进");
+		pending.resolve({ tool: "read", args: { path: "test.txt" } });
+		await shown("已暂停 · 空行回车继续");
+		terminal.type("\r");
+		await shown("已收到问题");
+		expect(model.requests.at(-1)?.messages.filter(m => m.role === "user")).toHaveLength(1);
+		expect(model.requests.at(-1)?.messages.at(-1)?.content).toContain("resume-content");
+	} finally { pending.resolve({ tool: "read", args: { path: "test.txt" } }); }
+});
+
+it("输入长草稿时仍可见运行提示与上方隐藏行数，点击暂停取回未发消息后可强制停止", async () => {
 	const pending = Promise.withResolvers<{ text: string }>();
 	reply.mockReturnValueOnce(pending.promise);
 	await start();
@@ -181,11 +216,13 @@ it("输入长草稿时仍可见运行提示与上方隐藏行数，点击停止�
 		await shown("跟进  补充说明");
 		terminal.type("下一段\n".repeat(12) + "草稿末行");
 		await shown("草稿末行");
-		expect(screen().find(row => row.includes("Esc 停止"))).toContain("↑ 4");
+		expect(screen().find(row => row.includes("Esc 暂停"))).toContain("↑ 4");
+		await click("Esc 暂停");
+		await shown("Esc 停止");
+		await expect.poll(() => screen().at(-1)).not.toContain("排队");
 		await click("Esc 停止");
 		await shown("就绪");
 		expect(screen().at(-3)).toContain("草稿末行");
-		await expect.poll(() => screen().at(-1)).not.toContain("排队");
 		for (let i = 0; i < 14; i++) terminal.input("\x1b[A");
 		await shown("补充说明");
 	} finally { pending.resolve({ text: "完成" }); }

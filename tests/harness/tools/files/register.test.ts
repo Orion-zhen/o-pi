@@ -55,7 +55,7 @@ it.each([false, true])("文件修改不受进度通知异常影响，并发和�
 			expect(result.details).toMatchObject({ path: file, lsp: { diagnostics: { items: [{ message: file }] } } });
 			expect(await readFile(join(cwd, file), "utf8")).toBe("updated\n");
 		}
-	} finally { await files.close({}, ctx); }
+	} finally { await files.close(ctx, false); }
 });
 
 it("同一批次多次写入同一文件时共享最终内容的诊断", async () => {
@@ -83,7 +83,7 @@ it("同一批次多次写入同一文件时共享最终内容的诊断", async (
 		const finalContent = await readFile(join(cwd, "a.ts"), "utf8");
 		for (const result of results) expect(result.details).toMatchObject({ status: "written", lsp: { diagnostics: { items: [{ message: finalContent }] } } });
 		expect(server.methods.filter(method => method === "textDocument/diagnostic")).toHaveLength(1);
-	} finally { await files.close({}, ctx); }
+	} finally { await files.close(ctx, false); }
 });
 
 it("连续重载只保存有变化的文件观测，恢复后仍能继续编辑", async () => {
@@ -95,21 +95,21 @@ it("连续重载只保存有变化的文件观测，恢复后仍能继续编辑"
 	await writeFile(join(cwd, "note.txt"), "before");
 	try {
 		expect(textResult(await executeTool(first.registered, "read", { path: "note.txt" }, ctx))).toContain("before");
-	} finally { await first.files.close({ reason: "reload" }, ctx); }
+	} finally { await first.files.close(ctx, true); }
 	const saved = sessionManager.getLeafId();
 	const unchanged = bind();
 	try {
-		await unchanged.files.start({ reason: "reload" }, ctx);
+		await unchanged.files.restore(ctx);
 		await executeTool(unchanged.registered, "read", { path: "note.txt" }, ctx);
-	} finally { await unchanged.files.close({ reason: "reload" }, ctx); }
+	} finally { await unchanged.files.close(ctx, true); }
 	expect(sessionManager.getLeafId()).toBe(saved);
 
 	const reloaded = bind();
 	try {
-		await reloaded.files.start({ reason: "reload" }, ctx);
+		await reloaded.files.restore(ctx);
 		const edit = await executeTool(reloaded.registered, "edit", { path: "note.txt", edits: [{ old: "before", new: "after" }] }, ctx);
 		expect(edit.details).toMatchObject({ status: "applied" });
 		expect(await readFile(join(cwd, "note.txt"), "utf8")).toBe("after");
-	} finally { await reloaded.files.close({ reason: "reload" }, ctx); }
+	} finally { await reloaded.files.close(ctx, true); }
 	expect(sessionManager.getLeafId()).not.toBe(saved);
 });

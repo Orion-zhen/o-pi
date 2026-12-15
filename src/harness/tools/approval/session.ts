@@ -80,7 +80,7 @@ export function createApprovalGate(pi: ApprovalPort & EntryWriter,
 			);
 		},
 	};
-	const beforeCall = async (event: ToolCallEvent, ctx: GateContext) => {
+	const beforeCall = async (event: ToolCallEvent, ctx: GateContext, pause?: AbortSignal) => {
 		if (!isApprovalToolCall(event)) return;
 		let site: WorkspaceSite;
 		let prepare: () => PreparedApproval | Promise<PreparedApproval>;
@@ -108,11 +108,18 @@ export function createApprovalGate(pi: ApprovalPort & EntryWriter,
 		const prepared = await prepare();
 		if ("error" in prepared) return { block: true, reason: prepared.error };
 
-		const outcome = await authorize(prepared.request, config, store, (request, decision, options, opts) => {
+		const outcome = await authorize(prepared.request, config, store, async (request, decision, options, opts) => {
+			const signal = pause && ctx.signal ? AbortSignal.any([ctx.signal, pause]) : pause ?? ctx.signal;
+			signal?.throwIfAborted();
 			const prompt = { request, decision, options, id: event.toolCallId, review: config.ai_review,
 				...(site.label && { label: site.label }), ...(opts?.timeout !== undefined && { timeout: opts.timeout }) };
-			return child ? presentation.parentApproval(prompt, ctx.signal)
-				: showGatePrompt(pi, ctx, presentation.approval, prompt, event.parentToolCallId ?? event.toolCallId, ctx.signal, prepared.sudoToolCallId);
+			try {
+				return child ? await presentation.parentApproval(prompt, signal)
+					: await showGatePrompt(pi, ctx, presentation.approval, prompt, event.parentToolCallId ?? event.toolCallId, signal, prepared.sudoToolCallId);
+			} finally {
+				// 暂停撤回审批时，界面可能返回拒绝，子进程通道则可能抛出请求中断错误。
+				pause?.throwIfAborted();
+			}
 		});
 		if (outcome.kind === "blocked") {
 			if (config.ai_review.enabled && event.toolName !== "webfetch") pi.appendEntry(DENIED_ENTRY, event.toolCallId);

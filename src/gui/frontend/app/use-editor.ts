@@ -5,7 +5,7 @@ import { fileReference } from "../../../client/file-reference.ts";
 export function useEditor(view: SessionViewState | undefined, views: SessionViews, reportError: (error: unknown) => void) {
 	const input = useRef<HTMLTextAreaElement>(null);
 	const [referenceVersion, setReferenceVersion] = useState(0);
-	const setDraft = useCallback((text: string) => { if (view) views.writeText(view.id, text); }, [view, views]);
+	const setDraft = useCallback((text: string) => { if (view) views.writeDraft(view.id, text); }, [view, views]);
 	const referenceFile = useCallback((path: string) => {
 		if (!view) return false;
 		let reference: string;

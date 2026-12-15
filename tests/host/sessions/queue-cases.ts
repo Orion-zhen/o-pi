@@ -1,5 +1,6 @@
 import { readDialogs, readSnapshot } from "../read-snapshot.ts";
 import { writeFile } from "node:fs/promises";
+import { createCanvas } from "@napi-rs/canvas";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AppClient } from "../../../src/host/client.ts";
@@ -9,6 +10,29 @@ import { dispatchCurrent } from "../current-session.ts";
 
 export function queueTests(context: () => { host: AppClient; agentDir: string }) {
 	describe("消息队列同步", () => {
+		it("暂停时按引导、跟进顺序退回纯图片消息，快照不携带图片数据", async () => {
+			const { host, agentDir } = context();
+			await writeFile(path.join(agentDir, "configs", "approval-gate.jsonc"), '{"tools":{"write":{"default_action":"ask"}}}');
+			const edits: HostEvent[] = [];
+			const unsubscribe = host.subscribe(event => { if (event.type === "editor") edits.push(event); });
+			const images = [1, 2].map(size => ({ data: createCanvas(size, size).toBuffer("image/png").toString("base64"), mimeType: "image/png" as const }));
+			const task = dispatchCurrent(host, { action: "prompt", text: "读取文件并写入结果", images: [], files: [], behavior: "followUp" });
+			try {
+				await expect.poll(() => readDialogs(host).length).toBe(1);
+				await dispatchCurrent(host, { action: "prompt", text: "", images: images.slice(1), files: [], behavior: "followUp" });
+				await dispatchCurrent(host, { action: "prompt", text: "", images: images.slice(0, 1), files: [], behavior: "steer" });
+				const { queue, sessionId } = readSnapshot(host);
+				for (const image of images) expect(JSON.stringify(queue)).not.toContain(image.data);
+				await dispatchCurrent(host, { action: "pause" });
+				await task;
+				expect(edits).toEqual([{ type: "editor", sessionId, mode: "prepend", text: "", images }]);
+			} finally {
+				unsubscribe();
+				await dispatchCurrent(host, { action: "abort" });
+				await task;
+			}
+		});
+
 		it.each([false, true])("普通停止取回队列、保留最新草稿且仅回填发起客户端，queued=%s", async (queued) => {
 			const { host, agentDir } = context();
 			await writeFile(path.join(agentDir, "configs", "approval-gate.jsonc"), '{"tools":{"write":{"default_action":"ask"}}}');

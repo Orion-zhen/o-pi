@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { EntryWriter } from "../../session/contracts.ts";
-import type { SessionStartEvent, ToolCallEvent, ToolResultEvent, ToolExecutionEndEvent, SessionShutdownEvent } from "../../session/events.ts";
+import type { ToolCallEvent, ToolResultEvent, ToolExecutionEndEvent } from "../../session/events.ts";
 import type { ToolContext } from "../../session/tools/context.ts";
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import { findParameters } from "./find/schema.ts";
@@ -124,8 +124,7 @@ export function createFileTools(registerTool: RegisterWorkspaceTool, append: Ent
 
 	const nestedShells = new Map<string, { parent: string; done: PromiseWithResolvers<void> }>();
 	return {
-		start: async (event: SessionStartEvent, ctx: ToolContext) => {
-			if (event.reason !== "reload") return;
+		async restore(ctx: ToolContext) {
 			const branch = ctx.sessionManager.getBranch();
 			for (const [key, owner] of observationHosts) {
 				const observations = readPersistedObservations(branch, key);
@@ -157,9 +156,9 @@ export function createFileTools(registerTool: RegisterWorkspaceTool, append: Ent
 				nestedShells.delete(event.toolCallId);
 			}
 		},
-		close: async (event: SessionShutdownEvent, ctx: ToolContext) => {
+		async close(ctx: ToolContext, saveObservations: boolean) {
 			try {
-				if (event.reason !== "reload") return;
+				if (!saveObservations) return;
 				const branch = ctx.sessionManager.getBranch();
 				for (const [key, owner] of observationHosts) {
 					const observations = await owner.sessionObservations(ctx.sessionManager.getSessionId());

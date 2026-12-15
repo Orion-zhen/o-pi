@@ -19,7 +19,7 @@ type SkillCardProps = {
 	fullId?: string | undefined;
 };
 const states: Record<ToolState, string> = {
-	preparing: "生成参数", pending: "等待加载", running: "加载中", completed: "", failed: "加载失败", stopped: "已停止", unavailable: "无加载结果",
+	paused: "已暂停", preparing: "生成参数", pending: "等待加载", running: "加载中", completed: "", failed: "加载失败", stopped: "已停止", unavailable: "无加载结果",
 };
 
 export function SkillCard({ id, name, loadedBy, state, preview, fullId }: SkillCardProps) {

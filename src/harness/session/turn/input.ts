@@ -10,31 +10,28 @@ export type ResolvedPrompt = string
 	| { kind: "skill"; name: string; task: string }
 	| { kind: "template"; template: PromptTemplate; args: string };
 export type QueuedMessage = Readonly<{ id: number; text: string }>;
-type Queue = { steering: QueuedMessage[]; followUp: QueuedMessage[] };
 
 export class SessionInput {
 	constructor(private session: WorkspaceSession) {}
 
 	// SDK 负责投递，界面需要显示两条队列的全部内容。相同文本也按消息对象区分。
-	private readonly queued = new Map<UserMessage, { kind: keyof Queue; item: QueuedMessage }>();
+	private readonly steer = new Map<UserMessage, QueuedMessage>();
+	private readonly followUp = new Map<UserMessage, QueuedMessage>();
 	private nextId = 0;
 
 	get queue() {
-		const snapshot: Queue = { steering: [], followUp: [] };
-		for (const { kind, item } of this.queued.values()) snapshot[kind].push(item);
-		return snapshot;
+		return { steering: [...this.steer.values()], followUp: [...this.followUp.values()] };
 	}
 
 	queuePrompt(message: UserMessage, mode: PromptOptions["streamingBehavior"]) {
 		if (!mode) throw new Error("Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.");
-		const item = { id: this.nextId++, text: contentText(message.content, "") };
-		this.queued.set(message, { kind: mode === "steer" ? "steering" : "followUp", item });
+		this[mode].set(message, { id: this.nextId++, text: contentText(message.content, "") });
 		this.session.agent[mode](message);
 		this.session.emit({ type: "queue_update" });
 	}
 
 	async deliver(message: UserMessage) {
-		if (this.queued.delete(message)) this.session.emit({ type: "queue_update" });
+		if (this.steer.delete(message) || this.followUp.delete(message)) this.session.emit({ type: "queue_update" });
 		// 首条消息和已出队的消息都按投递时的模型处理图片。
 		if (typeof message.content === "string") return;
 		const images = message.content.filter(block => block.type === "image");
@@ -42,11 +39,12 @@ export class SessionInput {
 	}
 
 	clearQueue() {
-		const snapshot = this.queue;
-		this.queued.clear();
+		const messages = [...this.steer.keys(), ...this.followUp.keys()];
+		this.steer.clear();
+		this.followUp.clear();
 		this.session.agent.clearAllQueues();
 		this.session.emit({ type: "queue_update" });
-		return snapshot;
+		return messages;
 	}
 
 	async preparePrompt(prompt: ResolvedPrompt): Promise<string | undefined> {

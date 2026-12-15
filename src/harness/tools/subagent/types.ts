@@ -1,8 +1,21 @@
 import type { Api, Model, ModelThinkingLevel, Usage } from "@earendil-works/pi-ai";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { AgentInstructions } from "../../context/resources/agent-profile.ts";
 import type { ChildEvent } from "./process/protocol.ts";
-import type { CodexSpeed } from "../../models/codex-speed/types.ts";
+import { ModelThinkingLevelSchema } from "@earendil-works/pi-ai/providers/model-schema";
+import { arr, bool, lit, obj, oneOf, opt, str, union, type Static } from "@earendil-works/pi-schema";
+import { CODEX_SPEEDS } from "../../models/codex-speed/types.ts";
+
+const runId = str({ pattern: "^[\\w-]+$" });
+const selection = obj({
+	model: opt(str()), thinkingLevel: ModelThinkingLevelSchema, codexSpeed: oneOf([...CODEX_SPEEDS, null]),
+	tools: arr(str()), warnings: arr(str()), profile: opt(obj({ body: str(), projectContext: bool() })),
+});
+export const subagentRun = union([
+	obj({ kind: lit("queued"), runId, selection }),
+	obj({ kind: lit("resume"), runId, selection, checkpointId: str({ minLength: 1 }) }),
+]);
+export type SubagentRun = Static<typeof subagentRun>;
+export type SubagentSelection = SubagentRun["selection"];
 
 export type ParentModel = Model<Api>;
 
@@ -33,42 +46,46 @@ export interface ProcessRunProgress {
 	currentTool?: string;
 }
 
-export interface ProcessRunOutput extends ProcessRunProgress {
-	exitCode: number;
+interface ProcessSnapshot extends ProcessRunProgress {
 	output: string;
+	usage: Pick<Usage, "input" | "output">;
+}
+
+export interface ProcessRunOutput extends ProcessSnapshot {
+	exitCode: number;
 	stderr?: string;
 	stopReason?: string;
 	error?: string;
-	usage: Pick<Usage, "input" | "output">;
 }
+
+export type ProcessRunResult = ProcessRunOutput | { checkpointId: string; snapshot: ProcessSnapshot } | undefined;
 
 interface SubagentRunningResult extends RunIdentity, ProcessRunProgress {
 	status: "running";
 	sessionFile: string;
 }
 
-export interface SubagentCompletedResult extends RunIdentity, ProcessRunOutput {
+interface SubagentCompletedResult extends RunIdentity, ProcessRunOutput {
 	status: "completed";
 	sessionFile?: string;
 }
 
-export type SubagentDetails = (RunIdentity & { status: "pending" }) | SubagentRunningResult | SubagentCompletedResult;
+type SubagentPausedResult = RunIdentity & { status: "paused" } & ({ sessionFile?: string } | (ProcessSnapshot & { sessionFile: string }));
+export type SubagentResult = SubagentCompletedResult | SubagentPausedResult;
+type SubagentProgress = (RunIdentity & { status: "pending" }) | SubagentRunningResult;
+export type SubagentDetails = SubagentProgress | SubagentResult;
 
 export interface SubagentToolResult<D extends SubagentDetails = SubagentDetails> extends AgentToolResult<D> {
 	content: [{ type: "text"; text: string }];
 }
 
-export type SubagentProgressCallback = (snapshot: SubagentToolResult<Exclude<SubagentDetails, SubagentCompletedResult>>) => void;
-export type ObserveSubagent = (runId: string) => { event(event: ChildEvent): void; close(): void };
+export type SubagentProgressCallback = (snapshot: SubagentToolResult<SubagentProgress>) => void;
+export type ObserveSubagent = (runId: string, checkpointId?: string) => { event(event: ChildEvent): void; close(): void };
 
-export interface ProcessRunInput {
+export interface ProcessRunInput extends Omit<SubagentSelection, "warnings"> {
 	sessionFile: string;
-	profile?: AgentInstructions | undefined;
-	thinkingLevel: ModelThinkingLevel;
-	codexSpeed: CodexSpeed | null;
+	checkpointId?: string;
 	task: string;
 	timeoutMs: number;
 	cwd: string;
-	model: string | undefined;
-	tools: string[];
 }

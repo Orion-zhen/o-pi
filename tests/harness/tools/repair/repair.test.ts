@@ -15,6 +15,7 @@ function setup() {
 	const session = localSession({ sharedLsp: true });
 	createFileTools(register, () => {}, session.openTools().files);
 	bindSubagent(register, {
+		pause: new AbortController().signal, resumeRun: () => undefined, deferRun() {},
 		onApproval() {}, appendUsage() {}, loadout: { getAllTools: () => [], getActiveToolNames: () => [] },
 	}, session.agentWorkspace, () => ({ event() {}, close() {} }), async () => ({ kind: "denied" }));
 	function validated(name: string, rawArgs: JsonObject | string): unknown {

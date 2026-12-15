@@ -56,6 +56,7 @@ export async function exerciseComposerRunning(page: Page) {
 	await expect(queue.locator(".queue-kind")).toHaveText(["引导", "跟进"]);
 	await page.getByRole("button", { name: "清空队列", exact: true }).click();
 	await expect(queue).toHaveCount(0);
+	await page.getByRole("button", { name: "暂停", exact: true }).click();
 	await page.getByRole("button", { name: "停止", exact: true }).click();
 	await expect(tool).toContainText("已停止");
 	await expect(send).toBeDisabled();

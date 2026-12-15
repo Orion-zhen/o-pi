@@ -46,9 +46,14 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 	const gate = createApprovalGate(port, target, host);
 	bindShellTools(register, target.shell);
 	const files = createFileTools(register, appendEntry, target.files);
+	const keepObservations = (reason: SessionStartEvent["reason"] | "quit") => reason === "reload" || session.canResume;
 	bindSkillTool(register, appendEntry, () => session.skills);
 	const closeWeb = createWebTools(register);
-	const subagent = child ? undefined : bindSubagent(register, { ...port, loadout: session.loadout }, workspace.agentWorkspace, host.observeSubagent, host.approval);
+	const subagent = child ? undefined : bindSubagent(register, {
+		...port, loadout: session.loadout, get pause() { return session.suspension.signal; },
+		resumeRun: id => session.activeBatch.resumeRun(id),
+		deferRun: (id, run) => session.activeBatch.defer(id, run),
+	}, workspace.agentWorkspace, host.observeSubagent, host.approval);
 	const commands: WorkspaceCommand[] = [lspCommand(target.lsp, target.site.cwd), gate.command, skillStatusCommand, ...(subagent ? [subagent.command] : [])];
 	return {
 		catalog, commands, context, assignedTools: child ? host.tools : undefined,
@@ -58,11 +63,12 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 		},
 		async start(event: SessionStartEvent) {
 			telemetry.onSessionStart(event, { cwd: target.site.cwd({ cwd }), sessionId: sessionManager.getSessionId(), notify: message => { if (settingsManager.notices.telemetry) host.ui.notify(message, "warning"); } });
-			await files.start(event, context());
+			if (keepObservations(event.reason)) await files.restore(context());
 		},
 		async beforeCall(event: ToolCallEvent, signal?: AbortSignal) {
 			const ctx = context(signal);
-			const blocked = await gate.beforeCall(event, ctx);
+			const pause = event.parentToolCallId === undefined ? session.suspension.signal : undefined;
+			const blocked = await gate.beforeCall(event, ctx, pause);
 			if (blocked) return blocked;
 			ctx.signal?.throwIfAborted();
 			// 脚本超时后仍要结算已执行的 Shell 写入，观察窗口只随整轮取消。
@@ -87,7 +93,7 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 			}
 		},
 		async close(reason: "reload" | "quit") {
-			try { await files.close({ type: "session_shutdown", reason }, context()); }
+			try { await files.close(context(), keepObservations(reason)); }
 			finally { await Promise.all([subagent?.close(), closeWeb(), telemetry.onSessionShutdown(), workspace.closeTools(reason)]); }
 		},
 	};

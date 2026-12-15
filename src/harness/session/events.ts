@@ -47,7 +47,6 @@ export type ToolExecutionStartEvent = Extract<AgentSessionEvent, { type: "tool_e
 export type ToolExecutionUpdateEvent = Extract<AgentSessionEvent, { type: "tool_execution_update" }>;
 export type ToolExecutionEndEvent = Extract<AgentSessionEvent, { type: "tool_execution_end" }>;
 export interface TurnStartEvent { type: "turn_start"; turnIndex: number; timestamp: number }
-export interface SessionShutdownEvent { type: "session_shutdown"; reason: "reload" | "quit" }
 export interface ToolCallEvent {
 	type: "tool_call";
 	toolName: string;

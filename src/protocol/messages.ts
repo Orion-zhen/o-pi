@@ -41,4 +41,4 @@ export interface HistoryEntry {
 	prunedToolCallIds?: string[];
 }
 
-export type ToolState = "preparing" | "pending" | "running" | "completed" | "failed" | "stopped" | "unavailable";
+export type ToolState = "paused" | "preparing" | "pending" | "running" | "completed" | "failed" | "stopped" | "unavailable";

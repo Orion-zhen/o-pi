@@ -54,6 +54,7 @@ const sessionMutations = [
 export type SessionMutation = Static<typeof sessionMutations[number]>;
 
 const sessionInterrupts = [
+	obj({ action: lit("pause") }),
 	obj({ action: lit("abort") }),
 	obj({ action: lit("cancelLogin") }),
 ] as const;
@@ -69,6 +70,7 @@ export const sessionActions = [
 		behavior: oneOf(["steer", "followUp"]),
 	}),
 	...sessionInterrupts,
+	obj({ action: lit("resume") }),
 	obj({ action: lit("clearQueue"), restore: opt(bool()) }),
 	obj({ action: lit("refreshModelCatalog") }),
 	obj({

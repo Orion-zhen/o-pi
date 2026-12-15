@@ -308,7 +308,7 @@ export class AppClient implements HostConnection {
 			}));
 		}
 		if (action.action === "dialog") return source.requireDialogs().respond(action, source === this.selected ? this.connection : undefined);
-		if (action.action === "clearNotices" || action.action === "abort" || action.action === "cancelLogin") return source.control(action, this);
+		if (action.action === "clearNotices" || action.action === "pause" || action.action === "abort" || action.action === "cancelLogin") return source.control(action, this);
 		if (action.action === "prompt") return source.withInteractive(this, interactive => interactive.dispatch(action).finally(source.refreshHistory));
 		return source.withInteractive(this, interactive => interactive.dispatch(action));
 	}

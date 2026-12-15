@@ -23,7 +23,7 @@ function formatAgents(
 	const registered = new Set(registeredTools);
 	return agents
 		.map((agent) => {
-			const { tools, model } = agentSettings(agent, config, registered, parentModel);
+			const { tools, model } = agentSettings(agent, registered, config.defaultModel ?? parentModel);
 			return [
 				`${agent.name} - ${agent.description}`,
 				`  file: ${agent.filePath}`,

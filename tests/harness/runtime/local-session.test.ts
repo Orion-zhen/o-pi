@@ -1,6 +1,6 @@
 import { writeConfigs } from "../../helpers/configs.ts";
 import { openFixtureSession } from "./fixture-session.ts";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getCacheWarmingRequestOptions, normalizeContext } from "@earendil-works/pi-ai";
 import { getApiProvider } from "@earendil-works/pi-ai/compat";
@@ -18,7 +18,7 @@ const temp = useTempDir("opi-native-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_CACHE_RETENTION", "PI_OFFLINE", "PI_SUBAGENT_CHILD");
 let server: Awaited<ReturnType<typeof startModelServer>>;
 let cwd: string;
-let first: ModelResponse;
+let first: ModelResponse | Promise<ModelResponse>;
 let authorization: (string | undefined)[];
 let session: WorkspaceSession;
 let runtime: Awaited<ReturnType<typeof openFixtureSession>> | undefined;
@@ -46,7 +46,9 @@ beforeEach(async () => {
 	authorization = [];
 	server = await startModelServer((_, headers) => {
 		authorization.push(headers.authorization);
-		return server.requests.length === 1 ? first : { text: "done" };
+		const reply = first;
+		first = { text: "done" };
+		return reply;
 	});
 	await writeFile(defaultModelsPath(), JSON.stringify({ providers: { fixture: { api: "openai-completions", apiKey: "fixture", baseUrl: server.url,
 		models: ["patch", "flat"].map(id => ({ id, maxTokens: 4096, compat: { supportsMidConvoSystemMessages: id === "patch", supportsMidConvoToolAdditions: id === "patch" } })) } } }));
@@ -157,7 +159,9 @@ it.each(["发送", "取回后取消"])("真实 read 执行期间排队，%s时�
 		expect(queued).toMatchObject({ steering: [{ text: "now" }], followUp: [{ text: "later" }] });
 		expect(server.requests).toHaveLength(1);
 		if (operation === "取回后取消") {
-			expect(session.input.clearQueue()).toEqual(queued);
+			expect(session.input.clearQueue().map(message => message.content)).toEqual([
+				[{ type: "text", text: "now" }], [{ type: "text", text: "later" }],
+			]);
 			const stopped = session.abort();
 			release.resolve();
 			await stopped;
@@ -206,6 +210,134 @@ it.each([
 	if (!reference) throw new Error("缺少适配器请求");
 	expect(reference).toHaveProperty(field, expect.any(Number));
 	expect(warmed).toEqual({ ...original, [field]: Reflect.get(reference, field) });
+});
+
+it("等待 MCP 工具时暂停，重开后才发出首个请求且只投递一次原消息", async () => {
+	const marker = path.join(cwd, "ready");
+	await writeFile(path.join(temp.path, "agent/mcp.json"), JSON.stringify({ mcpServers: {
+		probe: { command: process.execPath, args: [path.resolve("tests/helpers/slow-mcp.mjs"), marker], exposure: "direct" },
+	} }));
+	const manager = SessionManager.create(cwd);
+	await open(manager);
+	const task = session.prompt("原任务");
+	try {
+		await expect.poll(() => session.isStreaming).toBe(true);
+		session.pause();
+	} finally { await writeFile(marker, ""); await task; }
+	expect(server.requests).toHaveLength(0);
+	await close();
+	await attach(SessionManager.open(manager.getSessionFile()));
+	await session.resume();
+	expect(server.requests).toHaveLength(1);
+	expect(server.requests[0]?.messages.filter(m => m.role === "user")).toMatchObject([{ content: [{ text: "原任务" }] }]);
+	expect(server.requests[0]?.messages[0]?.role).toBe("system");
+	expect(server.requests[0]?.tools?.some(tool => tool.function.name.includes("host_marker"))).toBe(true);
+});
+
+it("继续时首个请求使用暂停期间切换的工具及对应指令", async () => {
+	await open(SessionManager.create(cwd));
+	session.loadout.setActiveToolsByName(["read"]);
+	first = { tool: "read", args: { path: "source" } };
+	const unsubscribe = session.subscribe(event => { if (event.type === "tool_execution_end") session.pause(); });
+	await session.prompt("原任务");
+	unsubscribe();
+	session.selection.set("codemode", true);
+	await session.resume();
+	expect(JSON.stringify(server.requests[1]?.messages)).toContain("<codemode>");
+	expect(session.selection.snapshot().modelTools).toEqual(["codemode"]);
+});
+
+it("生成最终回答时暂停，等回答完成后不再提供继续", async () => {
+	await open(SessionManager.create(cwd));
+	first = { text: "", chunks: ["第一段", "第二段"], intervalMs: 80 };
+	session.subscribe(event => { if (event.type === "message_update") session.pause(); });
+	await session.prompt("原任务");
+	expect(session.getLastAssistantText()).toBe("第一段第二段");
+	expect(session.canResume).toBe(false);
+	expect(server.requests).toHaveLength(1);
+});
+
+it.each(["继续", "改发消息"])("生成工具调用时暂停，重开后%s不重复提交原任务", async action => {
+	const manager = SessionManager.create(cwd);
+	await open(manager);
+	session.loadout.setActiveToolsByName(["read"]);
+	first = { tool: "read", args: { path: "source" }, thinking: "准备读取" };
+	session.subscribe(event => { if (event.type === "message_update") session.pause(); });
+	await session.prompt("原任务");
+	expect(server.requests).toHaveLength(1);
+	await close();
+	await writeFile(path.join(cwd, "source"), "updated-while-paused");
+	await attach(SessionManager.open(manager.getSessionFile()));
+	expect(session.canResume).toBe(true);
+	if (action === "继续") await session.resume();
+	else await session.prompt("新任务");
+	expect(session.canResume).toBe(false);
+	expect(server.requests).toHaveLength(2);
+	const messages = server.requests[1]?.messages ?? [];
+	expect(messages.filter(m => m.role === "user")).toHaveLength(action === "继续" ? 1 : 2);
+	if (action === "继续") expect(messages.at(-1)?.content).toContain("updated-while-paused");
+	else expect(messages.at(-1)?.role).toBe("user");
+	expect(session.getLastAssistantText()).toBe("done");
+});
+
+it("继续时保留用户在模型请求期间执行的 Bash 输出", async () => {
+	await writeFile(path.join(cwd, "source"), "file-content");
+	await open(SessionManager.create(cwd));
+	session.loadout.setActiveToolsByName(["read"]);
+	const release = deferred<ModelResponse>();
+	first = release.promise;
+	const running = session.prompt("原任务");
+	try {
+		await expect.poll(() => server.requests.length).toBe(1);
+		await session.bash.executeBash("echo shell-note", false);
+		session.pause();
+	} finally {
+		release.resolve({ tool: "read", args: { path: "source" } });
+		await running;
+	}
+	await session.resume();
+	const messages = JSON.stringify(server.requests[1]?.messages);
+	expect(messages).toContain("shell-note");
+	expect(messages).toContain("file-content");
+});
+
+it("本批工具全部执行后暂停，重开只继续模型推理", async () => {
+	const manager = SessionManager.create(cwd);
+	await open(manager);
+	session.loadout.setActiveToolsByName(["read"]);
+	const file = path.join(cwd, "source");
+	await writeFile(file, "first-read");
+	first = { tool: "read", args: { path: "source" } };
+	session.subscribe(event => { if (event.type === "tool_execution_end") session.pause(); });
+	await session.prompt("读取文件");
+	await close();
+	await writeFile(file, "second-read");
+	await attach(SessionManager.open(manager.getSessionFile()));
+	await session.resume();
+	expect(server.requests).toHaveLength(2);
+	expect(server.requests[1]?.messages.at(-1)?.content).toContain("first-read");
+	expect(session.canResume).toBe(false);
+});
+
+it.each([false, true])("重开后继续 edit 沿用暂停前读取的文件版本，文件变更：%s", async changed => {
+	await writeFile(path.join(temp.path, "agent/configs/approval-gate.jsonc"), '{"enabled":false}');
+	const file = path.join(cwd, "source");
+	await writeFile(file, "original text");
+	const manager = SessionManager.create(cwd);
+	await open(manager);
+	session.loadout.setActiveToolsByName(["read", "edit"]);
+	first = { tool: "read", args: { path: "source" } };
+	await session.prompt("先读");
+	first = { tool: "edit", args: { path: "source", edits: [{ old: "original", new: "changed" }] } };
+	session.subscribe(event => { if (event.type === "message_update") session.pause(); });
+	await session.prompt("再改");
+	await close();
+	if (changed) await writeFile(file, "original text with external changes");
+	await attach(SessionManager.open(manager.getSessionFile()));
+	session.loadout.setActiveToolsByName(["read", "edit"]);
+	await session.resume();
+	expect(await readFile(file, "utf8")).toBe(changed ? "original text with external changes" : "changed text");
+	if (changed) expect(server.requests.at(-1)?.messages.at(-1)?.content).toContain("file changed");
 });
 
 it("取消后等待 agent_end 的订阅者结算再关闭，重开只读到已完成的追加", async () => {

@@ -13,6 +13,7 @@ import type { HostEvent } from "../../protocol/events.ts";
 import type { StatsSnapshot } from "../../harness/observability/stats/types.ts";
 import type { LiveTelemetryReport } from "../../harness/observability/telemetry/report/types.ts";
 import { editDraft } from "../../client/draft.ts";
+import { canResumeSession, interruptAction } from "../../client/interrupt.ts";
 import { localCommand, runLocal } from "../commands/catalog.ts";
 import { cycleModel, cycleThinking } from "../commands/models.ts";
 import { Composer, type Draft } from "../composer/composer.ts";
@@ -26,7 +27,7 @@ import { TopBar } from "./top-bar.ts";
 import { welcome } from "./welcome.ts";
 
 type Selection = Extract<HostEvent, { type: "selected" }>;
-export type Action = "panel" | "tree" | "sessions" | "files" | "stats" | "telemetry" | "file" | "history" | "restore" | "abort"
+export type Action = "panel" | "tree" | "sessions" | "files" | "stats" | "telemetry" | "file" | "history" | "restore" | "pause" | "abort"
 	| "help" | "model" | "tools" | "thinking" | "settings" | "copy" | "quit";
 
 export class Workbench extends TuiAltScreen {
@@ -85,8 +86,6 @@ export class Workbench extends TuiAltScreen {
 		return this.history && "canSubmit" in this.history ? this.history : null;
 	}
 
-	get busy() { return this.snapshot?.running === true; }
-
 	override start() {
 		super.start();
 		this.setTerminalColorSchemeNotifications(true);
@@ -112,7 +111,7 @@ export class Workbench extends TuiAltScreen {
 
 	readonly activate = (name: Action) => {
 		switch (name) {
-			case "abort": return this.send({ action: "abort" });
+			case "pause": case "abort": return this.send({ action: name });
 			case "restore": {
 				const queue = this.snapshot?.queue;
 				if (!queue?.steering.length && !queue?.followUp.length) return this.flash("没有排队消息");
@@ -155,7 +154,10 @@ export class Workbench extends TuiAltScreen {
 
 	submit(text: string, behavior: "steer" | "followUp") {
 		const { images } = this.composer;
-		if (!text && !images.length) return;
+		if (!text && !images.length) {
+			if (this.snapshot && canResumeSession(this.snapshot)) this.send({ action: "resume" });
+			return;
+		}
 		const command = localCommand(text, this.snapshot);
 		if (command) {
 			if (images.length) {
@@ -256,7 +258,7 @@ export class Workbench extends TuiAltScreen {
 				if (!this.stopped) this.composer.update();
 				return this.popups.update();
 			}
-			case "editor": return this.writeDraft(event.sessionId, event.text, event.mode);
+			case "editor": return this.writeDraft(event.sessionId, event.text, event.mode, event.images);
 			case "sessionStats":
 				if (event.sessionId === this.sessionId) this.stats = event.value;
 				return;
@@ -364,7 +366,7 @@ export class Workbench extends TuiAltScreen {
 		} else if (key === "ctrl+c") {
 			if (isKeyRepeat(data)) return true;
 			if (side.focused) this.leavePanel();
-			else if (this.busy) this.activate("abort");
+			else if (snapshot?.running) this.activate("abort");
 			else if (last?.key === key && Date.now() - last.time < 1000) this.quit();
 			else {
 				composer.clipboard.cancel();
@@ -397,11 +399,12 @@ export class Workbench extends TuiAltScreen {
 		} else if (key === "ctrl+r") this.activate("history");
 		else if (key === "alt+up" || key === "alt+q") this.activate("restore");
 		else if (key === "escape" && !composer.isShowingAutocomplete()) {
+			if (isKeyRepeat(data)) return true;
 			const { text, shell } = composer.input;
 			if (composer.clipboard.pending) composer.clipboard.cancel();
-			else if (this.busy) this.activate("abort");
+			else if (snapshot?.running) this.activate(interruptAction(snapshot));
 			else if (shell) composer.setText("");
-			else if (!text && !composer.images.length && !isKeyRepeat(data)) {
+			else if (!text && !composer.images.length) {
 				if (last?.key === key && Date.now() - last.time < 500) this.openPanel("tree");
 				else this.lastPress = { key, time: Date.now() };
 			}

@@ -56,7 +56,7 @@ export function toolCard(theme: Theme, { tool, pruned }: Tool, width: number, op
 	const paddingY = 1;
 	const box = new Box(padding, paddingY, fill);
 	const call = renderCall(theme, tool, open);
-	const status = state === "failed" ? theme.danger("  失败") : state === "stopped" ? theme.warning("  已停止")
+	const status = state === "paused" ? theme.warning("  已暂停") : state === "failed" ? theme.danger("  失败") : state === "stopped" ? theme.warning("  已停止")
 		: state === "unavailable" ? theme.muted("  无结果") : state === "completed" ? "" : theme.muted("  …");
 	if (!open) {
 		const available = width - 2 * padding - visibleWidth(status);

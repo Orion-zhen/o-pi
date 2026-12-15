@@ -59,6 +59,8 @@ export interface SessionSnapshot {
 	canSubmit: boolean;
 	canChangeSession: boolean;
 	running: boolean;
+	canResume: boolean;
+	pausing: boolean;
 	liveTools: LiveTool[];
 	streaming: boolean;
 	retrying: boolean;

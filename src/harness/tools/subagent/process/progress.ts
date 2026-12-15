@@ -62,16 +62,22 @@ export class ChildProgress {
 		return { ...this.responseModel, ...(currentTool && { currentTool }) };
 	}
 
-	summary() {
-		const error = this.turn ? "Subagent protocol error: incomplete response" : this.error;
+	snapshot() {
 		return {
 			...this.activity(), output: this.output,
 			usage: {
 				input: this.committed.input + (this.turn?.usage?.input ?? 0),
 				output: this.committed.output + (this.turn?.usage?.output ?? 0),
 			},
+			...(this.turn && { protocolError: "Subagent protocol error: incomplete response" }),
+		};
+	}
+
+	summary() {
+		return {
+			...this.snapshot(),
 			...(this.stopReason !== undefined && { stopReason: this.stopReason }),
-			...(error !== undefined && { error }),
+			...(this.error !== undefined && { error: this.error }),
 		};
 	}
 }

@@ -1,5 +1,5 @@
 import { Bot, CodeXml, FilePenLine, FileSearch, FolderSearch, Globe, Search, Terminal, Wrench } from "lucide-react";
-import { Check, CircleDashed, CircleStop, LoaderCircle, X } from "lucide";
+import { Check, CircleDashed, CircleStop, LoaderCircle, Pause, X } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import type { ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
@@ -9,7 +9,7 @@ import type { ToolOutputView, ToolState } from "../../../../../protocol/messages
 import { stripAnsi } from "@/ui/content/format.ts";
 
 export const toolStates: Record<ToolState, string> = {
-	preparing: "生成参数", pending: "等待执行", running: "执行中", completed: "完成", failed: "执行失败", stopped: "已停止", unavailable: "无执行结果",
+	paused: "已暂停", preparing: "生成参数", pending: "等待执行", running: "执行中", completed: "完成", failed: "执行失败", stopped: "已停止", unavailable: "无执行结果",
 };
 const tools = {
 	read: { label: "读取", icon: FileSearch }, grep: { label: "搜索", icon: Search }, find: { label: "查找", icon: FolderSearch },
@@ -28,7 +28,7 @@ export function toolDisplay(name: string) {
 
 export function ActivityIcon({ state }: { state: ToolState }) {
 	const active = state === "running" || state === "preparing";
-	const icon = active ? LoaderCircle : state === "completed" ? Check : state === "failed" ? X : state === "stopped" ? CircleStop : CircleDashed;
+	const icon = state === "paused" ? Pause : active ? LoaderCircle : state === "completed" ? Check : state === "failed" ? X : state === "stopped" ? CircleStop : CircleDashed;
 	return <MorphIcon icon={icon} spring="smooth" size="1em" data-state={state}
 		className={`activity-state-icon${active ? " animate-spin" : ""}`} />;
 }

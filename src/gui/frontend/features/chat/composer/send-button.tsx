@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, CornerUpRight, ListEnd, Play } from "lucide";
+import { ArrowUp, CornerUpRight, ListEnd, Pause, Play } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { FilledSquare } from "@/ui/icon-shapes.ts";
 import { animate, motion, useDragControls, useMotionValue, useTransform } from "motion/react";
@@ -20,8 +20,10 @@ const armRatio = (wellRadius + fullStrokeWidth / 2) / SVG_SIZE + fullScale / 2;
 const variants = {
 	send: { label: "发送", icon: ArrowUp },
 	execute: { label: "执行命令", icon: Play },
+	resume: { label: "继续", icon: Play },
 	steer: { label: "发送", icon: CornerUpRight },
 	"follow-up": { label: "发送", icon: ListEnd },
+	pause: { label: "暂停", icon: Pause },
 	stop: { label: "停止", icon: FilledSquare },
 	"stop-summary": { label: "停止总结", icon: FilledSquare },
 	"stop-compaction": { label: "停止压缩", icon: FilledSquare },
@@ -30,7 +32,7 @@ const variants = {
 interface SendButtonProps {
 	mode: keyof typeof variants;
 	disabled: boolean;
-	onActivate: () => void;
+	onActivate: (gesture: "click" | "sling") => void;
 }
 
 function bandPath(x: number, y: number, padRadius: number) {
@@ -60,8 +62,11 @@ export function SendButton({ mode, disabled, onActivate }: SendButtonProps) {
 	const cancelled = useRef(false);
 	const gestureMode = useRef(mode);
 	const pull = useRef({ x: 0, y: 0 });
+	const isArmed = () => Math.hypot(pull.current.x, pull.current.y) >= diameter * armRatio;
+	const [stopArmed, setStopArmed] = useState(false);
 	const enabled = !disabled;
-	const { label, icon } = variants[mode];
+	const { label, icon } = variants[stopArmed ? "stop" : mode];
+	const hint = mode === "pause" ? "暂停 · 拖动弹射可直接停止" : `${label} · 拖动后松开可弹射`;
 	const maxPull = diameter * armRatio * 1.1;
 	const distance = useTransform(() => Math.hypot(x.get(), y.get()));
 	const power = useTransform(() => distance.get() === 0 ? 0 : Math.min(1, distance.get() / (diameter * armRatio)));
@@ -112,8 +117,8 @@ export function SendButton({ mode, disabled, onActivate }: SendButtonProps) {
 				/>;
 			})}
 		</svg>
-		<Hint content={enabled ? `${label} · 拖动后松开可弹射` : label} disabled={dragging}>
-			<Button asChild type="button" variant="default" size="icon" className="send-button" aria-label={label} disabled={disabled}>
+		<Hint content={enabled ? hint : label} disabled={dragging}>
+			<Button asChild type="button" variant={stopArmed ? "destructive" : "default"} size="icon" className="send-button" aria-label={label} disabled={disabled}>
 				<motion.button
 					data-sling-enabled={enabled}
 					drag={enabled}
@@ -135,17 +140,18 @@ export function SendButton({ mode, disabled, onActivate }: SendButtonProps) {
 					onDragStart={() => { held.current = true; dragged.current = true; setDragging(true); }}
 					onDrag={() => {
 						pull.current = { x: x.get(), y: y.get() };
+						if (mode === "pause") setStopArmed(isArmed());
 						angle.set(Math.atan2(-y.get(), -x.get()) * 180 / Math.PI + 90);
 					}}
 					onDragEnd={(event) => {
 						if (!held.current) return;
 						held.current = false;
 						setDragging(false);
+						setStopArmed(false);
 						void animate(angle, 0, settle);
-						if (event.type === "pointerup" && !cancelled.current && enabled && mode === gestureMode.current
-							&& Math.hypot(pull.current.x, pull.current.y) >= diameter * armRatio) {
+						if (event.type === "pointerup" && !cancelled.current && enabled && mode === gestureMode.current && isArmed()) {
 							setShot(Math.atan2(-pull.current.y, -pull.current.x));
-							onActivate();
+							onActivate("sling");
 						}
 					}}
 					onDragTransitionEnd={() => setShot(null)}
@@ -153,7 +159,7 @@ export function SendButton({ mode, disabled, onActivate }: SendButtonProps) {
 						// 拖拽后的 click 不得再次发送，也不能误触刚切换的停止按钮。
 						if (event.detail !== 0 && dragged.current) return;
 						cancel();
-						onActivate();
+						onActivate("click");
 					}}
 				>
 					<motion.span className="sling-icon" style={{ rotate: angle }}>

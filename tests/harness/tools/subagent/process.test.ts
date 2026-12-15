@@ -42,6 +42,7 @@ function session() {
 	const ctx = { cwd: project.path, get thinkingLevel() { return state.thinking; }, model: { id: "parent", provider: "test" }, sessionManager: { getBranch: () => [] }, isProjectTrusted: () => false };
 	const { registered, register } = captureTools();
 	const { close } = bindSubagent(register, { onApproval() {},
+		pause: new AbortController().signal, resumeRun: () => undefined, deferRun() {},
 		appendUsage, loadout: { getAllTools: () => [{ name: "read" }, { name: "find" }, { name: "grep" }, { name: "subagent" }],
 		getActiveToolNames: () => state.tools } }, localAgentWorkspace, () => ({ event: event => observed.push(event), close() {} }), async () => ({ kind: "denied" }));
 	const tool = registered.find(t => t.name === "subagent");
@@ -63,7 +64,9 @@ class Child extends EventEmitter {
 function onSpawn(action: (child: Child, task: ChildTask) => void) {
 	spawn.mockImplementation((_command, _args, options) => {
 		const child = new Child();
-		void takeChildTask(options.env ?? {}, new AbortController().signal).then(({ task }) => {
+		void takeChildTask(options.env ?? {}, new AbortController().signal).then(channel => {
+			if (!channel) throw new Error("子进程未领取任务");
+			const { task } = channel;
 			tasks.set(task.task, task);
 			action(child, task);
 		});

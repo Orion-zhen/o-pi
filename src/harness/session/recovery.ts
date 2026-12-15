@@ -1,7 +1,6 @@
 import { compact } from "../context/compaction/compact.ts";
 import { prepareCompaction, type CompactionPreparation } from "../context/compaction/prepare.ts";
 import { branchToSummarize, generateBranchSummary } from "../context/compaction/branch.ts";
-import type { AgentContext } from "@earendil-works/pi-agent-core";
 import { type Api, clampThinkingLevel, contentText, retryDelayMs, type RetryPolicy } from "@earendil-works/pi-ai";
 import {
 	type AssistantMessage, type Model,
@@ -72,15 +71,14 @@ export class SessionRecovery {
 		this.finishRetry();
 	}
 
-	async compactBeforeNextAssistantResponse(context: AgentContext): Promise<AgentContext> {
+	async messagesForNextTurn() {
 		const { model, sessionManager, settingsManager } = this.session;
 		const projection = sessionManager.buildSessionProjection();
-		const current = { ...context, messages: projection.messages };
-		if (!model || model.contextWindow <= 0) return current;
+		if (!model || model.contextWindow <= 0) return projection.messages;
 		const settings = settingsManager.getCompactionSettings(model);
-		if (!settings.enabled || estimateProjectedContextTokens(projection) <= model.contextWindow - settings.reserveTokens) return current;
+		if (!settings.enabled || estimateProjectedContextTokens(projection) <= model.contextWindow - settings.reserveTokens) return projection.messages;
 		await this.runAutoCompaction("threshold", model, prepareCompaction(projection, settings));
-		return { ...context, messages: sessionManager.buildSessionProjection().messages };
+		return sessionManager.buildSessionProjection().messages;
 	}
 
 	private retryOptions(message: AssistantMessage) {
@@ -139,7 +137,7 @@ export class SessionRecovery {
 	async handlePostAgentRun(): Promise<boolean> {
 		const reply = this.lastReply;
 		this.lastReply = undefined;
-		if (this.session.abortRequested) return false;
+		if (this.session.interrupted) return false;
 		if (!reply || reply.message.stopReason === "aborted") return this.session.agent.hasQueuedMessages();
 
 		if (reply.message.stopReason === "error") {

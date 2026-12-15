@@ -44,7 +44,7 @@ let cwd: string;
 let events: HostEvent[];
 let titleReply: () => ModelResponse | Promise<ModelResponse>;
 let reviewReply: ModelResponse;
-let firstTool: ModelResponse;
+let firstTool: ModelResponse | Promise<ModelResponse>;
 let chatRequests: ModelRequest[];
 
 beforeEach(async () => {
@@ -753,7 +753,7 @@ describe("会话宿主", () => {
 		await expect(readFile(path.join(cwd, "output.txt"))).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
-	it.each(["Allow once", "Deny", "abort", "timeout"])("子代理启动不询问，内部写入等待父会话审批：%s", async choice => {
+	it.each(["Allow once", "Deny", "pause", "abort", "timeout"])("子代理启动不询问，内部写入等待父会话审批：%s", async choice => {
 		const dir = path.join(temp.path, ".pi", "agent");
 		await mkdir(path.join(dir, "agents"), { recursive: true });
 		await writeFile(path.join(dir, "configs", "subagent.jsonc"), JSON.stringify({
@@ -768,13 +768,36 @@ describe("会话宿主", () => {
 		const [dialog] = readDialogs(host);
 		if (!dialog) throw new Error("缺少子代理写入审批");
 		await expect(readFile(output)).rejects.toMatchObject({ code: "ENOENT" });
-		if (choice === "abort") await dispatchCurrent(host, { action: "abort" });
+		if (choice === "pause" || choice === "abort") await dispatchCurrent(host, { action: choice });
 		else if (choice !== "timeout") await dispatchCurrent(host, { action: "dialog", id: dialog.id, value: choice });
 		await task;
 		expect(readDialogs(host)).toEqual([]);
 		if (choice === "Allow once") expect(await readFile(output, "utf8")).toBe("GUI SDK result\n");
 		else {
 			await expect(readFile(output)).rejects.toMatchObject({ code: "ENOENT" });
+			if (choice === "abort") expect(readSnapshot(host).canResume).toBe(false);
+			if (choice === "pause") {
+				const paused = readSnapshot(host);
+				expect(paused.canResume).toBe(true);
+				const preview = paused.messages.find(m => m.role === "toolResult")?.output.preview;
+				if (preview?.view !== "subagent" || preview.details.status !== "paused" || !preview.details.runId) throw new Error("缺少子会话检查点");
+				const { runId } = preview.details;
+				const transcript = () => queryCurrent(host, { query: "subagentTranscript", runId, offset: 0 });
+				const previous = (await transcript()).messages.at(-1);
+				if (previous?.role !== "toolResult" || previous.toolName !== "write") throw new Error("缺少暂停的写入结果");
+				await rm(path.join(dir, "agents", "worker.md"));
+				const resumed = dispatchCurrent(host, { action: "resume" });
+				await expect.poll(() => readDialogs(host)[0], { timeout: 5000 }).toMatchObject({ kind: "toolApproval" });
+				const [again] = readDialogs(host);
+				if (!again) throw new Error("恢复后缺少写入审批");
+				const live = await transcript();
+				expect(live.messages.at(-1)?.role).toBe("assistant");
+				expect(live.liveTools).toContainEqual(expect.objectContaining({ toolCallId: previous.toolCallId }));
+				await dispatchCurrent(host, { action: "dialog", id: again.id, value: "Allow once" });
+				await resumed;
+				expect(await readFile(output, "utf8")).toBe("GUI SDK result\n");
+				expect(readSnapshot(host).canResume).toBe(false);
+			}
 			if (choice === "timeout") expect(JSON.stringify(chatRequests.at(-1)?.messages)).toContain("subagent timed out");
 			if (choice === "Deny") expect(chatRequests.some(req => JSON.stringify(req.messages).includes("User denied this tool call"))).toBe(true);
 		}
@@ -794,6 +817,54 @@ describe("会话宿主", () => {
 		await dispatchCurrent(host, { action: "dialog", id: dialog.id, value: "Allow once" });
 		await task;
 		expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("GUI SDK result\n");
+	});
+
+	it("暂停后工作目录暂时不可用，目录恢复后仍可继续", async () => {
+		const reply = deferred<ModelResponse>();
+		firstTool = reply.promise;
+		const task = dispatchCurrent(host, prompt("读取文件"));
+		try {
+			await expect.poll(() => chatRequests.length).toBe(1);
+			await dispatchCurrent(host, { action: "pause" });
+		} finally {
+			reply.resolve({ calls: ["input.txt", "other.txt"].map(path => ({ tool: "read", args: { path } })) });
+			await task;
+		}
+		await rm(cwd, { recursive: true });
+		await expect(dispatchCurrent(host, { action: "resume" })).rejects.toThrow("工作目录不存在或不是文件夹");
+		expect(readSnapshot(host).canResume).toBe(true);
+		await mkdir(cwd);
+		await writeFile(path.join(cwd, "input.txt"), "restored");
+		await writeFile(path.join(cwd, "other.txt"), "second");
+		await dispatchCurrent(host, { action: "resume" });
+		expect(JSON.stringify(chatRequests.at(-1)?.messages)).toContain("restored");
+		expect(readSnapshot(host).canResume).toBe(false);
+	});
+
+	it("并行组暂停时撤回写入审批，继续时只重新申请写入", async () => {
+		await writeFile(path.join(temp.path, ".pi", "agent", "configs", "approval-gate.jsonc"), '{"tools":{"write":{"default_action":"ask"}}}');
+		firstTool = { calls: [
+			{ tool: "read", args: { path: "input.txt" } },
+			{ tool: "write", args: { path: "output.txt", content: "approved" } },
+		] };
+		await writeFile(path.join(cwd, "input.txt"), "before-pause");
+		const task = dispatchCurrent(host, prompt("读取并写入"));
+		await expect.poll(() => readDialogs(host)[0]?.kind).toBe("toolApproval");
+		await dispatchCurrent(host, { action: "pause" });
+		await task;
+		expect(readDialogs(host)).toEqual([]);
+		expect(readSnapshot(host).canResume).toBe(true);
+		await expect(readFile(path.join(cwd, "output.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+		await writeFile(path.join(cwd, "input.txt"), "changed");
+		const resumed = dispatchCurrent(host, { action: "resume" });
+		await expect.poll(() => readDialogs(host)[0]?.kind).toBe("toolApproval");
+		const [dialog] = readDialogs(host);
+		if (!dialog) throw new Error("恢复后缺少写入审批");
+		await dispatchCurrent(host, { action: "dialog", id: dialog.id, value: "Allow once" });
+		await resumed;
+		expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("approved");
+		const read = chatRequests.at(-1)?.messages.find(m => m.role === "tool");
+		expect(JSON.stringify(read?.content)).toContain("before-pause");
 	});
 
 	it("审批在界面重连后仍存在，拒绝不写文件，旧响应不可再次消费", async () => {

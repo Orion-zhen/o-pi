@@ -83,7 +83,7 @@ describe("file-tools extension mutation progress", () => {
 			expect(failedUpdates).toEqual([]);
 		} finally {
 			lspFileHooks.afterMutation = originalAfterMutation;
-			await files.close({ reason: "quit" }, ctx);
+			await files.close(ctx, false);
 		}
 	});
 });

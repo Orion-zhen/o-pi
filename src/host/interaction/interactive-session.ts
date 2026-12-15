@@ -10,7 +10,7 @@ import type { SessionApprovalStore } from "../../harness/tools/approval/rules/st
 import type { RemoteTarget } from "../../harness/workspace/remote/connections/target.ts";
 import type { RemoteWorkspace } from "../../harness/workspace/remote/workspace.ts";
 import type { ClientActionResult } from "../../protocol/actions.ts";
-import type { SessionMutation, SessionAction } from "../../protocol/session-actions.ts";
+import type { PromptInput, SessionMutation, SessionAction } from "../../protocol/session-actions.ts";
 import { completeCommand, listCommands } from "./commands.ts";
 import { InteractiveInput } from "./input.ts";
 import { InteractiveModels, type AuthHandlers } from "./models.ts";
@@ -27,7 +27,7 @@ export interface InteractionHandlers extends Omit<InteractiveHost, "kind" | "sto
 	changed(): void;
 	system(text: string): void;
 	usage(value: UsageSnapshot | "aborted"): void;
-	editor(text: string, mode: "replace" | "prepend"): void;
+	editor(text: string, mode: "replace" | "prepend", images?: PromptInput["images"]): void;
 	export(session: WorkspaceSession, format: "jsonl" | "html"): Promise<void>;
 }
 
@@ -71,7 +71,7 @@ export class InteractiveSession {
 	readonly input: InteractiveInput;
 	private usage: InteractiveUsage;
 	private tasks = new Set<Promise<unknown>>();
-	private changing = false;
+	private changing: "session" | "resume" | undefined;
 	private reloading: {
 		tools: ReturnType<WorkspaceSession["selection"]["snapshot"]>;
 		task: ReturnType<WorkspaceRuntime["reload"]>;
@@ -126,12 +126,12 @@ export class InteractiveSession {
 	}
 
 	private get commandSignal() { return this.lifetime.commandSignal; }
-	get running() { return !this.runtime.session.isIdle || this.runtime.session.bash.isBashRunning || this.input.running; }
+	get running() { return this.changing === "resume" || !this.runtime.session.isIdle || this.runtime.session.bash.isBashRunning || this.input.running; }
 	get idle() { return !this.running && !this.models.loggingIn; }
-	get isChanging() { return this.changing; }
+	get isChanging() { return this.changing !== undefined; }
 	get canChange() { return !this.changing && this.idle; }
 	get canRelease() { return this.canChange && this.tasks.size === 0 && !this.runtime.session.agent.hasQueuedMessages(); }
-	get canSubmit() { return !this.changing && !this.remote?.disconnected(); }
+	get canSubmit() { return !this.changing && !this.runtime.session.suspension.requested && !this.remote?.disconnected(); }
 	get tools() { return this.reloading?.tools ?? this.runtime.session.selection.snapshot(); }
 	get commands() { return listCommands(this.runtime.session); }
 
@@ -172,9 +172,15 @@ export class InteractiveSession {
 		this.assertAvailable(action.action === "cancelLogin" || action.action === "abort");
 		switch (action.action) {
 			case "cancelLogin": return this.cancelLogin();
+			case "pause":
+				this.input.clearQueue(true);
+				session.pause();
+				this.handlers.changed();
+				return;
 			case "abort": return this.stop();
+			case "resume": return this.resume();
 			case "prompt": return this.input.submit(action, this.commandSignal);
-			case "clearQueue": this.clearQueue(action.restore); this.handlers.changed(); return;
+			case "clearQueue": this.input.clearQueue(action.restore); this.handlers.changed(); return;
 			case "refreshModelCatalog": return this.models.refresh();
 			case "login": return this.models.login(action.provider, action.type);
 			case "logout": return this.models.logout(action.provider);
@@ -196,22 +202,32 @@ export class InteractiveSession {
 		return this.change(() => this.mutate(action), !needsIdle);
 	}
 
+	private async resume() {
+		if (!this.idle) throw new Error("请等待当前操作结束。");
+		const signal = this.commandSignal;
+		let task: Promise<void>;
+		this.changing = "resume";
+		try {
+			this.handlers.changed();
+			await this.input.checkWorkspace(signal);
+			signal.throwIfAborted();
+			task = this.runtime.session.resume();
+		} finally {
+			this.changing = undefined;
+			this.handlers.changed();
+		}
+		try { await task; } finally { this.handlers.changed(); }
+	}
+
 	private cancelLogin() {
 		this.models.cancelLogin();
 		this.runtime.session.mcp.current?.cancelLogin();
 	}
 
-	private clearQueue(restore = false) {
-		const { steering, followUp } = this.runtime.session.input.clearQueue();
-		if (!restore) return;
-		const text = [...steering, ...followUp].map(item => item.text).join("\n\n");
-		if (text) this.handlers.editor(text, "prepend");
-	}
-
 	private async stop() {
 		const { session } = this.runtime;
 		if (session.recovery.isCompacting) return session.recovery.abortSummary();
-		this.clearQueue(true);
+		this.input.clearQueue(true);
 		this.lifetime.cancel();
 		this.cancelLogin();
 		session.bash.abortBash();
@@ -222,9 +238,9 @@ export class InteractiveSession {
 	async change<T>(operation: () => Promise<T>, allowRunning = false): Promise<T> {
 		this.lifetime.signal.throwIfAborted();
 		if (this.changing || !allowRunning && !this.idle) throw new Error("请先停止或等待当前操作结束。");
-		this.changing = true;
+		this.changing = "session";
 		this.handlers.changed();
-		try { return await operation(); } finally { this.changing = false; this.handlers.changed(); }
+		try { return await operation(); } finally { this.changing = undefined; this.handlers.changed(); }
 	}
 
 	private async reload() {

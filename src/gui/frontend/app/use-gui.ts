@@ -59,7 +59,7 @@ export function useGui() {
 			case "guiConfig": config.accept(event.value); break;
 			case "panel": panels.setPanel(event.panel); break;
 			case "editor":
-				views.writeText(event.sessionId, event.text, event.mode);
+				views.writeDraft(event.sessionId, event.text, event.mode, event.images);
 				if (currentId === event.sessionId && !isTouchInput()) editor.input.current?.focus();
 				break;
 		}

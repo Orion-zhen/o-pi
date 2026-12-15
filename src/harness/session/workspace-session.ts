@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { AssistantPerformanceTracker } from "../observability/message-performance/tracker.ts";
 import { WorkspaceMcpRuntime } from "./tools/mcp.ts";
 import { ThinkingLevelPreferences } from "../models/selection/thinking-preferences.ts";
@@ -5,8 +6,8 @@ import { SessionTitle } from "./auto-title/session.ts";
 import { generateTitle } from "./auto-title/generate.ts";
 import type { Agent, AgentEvent, AgentMessage, AgentState, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import {
-	type Api, type AssistantMessage, type Model, type UserMessage, clampThinkingLevel, cleanupSessionResources,
-	contentText, getCurrentSystemPrompt, modelsAreEqual,
+	type Api, type AssistantMessage, type Model, type SystemMessage, type ToolResultMessage, type UserMessage, clampThinkingLevel, cleanupSessionResources,
+	contentText, getCurrentSystemPrompt, getCurrentTools, getToolStateChanges, modelsAreEqual,
 } from "@earendil-works/pi-ai";
 import { applyPersistedToolPruning } from "../context/prune/state.ts";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadResult } from "../context/skills/types.ts";
@@ -16,6 +17,7 @@ import type { CustomMessage } from "./history/messages.ts";
 import type { SessionEntry } from "./history/types.ts";
 import { systemPromptUpdates } from "../context/system-prompt/sections.ts";
 import { prepareSystemPrompt, readCurrentSystemPrompt } from "../context/system-prompt/current.ts";
+import { SessionPause, readCheckpoint, type ResumePlan } from "./turn/pause.ts";
 import { SessionShell } from "./turn/bash.ts";
 import { SessionBindings } from "./observers.ts";
 import { resolveModelScope } from "../models/selection/scope.ts";
@@ -36,6 +38,7 @@ export class WorkspaceSession {
 	readonly loadout: SessionTools;
 	readonly selection: SessionSelection;
 	readonly recovery = new SessionRecovery(this);
+	readonly suspension = new SessionPause(this);
 	readonly title: SessionTitle | undefined;
 	readonly mcp: WorkspaceMcpRuntime;
 	readonly input: SessionInput;
@@ -109,7 +112,14 @@ export class WorkspaceSession {
 		this.sessionManager.appendThinkingLevelChange(this.thinkingLevel);
 	}
 
+	get interrupted() { return this.abortRequested || this.suspension.requested; }
+	get activeBatch() {
+		assert(this.modelCalls);
+		return this.modelCalls;
+	}
+
 	private installAgentHooks() {
+		this.agent.finishTurn = () => this.interrupted ? { action: "end" } : undefined;
 		this.agent.prepareRequest = ({ context }) => {
 			const { tools, model, thinkingLevel } = this.agent.state;
 			const { messages } = this.sessionManager.buildSessionProjection();
@@ -137,9 +147,12 @@ export class WorkspaceSession {
 	private finishRun(prepared: boolean): void {
 		this.isAgentRunActive = false;
 		try {
+			const checkpoint = this.modelCalls?.checkpoint;
+			this.modelCalls = undefined;
+			this.suspension.finish(checkpoint);
 			if (!prepared) return;
 			this.config.cacheWarmer.onAgentSettled();
-			const aborted = this.abortRequested;
+			const aborted = this.abortRequested || this.canResume;
 			this.bindings.settled(aborted);
 			this.emit({ type: "agent_settled", aborted });
 		} finally {
@@ -150,6 +163,13 @@ export class WorkspaceSession {
 	async publish(event: AgentEvent) {
 		await this.bindings.forward(event);
 		this.emit(event);
+	}
+
+	private async endToolMessage(message: ToolResultMessage) {
+		await this.publish({ type: "message_end", message });
+		const entry = this.sessionManager.appendMessage(message);
+		this.modelCalls?.recordResult(message.toolCallId, entry.id);
+		return entry.id;
 	}
 
 	private handleAgentEvent = async (event: AgentEvent, signal: AbortSignal): Promise<void> => {
@@ -183,13 +203,13 @@ export class WorkspaceSession {
 				if (event.message.role === "assistant") this.performance.updateMessage(event.message, event.assistantMessageEvent);
 				break;
 			case "message_end":
-				if (event.message.role === "assistant") {
-					this.performance.endMessage(event.message);
-					if (!this.modelCalls?.prepare(event.message, signal)) this.modelCalls = undefined;
+				if (event.message.role === "toolResult") {
+					await this.endToolMessage(event.message);
+					return;
 				}
+				if (event.message.role === "assistant") this.performance.endMessage(event.message);
 				break;
 			case "agent_end":
-				this.modelCalls = undefined;
 				this.loadout.nestedToolCalls.clear();
 				break;
 		}
@@ -197,9 +217,12 @@ export class WorkspaceSession {
 
 		if (event.type === "message_end") {
 			const { message } = event;
-			if (message.role === "user" || message.role === "system" || message.role === "assistant" || message.role === "toolResult") {
+			if (message.role === "user" || message.role === "system" || message.role === "assistant") {
 				const entry = this.sessionManager.appendMessage(message);
-				if (message.role === "assistant") this.recovery.acceptAssistant(message, entry.id);
+				if (message.role === "assistant") {
+					if (!this.modelCalls?.prepare(message, entry.id, signal)) this.modelCalls = undefined;
+					this.recovery.acceptAssistant(message, entry.id);
+				}
 			}
 		}
 
@@ -307,25 +330,84 @@ export class WorkspaceSession {
 		this.flushPendingCustomMessages();
 	}
 
-	private async startRun(input: UserMessage): Promise<void> {
+	private get checkpoint() { return this.isIdle ? readCheckpoint(this.sessionManager) : undefined; }
+	get checkpointId() { return this.checkpoint?.id; }
+	get canResume() { return this.checkpointId !== undefined; }
+
+	async resume(expectedId?: string) {
+		const plan = this.checkpoint;
+		if (expectedId !== undefined && plan?.id !== expectedId) {
+			throw new Error(`Subagent checkpoint mismatch: expected ${expectedId}, found ${plan?.id ?? "none"}`);
+		}
+		if (!plan) throw new Error("当前会话没有可继续的任务。");
+		await this.startRun(plan);
+	}
+
+	private async resumeTools(plan: Extract<ResumePlan, { kind: "tools" }>) {
+		const { signal } = this.inputLifetime;
+		const batch = new ModelToolCalls(this, this.agent.state, plan.runs);
+		batch.schedule(plan.pending, plan.message, plan.assistantId, signal);
+		this.modelCalls = batch;
+		this.sessionManager.branch(plan.parentId);
+		this.refreshContext();
+		try {
+			await this.sessionManager.replayToolResults(plan.tail, plan.replacements, async id => {
+				const message = await batch.message(id);
+				await this.handleAgentEvent({ type: "message_start", message }, signal);
+				return this.endToolMessage(message);
+			});
+		} finally {
+			this.loadout.nestedToolCalls.clear();
+			this.refreshContext();
+		}
+	}
+
+	private async pausePrompt(message: UserMessage, [update]: SystemMessage[]) {
+		// SDK 尚未接手本轮。先按正常顺序保存系统指令、工具声明和用户消息。
+		const { toolsAdded, toolsRemoved } = getToolStateChanges(getCurrentTools(this.messages), this.state.tools);
+		if (update || toolsAdded.length || toolsRemoved.length) {
+			this.sessionManager.appendMessage({ role: "system", content: "", timestamp: Date.now(), ...update,
+				...(toolsAdded.length && { toolsAdded }), ...(toolsRemoved.length && { toolsRemoved }) });
+		}
+		const { signal } = this.inputLifetime;
+		await this.handleAgentEvent({ type: "message_start", message }, signal);
+		await this.handleAgentEvent({ type: "message_end", message }, signal);
+		this.refreshContext();
+	}
+
+	private async startRun(input: { kind: "prompt"; message: UserMessage } | ResumePlan): Promise<void> {
 		this.isAgentRunActive = true;
 		this.abortRequested = false;
 		let prepared = false;
 		try {
-			const messages = await this.prepareRun(input);
+			if (input.kind === "prompt") await this.recovery.checkCompaction();
+			else await this.input.validateModelAndAuth();
+			const { updates, prepareNextTurn } = await this.prepareRun();
 			this.flushPendingMessages();
-			this.recordThinkingLevel(this.sessionManager.getBranch());
 			prepared = true;
-			if (this.abortRequested) return;
+			if (this.interrupted) {
+				if (input.kind === "prompt" && this.suspension.requested) await this.pausePrompt(input.message, updates);
+				return;
+			}
+			this.agent.prepareNextTurn = prepareNextTurn;
+			let messages: AgentMessage[];
+			if (input.kind === "prompt") messages = [...updates, input.message];
+			else {
+				if (input.kind === "tools") await this.resumeTools(input);
+				if (this.interrupted) return;
+				messages = (await prepareNextTurn()).messages;
+				if (this.interrupted) return;
+			}
+			this.recordThinkingLevel(this.sessionManager.getBranch());
 			await this.agent.prompt(messages);
 			// SDK 等待 agent_end 的订阅者结算后才允许继续。
 			while (await this.recovery.handlePostAgentRun()) {
-				if (this.abortRequested) break;
+				if (this.interrupted) break;
 				await this.agent.continue();
 			}
 		} finally {
 			this.recovery.finishRetry();
-			delete this.agent.prepareNextTurnWithContext;
+			delete this.agent.prepareNextTurn;
 			this.requestPrompt = undefined;
 			try {
 				this.flushPendingMessages();
@@ -335,25 +417,24 @@ export class WorkspaceSession {
 		}
 	}
 
-	private async prepareRun(input: UserMessage): Promise<AgentMessage[]> {
-		await this.recovery.checkCompaction();
-
+	private async prepareRun() {
 		await this.mcp.current?.prepare(this.inputLifetime.signal);
 		const { base, updates } = await prepareSystemPrompt(this.promptContext(true), this.config.workspace.prompt, this.messages);
 
-		this.agent.prepareNextTurnWithContext = async ({ context }) => {
-			const next = await this.recovery.compactBeforeNextAssistantResponse(context);
+		const prepareNextTurn = async () => {
+			const messages = await this.recovery.messagesForNextTurn();
 			this.loadout.prepareDiscovery(base.sections, true);
-			const messages = systemPromptUpdates(next.messages, base);
 			const { tools, model, thinkingLevel } = this.agent.state;
-			return { context: { ...next, tools: tools.slice() }, messages, model, thinkingLevel };
+			return { context: { messages, tools: tools.slice() }, messages: systemPromptUpdates(messages, base), model, thinkingLevel };
 		};
-		return [...updates, input];
+		return { updates, prepareNextTurn };
 	}
 
 	async prompt(input: ResolvedPrompt, options?: PromptOptions): Promise<void> {
 		const { signal } = this.inputLifetime;
+		const pause = this.suspension.signal;
 		signal.throwIfAborted();
+		pause.throwIfAborted();
 		if (this.recovery.blocksPrompt) {
 			throw new Error(
 				"Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry.",
@@ -374,8 +455,9 @@ export class WorkspaceSession {
 				role: "user", timestamp: Date.now(),
 				content: [{ type: "text", text: prepared }, ...(options?.images ?? [])],
 			};
+			pause.throwIfAborted();
 			if (this.isStreaming) return this.input.queuePrompt(message, options?.streamingBehavior);
-			return this.startRun(message);
+			return this.startRun({ kind: "prompt", message });
 		} finally {
 			this.preparingInputs--;
 			this.resolveIdle();
@@ -404,6 +486,12 @@ export class WorkspaceSession {
 
 	private flushPendingCustomMessages(): void {
 		for (const message of this.pendingCustomMessages.splice(0)) this.appendCustomMessage(message);
+	}
+
+	pause() {
+		if (!this.isStreaming || this.abortRequested) return;
+		this.suspension.request();
+		this.recovery.abortRetry();
 	}
 
 	async abort(): Promise<void> {

@@ -10,6 +10,8 @@ export function sessionStatus(session: WorkspaceSession) {
 	const defaults = settingsManager.model.global;
 	return {
 		streaming: session.isStreaming,
+		canResume: session.canResume,
+		pausing: session.suspension.requested,
 		retrying: session.recovery.isRetrying,
 		compacting: session.recovery.summaryStatus,
 		model: model ? modelInfo(model) : null,
