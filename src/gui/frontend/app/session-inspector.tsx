@@ -6,19 +6,19 @@ import { fade } from "@/ui/motion/transitions.ts";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
-import { useSectionEntrance } from "./welcome/startup-entrance.tsx";
-import type { GuiSessionTab } from "../../shared/protocol/state.ts";
-import type { SidebarView } from "./controls.ts";
-import type { usePanels } from "./use-panels.ts";
+import { useSectionEntrance } from "@/ui/motion/startup-entrance.tsx";
+import type { SidebarView } from "./use-gui.ts";
+import { inspectorTab, type usePanels, type SessionTab } from "./use-panels.ts";
 import type { SessionView } from "@/features/sessions/session-state.ts";
 import { SessionTree } from "@/features/sessions/session-tree.tsx";
 import { StatsReport } from "@/features/reports/stats-report.tsx";
 import { TelemetryReport } from "@/features/reports/telemetry-report.tsx";
 import { FilePreviewPanel } from "@/features/workspace/preview/file-preview.tsx";
 import "@/features/reports/reports.css";
+import "@/features/reports/inspector.css";
 import "./session-inspector.css";
 
-const tabs: { id: GuiSessionTab; title: string }[] = [
+const tabs: { id: SessionTab; title: string }[] = [
 	{ id: "tree", title: "会话树" }, { id: "stats", title: "会话统计" }, { id: "telemetry", title: "遥测" },
 ];
 
@@ -27,6 +27,20 @@ function ChildTab({ active, highlightId }: { active: boolean; highlightId: strin
 	return <Tabs.Trigger asChild value="child" disabled={!present} aria-hidden={!present} className="animated-background-target">
 		<motion.button {...fade}><AnimatedBackground active={active && present} layoutId={highlightId} />子会话</motion.button>
 	</Tabs.Trigger>;
+}
+
+function SessionContent({ tab, session, locate }: { tab: SessionTab; session: SessionView; locate: (entryId: string) => void }) {
+	const loading = <p role="status">正在读取会话信息…</p>;
+	if (tab === "tree") {
+		const history = session.snapshot;
+		if (!history) return loading;
+		return <SessionTree entries={history.entries} leafId={history.leafId} send={session.state === "offline" ? undefined : session.send} locate={locate} />;
+	}
+	const report = tab === "stats" ? session.stats && <StatsReport value={session.stats} />
+		: session.telemetry && <TelemetryReport value={session.telemetry} />;
+	return <AnimatePresence initial={false} mode="popLayout">
+		<Fade key={report ? "report" : "loading"}>{report ?? loading}</Fade>
+	</AnimatePresence>;
 }
 
 export function SessionInspector({ session, panels, workspace, locate }: {
@@ -40,12 +54,9 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 	const highlightId = useId();
 	const { selectTab } = panels;
 	const offline = session.state === "offline";
-	const history = session.snapshot;
 	const sessionTab = offline ? "tree" : panels.sessionTab;
 	const { workbench } = workspace;
-	const loading = <p role="status">正在读取会话信息…</p>;
-	const active = panels.activeTab === "child" && panels.child ? "child"
-		: panels.activeTab === "file" && workbench.preview && !offline ? "file" : sessionTab;
+	const active = inspectorTab(panels, offline, Boolean(workbench.preview));
 	return <Tabs.Root asChild value={active} onValueChange={(value) => {
 		if (value === "file" || value === "child") selectTab(value);
 		else {
@@ -55,7 +66,7 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 	}}>
 	<motion.div ref={root} className="session-tabs" data-child-open={active === "child" && panels.sessionPanelOpen} {...animation} {...interaction}>
 		<div className="session-sidebar-header">
-			<Tabs.List aria-label="会话信息" className="session-tab-list">
+			<Tabs.List data-focus-entry aria-label="会话信息" className="session-tab-list">
 				{tabs.map(({ id, title }) => <Tabs.Trigger key={id} value={id} disabled={offline && id !== "tree"} className="animated-background-target">
 					<AnimatedBackground active={active === id} layoutId={highlightId} />{title}
 				</Tabs.Trigger>)}
@@ -66,11 +77,9 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 			</Tabs.List>
 		</div>
 		<Tabs.Content value={sessionTab} forceMount asChild>
-			<Fade initial={false} animate={{ opacity: active === sessionTab ? 1 : 0 }} className="session-tab-body" data-list-scroll data-active={active === sessionTab} inert={active !== sessionTab} aria-hidden={active !== sessionTab}>
+			<Fade layoutScroll initial={false} animate={{ opacity: active === sessionTab ? 1 : 0 }} className="session-tab-body" data-list-scroll data-active={active === sessionTab} inert={active !== sessionTab} aria-hidden={active !== sessionTab}>
 			<TransitionPanel activeIndex={tabs.findIndex(({ id }) => id === sessionTab)}>
-				{sessionTab === "tree" ? history ? <SessionTree entries={history.entries} leafId={history.leafId} send={offline ? undefined : session.send} locate={locate} /> : loading
-					: sessionTab === "stats" ? session.stats ? <StatsReport value={session.stats} /> : loading
-					: session.telemetry ? <TelemetryReport value={session.telemetry} /> : loading}
+				<SessionContent tab={sessionTab} session={session} locate={locate} />
 			</TransitionPanel>
 			</Fade>
 		</Tabs.Content>

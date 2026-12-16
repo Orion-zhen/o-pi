@@ -2,14 +2,14 @@ import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type 
 import { resize } from "motion";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronsRightLeftOffset, FolderOpen, Search } from "lucide-react";
-import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
+import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
 import type { DesktopBridge } from "../../../shared/protocol/desktop.ts";
-import type { GuiWorkspaceInfo } from "../../../shared/protocol/state.ts";
-import type { RemoteProtocol } from "../../../../harness/remote-workspaces/connections/registry.ts";
-import { isRemoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
+import type { WorkspaceInfo } from "../../../../protocol/session-snapshot.ts";
+import type { RemoteProtocol } from "../../../../harness/workspace/remote/connections/registry.ts";
+import { isRemoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
-import type { SessionActivity } from "@/features/sessions/use-session-activity.ts";
+import type { SessionReadState } from "@/features/sessions/use-session-activity.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
@@ -25,9 +25,8 @@ import "./workspace-picker.css";
 
 export interface WorkspaceSelectionView {
 	cwd: string;
-	activity: SessionActivity[];
-	workspaceRoot: string;
-	workspaces: GuiWorkspaceInfo[];
+	activity: SessionReadState[];
+	workspaces: WorkspaceInfo[];
 	remoteProtocols: RemoteProtocol[];
 	globalSend: GlobalSend;
 	connected: boolean;
@@ -103,7 +102,7 @@ function WorkspaceMenu({ gui, restore, search, disabled, pending, select, remove
 		</ToggleGroup>
 		<TransitionPanel activeIndex={page === "local" ? 0 : 1}>
 			<SearchInput ref={search} icon={Search} aria-label="筛选工作区" placeholder="筛选工作区" value={filter} onValueChange={setFilter} />
-			<WorkspaceOptionsList cwd={gui.cwd} workspaceRoot={gui.workspaceRoot} workspaces={gui.workspaces} activity={gui.activity}
+			<WorkspaceOptionsList cwd={gui.cwd} workspaces={gui.workspaces} activity={gui.activity}
 				filter={filter} remote={page === "remote"} restore={restore} disabled={disabled} select={select} remove={remove} />
 			{page === "local" ? <Button variant="outline" disabled={disabled} onClick={browse}><FolderOpen />打开文件夹</Button>
 				: firstProtocol && <Button ref={addButton} variant="outline" disabled={disabled}

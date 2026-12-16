@@ -1,65 +1,50 @@
-import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../../node_modules/@earendil-works/pi-coding-agent/dist/utils/shell.js";
-import { createLocalBashOperations } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/bash.js";
-import { createLocalPowerShellOperations } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/powershell.js";
-import { spawn } from "node:child_process";
-import { constants } from "node:os";
+import { once } from "node:events";
 import type { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import { runCapturedShell } from "../harness/shell-tools/captured-command.ts";
+import { getBashConfig, getLoginBashConfig, getPowerShellConfig } from "../harness/platform/process/shell-config.ts";
+import { runCapturedShell } from "../harness/tools/shell/captured-command.ts";
+import { buildUserEnvironment, resolvePythonVirtualEnvironment } from "../harness/tools/shell/runtime/environment.ts";
+import { exitStatus, spawnShell, type ShellChild } from "../harness/tools/shell/runtime/spawn.ts";
+import type { ModelShellRequest } from "../harness/workspace/remote/protocol.ts";
 import { modelShellEnvironment } from "./environment.ts";
 import { stopProcessGroup } from "./process-group.ts";
-import type { ModelShellRequest } from "../harness/remote-workspaces/protocol.ts";
 import type { Reply } from "./reply.ts";
 
-function spawnBash(executable: string | undefined, script: string, cwd: string) {
-	const { shell, args, commandTransport } = getShellConfig(executable);
-	const options = { cwd, detached: process.platform !== "win32", windowsHide: true };
-	switch (commandTransport) {
-		case "stdin": return spawn(shell, args, { ...options, stdio: "pipe" });
-		case "env": return spawn(shell, args, { ...options, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, [SHELL_COMMAND_ENV_VAR]: script } });
-		default: return spawn(shell, [...args, script], { ...options, stdio: ["ignore", "pipe", "pipe"] });
+/** 逐块等待连接写完，子进程退出后也要发完剩余输出。 */
+async function streamRemoteProcess(child: ShellChild, write: Reply["output"], signal: AbortSignal) {
+	async function pump(stream: Readable) {
+		for await (const chunk of stream) await write(chunk);
 	}
-}
-
-/** 手动 Bash 等待每块输出写入连接，避免慢连接积压。 */
-export async function executeBash(executable: string | undefined, command: string, cwd: string, signal: AbortSignal,
-	output: (bytes: Buffer) => Promise<void>) {
-	const script = `exec 2>&1; ${command}`;
-	const child = spawnBash(executable, script, cwd);
 	const stop = () => stopProcessGroup(child);
 	signal.addEventListener("abort", stop, { once: true });
-	const finished = new Promise<number | null>((resolve, reject) => {
-		child.once("error", reject);
-		child.once("close", (code: number | null, sig: NodeJS.Signals | null) => resolve(sig === null ? code : 128 + constants.signals[sig]));
-	});
-	async function pump(stream: Readable) {
-		try { for await (const chunk of stream) await output(chunk); }
-		catch (error) { if (!signal.aborted) throw error; }
-	}
 	try {
-		const sendScript = child.stdin && pipeline([script], child.stdin).catch(error => { if (!signal.aborted) throw error; });
-		const [code] = await Promise.all([finished, pump(child.stdout), pump(child.stderr), sendScript]);
-		return code;
-	} catch (error) {
-		stop();
-		throw error;
-	} finally { signal.removeEventListener("abort", stop); }
+		await Promise.all([once(child, "close"), pump(child.stdout), pump(child.stderr)]);
+		return exitStatus(child.exitCode, child.signalCode);
+	} finally {
+		signal.removeEventListener("abort", stop);
+	}
 }
 
-export function createModelShell(bashPath: string | undefined) {
-	const shells = {
-		bash: createLocalBashOperations(bashPath === undefined ? undefined : { shellPath: bashPath }),
-		powershell: createLocalPowerShellOperations(),
-	};
-	return async (call: ModelShellRequest, signal: AbortSignal, { update, json }: Reply) => {
-		const operations = shells[call.shell];
-		const env = modelShellEnvironment(call.environment);
-		let sending: Promise<void> | undefined;
-		const emit = call.live ? (text: string) => {
-			// 上一份预览尚未写完时，下一次更新会从最新输出取样。
-			sending ??= update(text).finally(() => { sending = undefined; });
-		} : undefined;
-		const result = await runCapturedShell({ ...call, env, operations }, { temporary: true }, signal, emit);
-		return json(result);
+export function createWorkerShell(root: string) {
+	// Windows 允许只安装 PowerShell，使用 Bash 时再查找。
+	const loginBash = process.platform === "win32" ? undefined : getLoginBashConfig();
+	const bash = () => loginBash ?? getBashConfig();
+	return {
+		async manual(command: string, venvPaths: string[], signal: AbortSignal, write: Reply["output"]) {
+			const shell = bash();
+			const env = buildUserEnvironment(await resolvePythonVirtualEnvironment(root, venvPaths));
+			return spawnShell({ shell, command: `exec 2>&1; ${command}`, cwd: root, env }, signal,
+				child => streamRemoteProcess(child, write, signal));
+		},
+		async model(call: ModelShellRequest, signal: AbortSignal, { update, json }: Reply) {
+			const shell = call.shell === "bash" ? bash() : getPowerShellConfig();
+			const env = modelShellEnvironment(call.environment);
+			let sending: Promise<void> | undefined;
+			const emit = call.live ? (text: string) => {
+				// 上一份预览尚未写完时，下一次更新会从最新输出取样。
+				sending ??= update(text).finally(() => { sending = undefined; });
+			} : undefined;
+			const result = await runCapturedShell({ ...call, env, shell }, { temporary: true }, signal, emit);
+			return json(result);
+		},
 	};
 }

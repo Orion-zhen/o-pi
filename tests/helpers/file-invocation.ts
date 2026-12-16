@@ -1,7 +1,7 @@
-import type { LocalFileTools } from "../../src/harness/file-tools/pi/local-tools.ts";
-import type { FileToolsHostOpenOptions } from "../../src/harness/file-tools/runtime/host.ts";
-import { presentFileResult } from "../../src/harness/file-tools/pi/present.ts";
-import type { FileCall } from "../../src/harness/file-tools/pi/calls.ts";
+import type { LocalFileTools } from "../../src/harness/tools/files/workspace/local-tools.ts";
+import type { FileToolsHostOpenOptions } from "../../src/harness/tools/files/runtime/host.ts";
+import { presentFileResult } from "../../src/harness/tools/files/output/present.ts";
+import type { FileCall } from "../../src/harness/tools/files/workspace/calls.ts";
 import { fileConfig } from "./file-config.ts";
 
 type TestInvocation = Omit<FileToolsHostOpenOptions, "config"> & { host: LocalFileTools };

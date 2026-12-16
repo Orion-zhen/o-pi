@@ -1,4 +1,4 @@
-import { remoteLocation } from "../../../../harness/remote-workspaces/connections/target.ts";
+import { remoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 
 export function workspaceLabel(cwd: string): string {
 	const remote = remoteLocation(cwd);
@@ -6,13 +6,10 @@ export function workspaceLabel(cwd: string): string {
 	return cwd.split(/[/\\]/).filter(Boolean).at(-1) ?? cwd;
 }
 
-export function record(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 export function pretty(value: unknown): string {
 	return typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
 }
-export { clean } from "../../../shared/text.ts";
+export { stripAnsi } from "../../../../harness/platform/text/strip-ansi.ts";
 export function safeLink(url: string): boolean {
 	try {
 		return ["https:", "http:", "mailto:"].includes(new URL(url).protocol);

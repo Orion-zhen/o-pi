@@ -1,10 +1,11 @@
 import { createContext, useContext } from "react";
-import type { Query } from "../../shared/protocol/queries.ts";
+import type { ClientQuery, Query } from "../../../protocol/queries.ts";
 
-export const GuiQueryContext = createContext<Query | undefined>(undefined);
+export type PayloadQuery = Extract<ClientQuery, { query: "image" | "toolOutput" }>;
+export const PayloadQueryContext = createContext<Query<PayloadQuery> | undefined>(undefined);
 
-export function useGuiQuery(): Query {
-	const query = useContext(GuiQueryContext);
-	if (!query) throw new Error("缺少 GUI 查询上下文。");
+export function usePayloadQuery() {
+	const query = useContext(PayloadQueryContext);
+	if (!query) throw new Error("缺少会话载荷查询上下文。");
 	return query;
 }

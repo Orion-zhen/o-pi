@@ -1,36 +1,27 @@
 import { fileURLToPath } from "node:url";
-import { cp, mkdir } from "node:fs/promises";
-import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig } from "vite";
+import type { UserConfig } from "vite";
+import { buildInfo } from "./scripts/build/info.ts";
 import { applicationNames } from "./scripts/build/names.ts";
 import { welcomeSvg } from "./scripts/welcome/plugin.ts";
 
-export default defineConfig({
-	root: "src/gui/frontend",
+const alias = {
+	"@": fileURLToPath(new URL("./src/gui/frontend", import.meta.url)),
+	// 与显式 fontData 保持一致，避免额外打包 NewCM 字体。
+	"#default-font/svg/default.js": "@mathjax/mathjax-tex-font/js/svg/default.js",
+};
+const root = alias["@"];
+const info = buildInfo();
+
+export default {
+	root,
 	base: "./",
-	plugins: [tailwindcss(), welcomeSvg(), applicationNames(), {
-		name: "gui-assets",
-		async writeBundle(options) {
-			if (!options.dir) throw new Error("缺少 GUI 输出目录。");
-			const source = fileURLToPath(new URL("./node_modules/pdfjs-dist/", import.meta.url));
-			const target = path.resolve(options.dir, "pdf");
-			await mkdir(target, { recursive: true });
-			await Promise.all([
-				...["cmaps", "standard_fonts", "wasm"].map((name) => cp(path.join(source, name), path.join(target, name), { recursive: true })),
-				cp(path.join(source, "build/pdf.worker.mjs"), path.join(target, "pdf.worker.mjs")),
-			]);
-		},
-	}],
-	resolve: { alias: {
-		"@": fileURLToPath(new URL("./src/gui/frontend", import.meta.url)),
-		// 与显式 fontData 保持一致，避免额外打包 NewCM 字体。
-		"#default-font/svg/default.js": "@mathjax/mathjax-tex-font/js/svg/default.js",
-	} },
+	define: { __OPI_BUILD__: JSON.stringify(info) },
+	plugins: [tailwindcss(), welcomeSvg(), applicationNames()],
+	resolve: { alias },
 	build: {
-		outDir: "../../../dist/gui",
 		sourcemap: "hidden",
-		emptyOutDir: true,
+		reportCompressedSize: false,
 		// 按功能加载分块，不为满足单块大小阈值拆分。
 		chunkSizeWarningLimit: Infinity,
 		rolldownOptions: {
@@ -59,4 +50,4 @@ export default defineConfig({
 			},
 		},
 	},
-});
+} satisfies UserConfig;

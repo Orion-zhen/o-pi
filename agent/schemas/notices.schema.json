@@ -1,0 +1,101 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"additionalProperties": false,
+	"properties": {
+		"$schema": {
+			"type": "string"
+		},
+		"pi_sdk_update": {
+			"type": "boolean",
+			"title": "启动时检查 Pi SDK 更新"
+		},
+		"resources": {
+			"type": "boolean",
+			"title": "资源加载提示"
+		},
+		"mcp": {
+			"type": "boolean",
+			"title": "MCP 提示"
+		},
+		"models": {
+			"type": "boolean",
+			"title": "模型提示"
+		},
+		"telemetry": {
+			"type": "boolean",
+			"title": "遥测提示"
+		},
+		"cache_misses": {
+			"type": "boolean",
+			"title": "缓存未命中提示"
+		},
+		"cache_warming": {
+			"type": "boolean",
+			"title": "缓存保温费用提示"
+		},
+		"compaction_costs": {
+			"type": "boolean",
+			"title": "压缩与分支摘要费用提示"
+		},
+		"thresholds": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"cache_miss_noise_tokens": {
+					"type": "integer",
+					"minimum": 0,
+					"title": "未命中忽略上限"
+				},
+				"cache_miss_tokens": {
+					"type": "integer",
+					"minimum": 0,
+					"title": "未命中提示阈值"
+				},
+				"cache_miss_cost_usd": {
+					"type": "number",
+					"minimum": 0,
+					"title": "额外费用提示阈值"
+				},
+				"cache_idle_seconds": {
+					"type": "number",
+					"minimum": 0,
+					"title": "空闲时长标注阈值"
+				},
+				"display_cost_usd": {
+					"type": "number",
+					"minimum": 0,
+					"title": "未命中与摘要的最低显示金额"
+				}
+			}
+		},
+		"approval": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"enabled": {
+					"type": "boolean",
+					"title": "审批提醒"
+				},
+				"silent": {
+					"type": "boolean",
+					"title": "审批提醒静音"
+				}
+			}
+		},
+		"completed": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"enabled": {
+					"type": "boolean",
+					"title": "任务完成提醒"
+				},
+				"silent": {
+					"type": "boolean",
+					"title": "任务完成提醒静音"
+				}
+			}
+		}
+	}
+}

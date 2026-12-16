@@ -1,0 +1,137 @@
+import { getCurrentTools } from "@earendil-works/pi-ai";
+import type { SystemMessage } from "@earendil-works/pi-ai/compat";
+import type { SessionEntry } from "../history/types.ts";
+import { isMcpToolName } from "../../tools/mcp/workspace.ts";
+import { matchingToolPreset, presetIncludes } from "../../tools/defaults/presets.ts";
+import { resolveToolDefaults } from "../../tools/defaults/entries.ts";
+import type { ToolDefaults, ToolDefaultsContext } from "../../tools/defaults/source.ts";
+import { isEditableTool, type ToolPreset, type ToolSelectionItem } from "../../tools/defaults/types.ts";
+import type { WorkspaceSession } from "../workspace-session.ts";
+import type { HarnessWorkspace } from "../workspace.ts";
+
+function branchToolSelection(branch: readonly SessionEntry[], active: string[], base: string[], entries: string[] | undefined) {
+	let systems: SystemMessage[] = [];
+	for (const entry of branch) {
+		if (entry.type === "compaction" && entry.systemMessage) systems = [entry.systemMessage];
+		else if (entry.type === "message" && entry.message.role === "system") systems.push(entry.message);
+	}
+	if (!systems.length) return resolveToolDefaults(base, entries);
+	const recorded = getCurrentTools(systems).map(tool => tool.name);
+	if (active.includes("tool_search") && !recorded.includes("tool_search")) recorded.push("tool_search");
+	return recorded;
+}
+
+function allowedSelection(names: string[], editable: ToolSelectionItem[]) {
+	const allowed = new Set(editable.map(tool => tool.name));
+	allowed.add("tool_search");
+	return new Set(names.filter(name => allowed.has(name)));
+}
+
+export class SessionSelection {
+	private defaults: ToolDefaults | undefined;
+
+	constructor(private session: WorkspaceSession, private workspace: HarnessWorkspace, private ui: ToolDefaultsContext["ui"]) {}
+
+	private get baseTools() {
+		return this.session.settingsManager.tools.defaults.default_tools;
+	}
+
+	async initialize(previous?: string[]) {
+		const { session } = this;
+		const active = session.loadout.getActiveToolNames();
+		this.defaults = await this.workspace.loadDefaults({
+			base: [...this.baseTools, ...active.filter(isMcpToolName)],
+			settings: session.settingsManager.tools,
+			ctx: { isProjectTrusted: () => session.settingsManager.isProjectTrusted(), ui: this.ui },
+		});
+		this.restore(session.sessionManager.getBranch(), this.defaults.base, previous);
+	}
+
+	restore(branch: readonly SessionEntry[], base?: string[], previous?: string[]) {
+		if (!this.defaults) throw new Error("工具选择尚未初始化。");
+		const { loadout } = this.session;
+		const active = loadout.getActiveToolNames();
+		const selected = previous ?? branchToolSelection(branch, active, base ?? active, this.defaults.entries);
+		// 即使名称相同，切换分支也可能改变待发现服务和隐藏声明。
+		const editable = this.listTools(active).filter(isEditableTool);
+		const next = allowedSelection(selected, editable);
+		for (const tool of editable) {
+			if (tool.enabled && tool.exposure === "direct" && isMcpToolName(tool.name)) next.add(tool.name);
+		}
+		loadout.setActiveToolsByName([...next]);
+		loadout.rememberMissingMcp(selected);
+	}
+
+	/** 开关控制声明集合，不表示权限。脚本专用和延迟工具仍可嵌套调用。 */
+	private listTools(names: string[]): ToolSelectionItem[] {
+		const { loadout } = this.session;
+		const active = new Set(names);
+		const searchAvailable = active.has("tool_search") && !loadout.isHidden("tool_search");
+		return loadout.getAllTools().filter(tool => tool.exposure !== "hidden").map((tool): ToolSelectionItem => {
+			const { name, description, exposure } = tool;
+			const available = name === "tool_search" ? searchAvailable : !tool.unavailable && !tool.scriptOnly;
+			return available ? { name, description, exposure, available: true, enabled: active.has(name) }
+				: { name, description, exposure, available: false, enabled: false };
+		});
+	}
+
+	set(name: string, enabled: boolean) {
+		if (this.session.mcp.current?.selection.set(name, enabled)) return;
+		this.setMatching(tool => tool.name === name, () => enabled);
+	}
+
+	setPreset(preset: ToolPreset) {
+		const base = this.baseTools;
+		this.setMatching(tool => !isMcpToolName(tool.name), tool => presetIncludes(base, preset, tool));
+	}
+
+	private setMatching(matches: (tool: ToolSelectionItem) => boolean, enabled: (tool: ToolSelectionItem) => boolean) {
+		const { loadout } = this.session;
+		const current = loadout.getActiveToolNames();
+		const editable = this.listTools(current).filter(isEditableTool);
+		const targets = editable.filter(matches);
+		if (!targets.length) return;
+		const next = allowedSelection(current, editable);
+		for (const tool of targets) {
+			if (enabled(tool)) next.add(tool.name); else next.delete(tool.name);
+		}
+		if (next.size !== current.length || current.some(name => !next.has(name))) loadout.setActiveToolsByName([...next]);
+	}
+
+	private defaultChanges(editable: ToolSelectionItem[]) {
+		const { defaults } = this;
+		if (!defaults?.save) return null;
+		if (defaults.scope === "project") {
+			const expected = new Set(defaults.entries ?? defaults.base);
+			return editable.some(tool => tool.enabled !== expected.has(tool.name));
+		}
+		const user = this.session.settingsManager.tools.user.default_tools;
+		const expected = new Set(user ?? defaults.base.filter(name => editable.some(tool => tool.name === name)));
+		expected.delete("tool_search");
+		const current = editable.filter(tool => tool.enabled);
+		return current.length !== expected.size || current.some(tool => !expected.has(tool.name));
+	}
+
+	async persist() {
+		const { defaults, session } = this;
+		if (!defaults?.save) throw new Error("Tool defaults are unavailable.");
+		const selected = this.listTools(session.loadout.getActiveToolNames()).filter(tool => isEditableTool(tool) && tool.enabled);
+		await defaults.save(selected.map(tool => tool.name));
+	}
+
+	snapshot() {
+		const { session } = this;
+		const active = session.loadout.getActiveToolNames();
+		const all = this.listTools(active);
+		const editable = all.filter(isEditableTool);
+		const mcpTools = session.mcp.current?.selection.list(active) ?? [];
+		const ordinary = all.filter(tool => !isMcpToolName(tool.name));
+		const callable = new Set(session.loadout.callable(new Set(active)).map(tool => tool.name));
+		return {
+			tools: [...ordinary, ...mcpTools].map(tool => ({ ...tool, callable: callable.has(tool.name) })),
+			modelTools: active.filter(name => !session.loadout.isHidden(name)),
+			toolDefaultsChanged: this.defaultChanges(editable),
+			toolPreset: matchingToolPreset(this.baseTools, ordinary.filter(isEditableTool)),
+		};
+	}
+}

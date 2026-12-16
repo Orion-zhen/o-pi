@@ -1,9 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { formatRemoteLocation, type RemoteTarget } from "../../../../../src/harness/remote-workspaces/connections/target.ts";
-import { prepareRemoteSessionDir } from "../../../../../src/harness/remote-workspaces/session-state/directory.ts";
+import { formatRemoteLocation, type RemoteTarget } from "../../../../../src/harness/workspace/remote/connections/target.ts";
+import { prepareRemoteSessionDir } from "../../../../../src/harness/workspace/remote/session-state/directory.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
-import { storeSession } from "../../../helpers/session-fixture.ts";
+import { storeSession } from "../../../../helpers/session-fixture.ts";
 
 async function storeRemoteHistory(agentDir: string, target: RemoteTarget) {
 	const cwd = await prepareRemoteSessionDir(agentDir, target);

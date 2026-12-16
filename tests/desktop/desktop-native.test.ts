@@ -62,13 +62,12 @@ describe("原生文件流转", () => {
 			kind: "insert", attachments: [0, 2, 3], references: ["."],
 		});
 	});
-	it("符号链接不扩大工作区访问，目录打开需显式选择", async () => {
+	it("本机可打开工作区外的文件及符号链接，拖入外部目录仍需选择", async () => {
 		const { root, external } = await files();
 		const window = new BrowserWindow();
 		await symlink(external, path.join(root, "outside-link"));
 		expect(await prepareFileDrop(window, root, [path.join(root, "outside-link")])).toEqual({ kind: "insert", attachments: [0], references: [] });
-		await expect(desktopFile(root, "outside-link")).rejects.toThrow("超出当前工作区");
-		await expect(desktopFile(root, "../outside.txt")).rejects.toThrow("超出当前工作区");
+		for (const name of [external, "outside-link"]) expect(await desktopFile(root, name)).toBe(external);
 		const directory = await realpath(temp.path);
 		expect(await prepareFileDrop(window, root, [directory])).toEqual({ kind: "cancel" });
 		vi.mocked(dialog.showMessageBox).mockResolvedValueOnce({ response: 1, checkboxChecked: false });

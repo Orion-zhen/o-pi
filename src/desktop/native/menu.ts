@@ -1,6 +1,6 @@
 import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from "electron";
 import type { DesktopCommand } from "../../gui/shared/protocol/desktop.ts";
-import { isRemoteLocation } from "../../harness/remote-workspaces/connections/target.ts";
+import { isRemoteLocation } from "../../harness/workspace/remote/connections/target.ts";
 
 export function installDesktopMenu(window: BrowserWindow, openWorkspace: (path?: string) => void) {
 	window.webContents.on("context-menu", (_event, params) => {

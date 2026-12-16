@@ -53,7 +53,7 @@ describe("桌面耗时日志", () => {
 		const previous = '{"phase":"start"}\n'.repeat(Math.floor(2 * 1024 * 1024 / 18));
 		await writeFile(file, previous);
 		const log = new DesktopDiagnostics(file, true);
-		for (let index = 0; index < 10; index++) log.request(String(index), { value: { action: "sessions", all: false }, sessionId: null }, 100);
+		for (let index = 0; index < 10; index++) log.request(String(index), { value: { action: "sessions" }, sessionId: null }, 100);
 		await log.close();
 		expect(await readFile(`${file}.1`, "utf8")).toBe(previous);
 		const records: { phase: string; requestId?: string }[] = (await readFile(file, "utf8")).trim().split("\n").map((line) => JSON.parse(line));

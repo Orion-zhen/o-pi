@@ -1,5 +1,5 @@
 import { memo } from "react";
-import type { replyMetrics } from "./metrics.ts";
+import type { replyMetrics } from "../../../../../client/chat/reply-metrics.ts";
 
 export const MessageIdentity = memo(function MessageIdentity({ name, timestamp }: { name: string; timestamp: number }) {
 	const date = new Date(timestamp);

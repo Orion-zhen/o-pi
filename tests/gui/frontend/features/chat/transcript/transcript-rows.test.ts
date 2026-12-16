@@ -1,69 +1,50 @@
-import { createElement, useLayoutEffect } from "react";
-import { projectToolOutput } from "../../../../../../src/gui/shared/messages/tool-output.ts";
-import { useReactFixture } from "../../../../helpers/react-fixture.ts";
-import { beforeEach, describe, expect, it } from "vitest";
-import { SKILL_CONTEXT_MESSAGE } from "../../../../../../src/harness/skill-context/types.ts";
-import { useTranscriptRows } from "../../../../../../src/gui/frontend/features/chat/transcript/use-transcript-rows.ts";
-import type { TranscriptSource } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript-items.ts";
-import type { TranscriptRow } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript-replies.ts";
-import { assistant, call, result, source } from "../../../../helpers/transcript-fixtures.ts";
+import { createElement } from "react";
+import { describe, expect, it } from "vitest";
+import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
+import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
+import { assistant, call, result, source } from "../../../../../helpers/transcript-fixtures.ts";
 
 const user = { role: "user", content: "检查文件", timestamp: 1 } as const;
-const skill = { role: "custom", customType: SKILL_CONTEXT_MESSAGE, content: "技能正文", display: true, timestamp: 2 } as const;
-const pruned = new Set<string>();
-const renderRoot = useReactFixture();
-let rows: TranscriptRow[];
-
-function Projection({ source }: { source: TranscriptSource }) {
-	const value = useTranscriptRows(source, pruned);
-	useLayoutEffect(() => { rows = value; }, [value]);
-	return null;
-}
-const render = async (source: TranscriptSource) => {
-	await renderRoot(createElement(Projection, { source }));
-};
-const tools = () => rows.flatMap((row) => row.kind === "reply" ? row.items.filter((item) => item.kind === "tool") : []);
-
-beforeEach(() => {
-	rows = [];
-});
+const render = useChatFixture();
 
 describe("流式历史分组", () => {
-	it("只有压缩状态变化时更新当前回复，结束后恢复且不重建历史", async () => {
+	it("上下文压缩只影响当前回复，结束后保留两轮正文", async () => {
 		const initial = source({ messages: [user, assistant([{ type: "text", text: "上一轮" }], "stop"),
 			{ ...user, timestamp: 200 }, assistant([{ type: "text", text: "本轮完成" }], "stop")] });
-		await render(initial);
-		const history = rows[1];
-		await render({ ...initial, compacting: true });
-		expect(rows.at(-1)).toMatchObject({ state: "running", compacting: true });
-		expect(rows[1]).toBe(history);
-		await render(initial);
-		expect(rows.at(-1)).toMatchObject({ state: "completed", compacting: false });
-		expect(rows[1]).toBe(history);
+		await render(createElement(Transcript, { source: initial }));
+		await render(createElement(Transcript, { source: { ...initial, compacting: { kind: "compaction", retry: null } } }));
+		const replies = document.querySelectorAll(".assistant-reply");
+		expect(replies[0]?.querySelector(".reply-breathing")).toBeNull();
+		expect(replies[1]?.querySelector(".reply-breathing")?.getAttribute("aria-label")).toBe("正在压缩上下文");
+		await render(createElement(Transcript, { source: initial }));
+		expect(document.querySelector('.reply-breathing:not([aria-hidden="true"])')).toBeNull();
+		expect([...document.querySelectorAll(".reply-answer article")].map((node) => node.textContent)).toEqual(["上一轮", "本轮完成"]);
 	});
 
-	it("已中止且没有结果的历史调用不随下一轮流式正文重新投影", async () => {
-		const initial = source({ messages: [user, assistant([call], "aborted"), { ...user, content: "下一轮", timestamp: 3 }], streaming: true });
-		await render(initial);
-		const history = rows[1];
-		expect(history).toMatchObject({ kind: "reply", state: "stopped", items: [{ tool: { id: call.id, state: "stopped" } }] });
+	it("回放子会话时没有继续入口，暂停的工具和所在回复仍标为已暂停", async () => {
+		const paused = source({ messages: [user, assistant([call]), {
+			...result, isError: true, content: [{ type: "text", text: "Paused" }], details: { status: "paused" },
+		}] });
+		await render(createElement(Transcript, { source: paused }));
+		await clickButton(".reply-activity > .disclosure-trigger");
+		expect(document.querySelector(".activity-summary")?.textContent).toContain("已暂停");
+		expect(document.querySelector(".reply-outcome")?.textContent).toBe("已暂停");
+		expect(document.querySelector(".reply-counts")?.textContent).toBe("1 次工具调用");
+		expect(document.querySelector(".activity-error")).toBeNull();
+	});
+
+	it("下一轮正文流式更新时，上一轮中止的工具保持展开", async () => {
+		const initial = source({ messages: [user, assistant([call], "aborted"), { ...user, content: "下一轮", timestamp: 200 }], streaming: true });
+		await render(createElement(Transcript, { source: initial }));
+		await clickButton(".reply-activity > .disclosure-trigger");
+		await clickButton(".activity-summary");
 		for (const text of ["继续", "继续检查"]) {
-			await render({ ...initial, streamingMessage: assistant([{ type: "text", text }], "stop") });
-			expect(rows[1]).toBe(history);
+			const streamingMessage = assistant([{ type: "text", text }], "pending");
+			await render(createElement(Transcript, { source: { ...initial, streamingMessage } }));
+			expect(document.querySelector(".reply-answer article")?.textContent).toBe(text);
+			const summary = document.querySelector(".activity-summary");
+			expect(summary?.textContent).toContain("已停止");
+			expect(summary?.getAttribute("aria-expanded")).toBe("true");
 		}
-	});
-
-	it("技能消息之后仍关联之前的在途调用，进度更新不产生重复工具", async () => {
-		const initial = source({ messages: [user, assistant([call]), skill], streaming: true });
-		await render(initial);
-		for (const text of ["读取中", "正在完成"]) {
-			await render({ ...initial, liveTools: [{ toolCallId: call.id, toolName: call.name, args: call.arguments,
-				output: { preview: projectToolOutput("read", { content: [{ type: "text", text }] }) } }] });
-			expect(tools()).toHaveLength(1);
-			expect(tools()[0]).toMatchObject({ tool: { id: call.id, state: "running", output: { preview: { content: [{ text }] } } } });
-		}
-		await render(source({ messages: [user, assistant([call]), skill, result, assistant([{ type: "text", text: "完成" }], "stop")] }));
-		expect(tools()).toHaveLength(1);
-		expect(tools()[0]).toMatchObject({ tool: { id: call.id, state: "completed" } });
 	});
 });

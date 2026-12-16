@@ -20,22 +20,18 @@
 .session-search { display: flex; align-items: center; flex: 1; min-inline-size: 0; border: 1px solid var(--border); border-radius: var(--radius-md); padding-inline-start: var(--space-2); background: var(--control-surface); }
 .session-search > svg { inline-size: 1em; block-size: 1em; flex-shrink: 0; color: var(--muted-foreground); }
 .session-search [data-slot="search-input"] { border: 0; box-shadow: none; background: transparent; }
-.session-search:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
-.session-history-flat { display: flex; flex-direction: column; flex: 1; min-block-size: 0; margin: 0; padding: 0 var(--space-3) var(--space-2); }
-.session-history-flat .history-heading { flex-shrink: 0; }
-.session-history-flat .history-scroll { flex: 1; }
-.session-history-flat .workspace-session-list { margin: 0; padding: 0; border: 0; }
+.session-search:has(input:focus) { outline: 2px solid var(--ring); outline-offset: 2px; }
 .workbench-separator { flex: 0 0 auto; padding-block: var(--space-1); cursor: row-resize; touch-action: none; outline-offset: -2px; transition: padding-block var(--motion-duration-3) var(--motion-ease); }
 .workbench-sections[data-files-open="false"] .workbench-separator { padding-block: 0; visibility: hidden; }
 /* 分隔条隐藏后，由文件区标题补上同位置的横线。 */
 .workbench-sections[data-files-open="false"] .workspace-files-heading { border-block-start: 1px solid var(--divider); }
 .workspace-files-heading { position: relative; isolation: isolate; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-3); flex-shrink: 0; }
 .workspace-files-heading > button:not(.files-toggle) { position: relative; z-index: 1; pointer-events: auto; }
-.files-toggle { justify-content: flex-start; margin-inline-end: auto; font-size: var(--text-small); padding: 0.4em 0.25em; gap: var(--space-1); }
+.files-toggle { flex: 1; justify-content: flex-start; font-size: var(--text-small); padding: 0.4em 0.25em; gap: var(--space-1); }
 .files-toggle::after { content: ""; position: absolute; inset: 0; }
 .files-toggle > svg { inline-size: 1em; block-size: 1em; }
 .files-toggle > svg[data-open="true"] { transform: rotate(90deg); }
-.git-branch { display: flex; align-items: center; gap: var(--space-1); min-inline-size: 1em; max-inline-size: 35%; font-size: var(--text-caption); color: var(--muted-foreground); }
+.git-branch { display: flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; flex-grow: 1; inline-size: 0; min-inline-size: 1em; max-inline-size: max-content; z-index: 1; font-size: var(--text-caption); color: var(--muted-foreground); }
 .git-branch > svg { inline-size: 1em; block-size: 1em; flex-shrink: 0; }
 .git-branch > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-files-heading > button { font-size: var(--text-small); }

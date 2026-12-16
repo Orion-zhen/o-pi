@@ -1,0 +1,45 @@
+import { modelsAreEqual, type Api, type Model, type ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
+import { isRecord } from "../../platform/record.ts";
+import type { SessionEntry } from "../../session/history/types.ts";
+import type { WorkspaceSession } from "../../session/workspace-session.ts";
+
+const PREFERENCE = "thinking-level-preference";
+
+export class ThinkingLevelPreferences {
+	private activeModel: Model<Api> | undefined;
+	private readonly levels = new Map<string, ModelThinkingLevel>();
+
+	constructor(private readonly session: WorkspaceSession) {}
+
+	restore(branch: readonly SessionEntry[]) {
+		this.levels.clear();
+		for (const entry of branch) {
+			if (entry.type !== "custom" || entry.customType !== PREFERENCE || !isRecord(entry.data)) continue;
+			const { provider, modelId, level } = entry.data;
+			if (typeof provider !== "string" || !provider || typeof modelId !== "string" || !modelId) continue;
+			const saved = MODEL_THINKING_LEVELS.find(value => value === level);
+			if (saved) this.levels.set(`${provider}/${modelId}`, saved);
+		}
+		this.selectModel();
+	}
+
+	selectModel() {
+		const { model } = this.session;
+		this.activeModel = model;
+		if (!model) return;
+		const saved = this.levels.get(`${model.provider}/${model.id}`);
+		if (saved && saved !== this.session.thinkingLevel) this.session.setThinkingLevel(saved);
+		this.selectLevel();
+	}
+
+	selectLevel() {
+		const { model, thinkingLevel: level } = this.session;
+		// 切换模型时先应用默认等级，等新模型激活后才记录实际等级。
+		if (!model || !modelsAreEqual(this.activeModel, model)) return;
+		const key = `${model.provider}/${model.id}`;
+		if (this.levels.get(key) === level) return;
+		this.levels.set(key, level);
+		this.session.appendEntry(PREFERENCE, { provider: model.provider, modelId: model.id, level });
+	}
+}

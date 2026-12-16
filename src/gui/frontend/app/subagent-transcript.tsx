@@ -3,21 +3,21 @@ import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, useIsPresent } from "motion/react";
 import { Fade, Reveal } from "@/ui/motion/animated.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
-import { GuiQueryContext } from "@/connection/query-context.ts";
+import { PayloadQueryContext } from "@/connection/query-context.ts";
 import { DisclosureMemory, DisclosureMemoryContext } from "@/ui/disclosure-memory.ts";
 import { Button } from "@/ui/button.tsx";
-import { subagentResponseModel } from "../../../harness/subagent/model.ts";
+import { subagentResponseModel } from "../../../harness/tools/subagent/profiles/model.ts";
 import { SubagentModel } from "@/features/chat/tools/subagent-progress.tsx";
+import { idleTranscript } from "../../../client/chat/items.ts";
 import { Transcript } from "@/features/chat/transcript/transcript.tsx";
 import { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
-import type { GuiMessage } from "../../shared/messages/types.ts";
-import type { Query, GuiQueryResults } from "../../shared/protocol/queries.ts";
+import type { ChatMessage } from "../../../protocol/messages.ts";
+import type { Query, ClientQueryResults } from "../../../protocol/queries.ts";
 
-const pruned = new Set<string>();
 export function SubagentTranscript({ runId, agent, query, close }: { runId: string; agent: string; query: Query; close(): void }) {
 	const title = useId();
 	const [memory] = useState(() => new DisclosureMemory());
-	const [page, setPage] = useState<GuiQueryResults["subagentTranscript"]>();
+	const [page, setPage] = useState<ClientQueryResults["subagentTranscript"]>();
 	const [error, setError] = useState("");
 	const back = useRef<HTMLButtonElement>(null);
 	const scroll = useTranscriptScroll(runId, undefined);
@@ -26,7 +26,7 @@ export function SubagentTranscript({ runId, agent, query, close }: { runId: stri
 		if (!present) return;
 		back.current?.focus({ preventScroll: true });
 		let disposed = false, timer: ReturnType<typeof setTimeout>;
-		let messages: GuiMessage[] = [];
+		let messages: ChatMessage[] = [];
 		async function read() {
 			try {
 				const next = await query({ query: "subagentTranscript", runId, offset: messages.length });
@@ -49,14 +49,13 @@ export function SubagentTranscript({ runId, agent, query, close }: { runId: stri
 			<SubagentModel model={model?.model} thinkingLevel={model?.thinkingLevel} /></header>
 		<div className="subagent-reader-scroll" ref={scroll.scroll} onScroll={scroll.onScroll} onClickCapture={scroll.onClickCapture} onWheel={scroll.onWheel}
 			onTouchStart={scroll.onTouchStart} onKeyDown={scroll.onKeyDown} onPointerDown={scroll.onPointerDown}>
-			<div ref={scroll.content} className="relative"><GuiQueryContext value={query}><DisclosureMemoryContext value={memory}>
+			<div ref={scroll.content} className="relative"><PayloadQueryContext value={query}><DisclosureMemoryContext value={memory}>
 				<AnimatePresence initial={false} mode="popLayout">
-					{page ? <Fade key="page"><Transcript source={{ ...page, streaming: page.live, models: [], retrying: false, compacting: false }} entryIds={[]} groups={[]}
-						tail={page.messages.length} clear={() => {}} prunedToolCallIds={pruned} /></Fade>
+					{page ? <Fade key="page"><Transcript source={{ ...idleTranscript, ...page, streaming: page.live }} /></Fade>
 						: !error && <Fade key="loading" role="status">正在读取子会话…</Fade>}
 					{error && <Reveal key="error" role="alert">{error}</Reveal>}
 				</AnimatePresence>
-			</DisclosureMemoryContext></GuiQueryContext></div>
+			</DisclosureMemoryContext></PayloadQueryContext></div>
 		</div>
 	</section>;
 }

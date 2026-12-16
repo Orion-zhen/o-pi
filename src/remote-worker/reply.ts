@@ -1,4 +1,4 @@
-import type { ResponseFrame, Value } from "../harness/remote-workspaces/protocol.ts";
+import type { ResponseFrame, Value } from "../harness/workspace/remote/protocol.ts";
 
 export interface Reply {
 	output(bytes: Buffer): Promise<void>;

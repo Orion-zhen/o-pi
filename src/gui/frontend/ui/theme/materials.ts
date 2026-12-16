@@ -1,4 +1,4 @@
-import { materialRegions, type GuiMaterials } from "../../../shared/config/preferences.ts";
+import { materialRegions, type GuiMaterials } from "../../../../protocol/config/preferences.ts";
 
 let saved: GuiMaterials | undefined;
 let preview: GuiMaterials | undefined;
@@ -27,7 +27,7 @@ function renderMaterials(value: GuiMaterials): void {
 	for (const region of materialRegions) {
 		const surface = value[region];
 		root.style.setProperty(`--material-${region}-opacity`, `${surface.opacity}%`);
-		root.style.setProperty(`--material-${region}-dark-opacity`, `${surface.darkOpacity}%`);
+		root.style.setProperty(`--material-${region}-dark-opacity`, `${surface.dark_opacity}%`);
 		root.style.setProperty(`--material-${region}-filter`, `blur(${surface.blur}px) saturate(${surface.saturation}%)`);
 	}
 }

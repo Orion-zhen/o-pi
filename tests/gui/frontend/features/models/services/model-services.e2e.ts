@@ -38,7 +38,7 @@ test("编辑服务、增删模型和切换 JSON 共用草稿，保存与放弃�
 	const model = local.getByRole("article", { name: "模型 reasoning-model", exact: true });
 	await model.getByLabel("上下文 Token", { exact: true }).fill("65536");
 	await model.getByLabel("最大输出 Token", { exact: true }).fill("8192");
-	await model.getByRole("toolbar", { name: "输入类型", exact: true }).getByRole("button", { name: "图片", exact: true }).click();
+	await model.getByRole("toolbar", { name: "输入类型", exact: true }).getByRole("button", { name: "image", exact: true }).click();
 	await model.getByRole("switch", { name: "思考能力", exact: true }).check();
 	await selectSetting(page, "默认思考等级", "high");
 	await model.getByRole("button", { name: "采样参数", exact: true }).click();
@@ -50,7 +50,7 @@ test("编辑服务、增删模型和切换 JSON 共用草稿，保存与放弃�
 	await expect(temperature).toHaveValue("0.");
 	await temperature.pressSequentially("7");
 	await expect(temperature).toHaveValue("0.7");
-	await selectSettingsCategory(page, "外观");
+	await selectSettingsCategory(page, "界面外观");
 	await selectSettingsCategory(page, "模型服务");
 	await expect(model.getByLabel("温度", { exact: true })).toHaveValue("0.7");
 	expect(await readFile(file, "utf8")).toBe(original);
@@ -63,14 +63,14 @@ test("编辑服务、增删模型和切换 JSON 共用草稿，保存与放弃�
 	await base.getByRole("button", { name: "删除模型 base", exact: true }).click();
 	await base.getByRole("button", { name: "确认删除模型 base", exact: true }).click();
 	await expect(base).toHaveCount(0);
-	await pane.getByRole("button", { name: "JSON", exact: true }).click();
+	await pane.getByRole("button", { name: "models.json", exact: true }).click();
 	expect(parse(await pane.getByLabel("模型服务 JSON").innerText()).providers.local.models.map(({ id }: { id: string }) => id)).toEqual(["reasoning-model"]);
 	await pane.getByRole("button", { name: "表单", exact: true }).click();
 	await expect(base).toHaveCount(0);
 	await save(page);
 	const saved = `${await readFile(file, "utf8")}\n// 仅修改注释\n`;
 	expect(parse(saved).providers.local.models.map(({ id }: { id: string }) => id)).toEqual(["reasoning-model"]);
-	await pane.getByRole("button", { name: "JSON", exact: true }).click();
+	await pane.getByRole("button", { name: "models.json", exact: true }).click();
 	await pane.getByLabel("模型服务 JSON").fill(saved);
 	await save(page);
 	expect(await readFile(file, "utf8")).toBe(saved);
@@ -80,6 +80,55 @@ test("编辑服务、增删模型和切换 JSON 共用草稿，保存与放弃�
 	await expect(pane.getByRole("button", { name: "编辑服务 local", exact: true })).toHaveAttribute("aria-expanded", "true");
 	await expect(local.getByLabel("服务名称", { exact: true })).toHaveValue("本地模型");
 	expect(await readFile(file, "utf8")).toBe(saved);
+});
+
+async function openCost(page: Page, provider: string, model: string) {
+	await open(page);
+	const pane = services(page);
+	await pane.getByRole("button", { name: `编辑服务 ${provider}` }).click();
+	await pane.getByRole("button", { name: `编辑模型 ${model}` }).click();
+	await pane.getByRole("button", { name: "计费", exact: true }).click();
+	return pane.getByRole("radiogroup", { name: "价格来源" });
+}
+
+test("自定义模型计费支持输入小数并清除配置", async ({ gui: { page }, workspace: { agentDir } }) => {
+	const file = path.join(agentDir, "models.json");
+	const model = async () => parse(await readFile(file, "utf8")).providers.local.models[0];
+	const source = await openCost(page, "local", "base");
+	await source.getByRole("radio", { name: "手动填写" }).click();
+	const read = services(page).getByLabel("缓存读取单价", { exact: true });
+	await read.fill("");
+	await read.pressSequentially("0.025");
+	await save(page);
+	expect((await model()).cost).toEqual({ input: 0, output: 0, cacheRead: 0.025, cacheWrite: 0 });
+	await source.getByRole("radio", { name: "未配置" }).click();
+	await save(page);
+	expect(await model()).not.toHaveProperty("cost");
+});
+
+test("目录模型计费从免费切回手动填写时可以放弃或保存修改", async ({ gui: { page }, workspace: { agentDir } }) => {
+	const file = path.join(agentDir, "models.json");
+	const id = "claude-sonnet-4-6";
+	const config = parse(original);
+	config.providers.anthropic.modelOverrides = { [id]: { cost: { output: 12 } } };
+	await writeFile(file, JSON.stringify(config));
+	const cost = async () => parse(await readFile(file, "utf8")).providers.anthropic.modelOverrides[id].cost;
+	const source = await openCost(page, "anthropic", id);
+	const manual = source.getByRole("radio", { name: "手动填写" });
+	const free = source.getByRole("radio", { name: "免费" });
+	const output = services(page).getByLabel("输出单价", { exact: true });
+	await free.click();
+	await save(page);
+	const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+	expect(await cost()).toEqual({ ...zero, tiers: [], imageOutput: 0 });
+	await manual.click();
+	await output.fill("15");
+	await settings(page).getByRole("button", { name: "放弃", exact: true }).click();
+	await expect(free).toBeChecked();
+	await manual.click();
+	await output.fill("15");
+	await save(page);
+	expect(await cost()).toEqual({ ...zero, output: 15 });
 });
 
 test("表单显示实际默认值，修改及重置保留继承行为", async ({ gui: { page }, workspace: { agentDir } }) => {
@@ -95,9 +144,9 @@ test("表单显示实际默认值，修改及重置保留继承行为", async ({
 		await page.getByRole("option", { name: value, exact: true }).click();
 	};
 	await expect(toggle("思考能力")).not.toBeChecked();
-	await expect(model.getByRole("toolbar", { name: "输入类型", exact: true }).getByRole("button", { name: "文本", exact: true })).toHaveAttribute("aria-pressed", "true");
-	await expect(model.getByRole("toolbar", { name: "输入类型", exact: true }).getByRole("button", { name: "图片", exact: true })).toHaveAttribute("aria-pressed", "false");
-	await model.getByRole("button", { name: "协议与思考", exact: true }).click();
+	await expect(model.getByRole("toolbar", { name: "输入类型", exact: true }).getByRole("button", { name: "text", exact: true })).toHaveAttribute("aria-pressed", "true");
+	await expect(model.getByRole("toolbar", { name: "输入类型", exact: true }).getByRole("button", { name: "image", exact: true })).toHaveAttribute("aria-pressed", "false");
+	await model.getByRole("button", { name: "协议兼容", exact: true }).click();
 	await expect(field("思考格式")).toHaveText("openai");
 	await expect(field("思考请求扩展")).toHaveCount(0);
 	await expect(model.getByRole("radiogroup", { name: "输出上限字段", exact: true }).getByRole("radio", { name: "max_completion_tokens", exact: true })).toBeChecked();
@@ -147,7 +196,7 @@ test("开启思考能力后编辑映射，保留原生格式和模型覆盖层",
 	await model.getByRole("switch", { name: "思考能力", exact: true }).check();
 	await model.getByRole("checkbox", { name: "在 opi 中启用 xhigh", exact: true }).check();
 	await model.getByRole("textbox", { name: "opi xhigh 对应的服务商值", exact: true }).fill("max");
-	await model.getByRole("button", { name: "协议与思考", exact: true }).click();
+	await model.getByRole("button", { name: "协议兼容", exact: true }).click();
 	await model.getByRole("combobox", { name: "思考格式", exact: true }).click();
 	await page.getByRole("option", { name: "deepseek", exact: true }).click();
 	await save(page);
@@ -202,7 +251,7 @@ test("思考模板联动映射、默认等级和 API 可用选项，切换后保
 	await pane.getByRole("button", { name: "编辑服务 local", exact: true }).click();
 	await pane.getByRole("button", { name: "编辑模型 m", exact: true }).click();
 	const model = pane.getByRole("article", { name: "模型 m", exact: true });
-	await model.getByRole("button", { name: "协议与思考", exact: true }).click();
+	await model.getByRole("button", { name: "协议兼容", exact: true }).click();
 	await model.getByRole("button", { name: "思考等级映射", exact: true }).click();
 	const table = model.getByRole("table", { name: "思考等级映射", exact: true });
 	const effort = model.getByRole("switch", { name: "独立 reasoning_effort 参数", exact: true });
@@ -244,7 +293,7 @@ test("原生思考格式切换保留模板参数，重置恢复继承", async ({
 	await pane.getByRole("button", { name: "编辑服务 local", exact: true }).click();
 	await pane.getByRole("button", { name: "编辑模型 m", exact: true }).click();
 	const model = pane.getByRole("article", { name: "模型 m", exact: true });
-	await model.getByRole("button", { name: "协议与思考", exact: true }).click();
+	await model.getByRole("button", { name: "协议兼容", exact: true }).click();
 	await model.getByRole("button", { name: "思考等级映射", exact: true }).click();
 	const template = model.getByRole("group", { name: "chatTemplateKwargs", exact: true });
 	const high = model.getByRole("textbox", { name: "opi high 对应的服务商值", exact: true });
@@ -375,20 +424,12 @@ test("模型 ID 输入筛选候选，也可直接添加自定义模型", async (
 		await service.getByLabel("API 地址", { exact: true }).fill(`http://127.0.0.1:${address.port}/v1`);
 		await selectSetting(page, "API 协议", "openai-completions");
 		await service.getByLabel("API Key", { exact: true }).fill("local");
-		await save(page);
-		await settings(page).getByRole("button", { name: "关闭面板", exact: true }).click();
-		await open(page);
-		await service.getByRole("button", { name: "编辑服务 catalog", exact: true }).click();
-		await expect(service.getByText("待重载", { exact: true })).toBeVisible();
-		await expect(service.getByText("请先保存并重载新服务，再获取候选模型", { exact: true })).toBeVisible();
-		await settings(page).getByRole("button", { name: "关闭面板", exact: true }).click();
-		if ((page.viewportSize()?.width ?? 1200) < 768) await page.getByRole("button", { name: "菜单", exact: true }).click();
-		const reloaded = page.waitForResponse((response) => response.url().endsWith("/api/action") && response.request().postData()?.includes('"action":"reload"') === true);
-		await page.getByRole("button", { name: "重载资源", exact: true }).click();
-		expect((await reloaded).ok()).toBe(true);
-		await open(page);
+		expect(requests).toEqual([]);
+		await service.getByRole("button", { name: "获取模型", exact: true }).click();
 		const badge = service.getByRole("button", { name: "检测服务 catalog，已连接", exact: true });
 		await expect(badge).toBeVisible();
+		expect(requests).toEqual(["/v1/models Bearer local"]);
+		await service.getByRole("button", { name: "编辑服务 catalog", exact: true }).click();
 		requests.length = 0;
 		await badge.press("Enter");
 		await expect.poll(() => requests.length).toBe(1);
@@ -402,7 +443,7 @@ test("模型 ID 输入筛选候选，也可直接添加自定义模型", async (
 		const model = service.getByRole("article", { name: "模型 remote", exact: true });
 		await expect(model).toHaveCount(0);
 		const file = path.join(agentDir, "models.json");
-		expect(parse(await readFile(file, "utf8")).providers.catalog).not.toHaveProperty("models");
+		expect(await readFile(file, "utf8")).toBe(original);
 		expect(requests).toContain("/v1/models Bearer local");
 		await service.getByRole("button", { name: "添加模型", exact: true }).click();
 		const input = service.getByRole("combobox", { name: "模型 ID", exact: true });
@@ -446,11 +487,15 @@ test("模型 ID 输入筛选候选，也可直接添加自定义模型", async (
 		const variant = service.getByRole("article", { name: "模型 remote:high", exact: true });
 		await expect(variant).toBeVisible();
 		await expect(variant.getByRole("switch", { name: "思考能力", exact: true })).not.toBeChecked();
+		expect(await readFile(file, "utf8")).toBe(original);
 		await save(page);
+		await expect(service.getByText("待重载", { exact: true })).toBeVisible();
 		expect(parse(await readFile(file, "utf8")).providers.catalog.models).toEqual([{ id: "remote", contextWindow: 32768, maxTokens: 4096 }, { id: "custom-id" }, { id: "remote:high" }]);
 		await model.getByRole("button", { name: "删除模型 remote", exact: true }).click();
 		await model.getByRole("button", { name: "确认删除模型 remote", exact: true }).click();
 		await expect(model).toHaveCount(0);
+		await service.getByRole("button", { name: "添加模型", exact: true }).click();
+		await expect(candidates.getByRole("option")).toHaveText(["remote"]);
 		await save(page);
 		expect(parse(await readFile(file, "utf8")).providers.catalog.models).toEqual([{ id: "custom-id" }, { id: "remote:high" }]);
 	} finally { await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
@@ -484,7 +529,7 @@ test("损坏配置可修复，冲突和非法字段保留草稿", async ({ gui: 
 	await tokens.fill("-1");
 	await expect(tokens).toHaveValue("-1");
 	await expect(source).toHaveCount(0);
-	await pane.getByRole("button", { name: "JSON", exact: true }).click();
+	await pane.getByRole("button", { name: "models.json", exact: true }).click();
 	await expect(source).toHaveText(initial);
 	await expect(form).toBeDisabled();
 	const repaired = parse(await source.innerText());

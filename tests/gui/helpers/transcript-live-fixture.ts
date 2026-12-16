@@ -1,19 +1,22 @@
 import path from "node:path";
-import { projectToolOutput } from "../../../src/gui/shared/messages/tool-output.ts";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { AttachmentStore } from "../../../src/host/history/attachment-store.ts";
+import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts";
 import type { Page } from "@playwright/test";
 import type { GuiFrameEvent } from "../../../src/gui/shared/protocol/sync.ts";
-import type { GuiQuery } from "../../../src/gui/shared/protocol/queries.ts";
-import type { GuiSnapshot } from "../../../src/gui/shared/protocol/state.ts";
-import type { GuiEntry, GuiMessage } from "../../../src/gui/shared/messages/types.ts";
-import { GuiChannel } from "../../../src/gui/host/channel.ts";
-import { readGuiDefaults } from "../../../src/gui/host/config/preferences.ts";
-import { assistant } from "./transcript-fixtures.ts";
-import { guiSnapshot } from "./snapshot-fixture.ts";
+import type { ClientQuery } from "../../../src/protocol/queries.ts";
+import type { SessionSnapshot } from "../../../src/protocol/session-snapshot.ts";
+import type { HistoryEntry } from "../../../src/protocol/messages.ts";
+import { GuiChannel } from "../../../src/gui/backend/channel.ts";
+import { readGuiDefaults } from "../../../src/host/config/preferences.ts";
+import { assistant } from "../../helpers/transcript-fixtures.ts";
+import { sessionSnapshot } from "../../helpers/snapshot-fixture.ts";
 
-export function liveSnapshot(): GuiSnapshot {
-	const entries: GuiEntry[] = [];
-	const append = (message: GuiMessage & { timestamp: number }) => entries.push({ id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
-		type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined });
+export function liveSnapshot(): SessionSnapshot {
+	const entries: HistoryEntry[] = [];
+	const payloads = new AttachmentStore();
+	const append = (message: AgentMessage) => entries.push({ id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
+		type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [payloads.message(message)], label: undefined });
 	append({ role: "user", content: "检查项目并持续报告进度", timestamp: 1 });
 	for (let index = 0; index < 220; index++) {
 		const file = `module-${index}.ts`;
@@ -23,11 +26,11 @@ export function liveSnapshot(): GuiSnapshot {
 			{ type: "toolCall", id: `read-${index}`, name: "read", arguments: { path: file } },
 		]), timestamp: index * 2 + 2 });
 		append({ role: "toolResult", toolCallId: `read-${index}`, toolName: "read", isError: false, timestamp: index * 2 + 3,
-			output: { preview: projectToolOutput("read", { content: [{ type: "text", text: code }], details: {
+			content: [{ type: "text", text: code }], details: {
 				path: file, total_lines: 60, segments: [{ content: code, start_line: 1, end_line: 60 }],
-			} }) } });
+			} });
 	}
-	const snapshot = guiSnapshot();
+	const snapshot = sessionSnapshot();
 	return {
 		...snapshot, leafId: entries.at(-1)?.id ?? null, sessionId: "live-perf", name: "长轮次交互",
 		canChangeSession: false, running: true, streaming: true,
@@ -38,17 +41,17 @@ export function liveSnapshot(): GuiSnapshot {
 }
 
 /** 回放协议事件，保留正式 GUI、增量合并和浏览器渲染，不执行模型或工具。 */
-export async function replayTranscript(page: Page, snapshot: GuiSnapshot | null) {
+export async function replayTranscript(page: Page, snapshot: SessionSnapshot | null) {
 	const origin = "http://127.0.0.1:43177";
 	const defaults = readGuiDefaults();
 	await page.route(`${origin}/**`, async (route) => {
 		const url = new URL(route.request().url());
 		if (url.pathname === "/api/action") { await route.fulfill({ json: null }); return; }
 		if (url.pathname === "/api/query") {
-			const { value } = route.request().postDataJSON() as { value: GuiQuery };
+			const { value } = route.request().postDataJSON() as { value: ClientQuery };
 			switch (value.query) {
-				case "guiConfig": await route.fulfill({ json: { state: "ready", path: "/fixture/gui.jsonc", content: "", defaults, value: defaults } }); return;
-				case "availableVersion": case "startupChangelog": case "workspaceGit": await route.fulfill({ json: null }); return;
+				case "guiConfig": await route.fulfill({ json: { state: "ready", path: "/fixture/gui.jsonc", content: null, defaults, value: defaults } }); return;
+				case "workspaceGit": await route.fulfill({ json: null }); return;
 				case "workspaceFiles": case "complete": await route.fulfill({ json: [] }); return;
 				default: throw new Error(`回放未提供查询: ${value.query}`);
 			}
@@ -58,7 +61,10 @@ export async function replayTranscript(page: Page, snapshot: GuiSnapshot | null)
 	const connected = Promise.withResolvers<GuiChannel>();
 	await page.routeWebSocket(`${origin.replace("http:", "ws:")}/api/events*`, (socket) => {
 		const channel = new GuiChannel((delivery) => socket.send(JSON.stringify(delivery)));
-		socket.onMessage((message) => { const { ack } = JSON.parse(String(message)) as { ack: number }; channel.acknowledge(ack); });
+		socket.onMessage((message) => {
+			const control = JSON.parse(String(message)) as GuiControl;
+			if (control.kind === "ack") channel.acknowledge(control.id);
+		});
 		socket.onClose(() => channel.close());
 		const events: GuiFrameEvent[] = [
 			{ type: "client", id: "fixture", serverId: "fixture-server" },

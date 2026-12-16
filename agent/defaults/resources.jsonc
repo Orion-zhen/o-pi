@@ -1,0 +1,7 @@
+{
+	"$schema": "../schemas/resources.schema.json",
+	"default_project_trust": "ask",
+	"skills": [],
+	"prompts": [],
+	"enable_skill_commands": true
+}

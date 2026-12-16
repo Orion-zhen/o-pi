@@ -1,11 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { guiModelFixture } from "../../helpers/snapshot-fixture.ts";
-import { liveSnapshot, replayTranscript } from "../../helpers/transcript-live-fixture.ts";
+import { modelFixture, sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
+import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 
 function emptySnapshot() {
-	const model = guiModelFixture();
-	return { ...liveSnapshot(), entries: [], contextEntryIds: [], leafId: null, streamingMessage: null,
-		model, models: [model], running: false, streaming: false, canChangeSession: true };
+	const model = modelFixture();
+	return { ...sessionSnapshot(), model, models: [model] };
 }
 
 test("打开设置时资源加载失败只卸载弹窗，保留草稿且不发送消息", async ({ page }) => {

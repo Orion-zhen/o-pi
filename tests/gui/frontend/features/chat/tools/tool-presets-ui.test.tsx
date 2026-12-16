@@ -3,13 +3,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { Send } from "../../../../../../src/gui/frontend/connection/connection.ts";
 import { ToolSelection } from "../../../../../../src/gui/frontend/features/chat/tools/tool-selection.tsx";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
-import { guiSnapshot } from "../../../../helpers/snapshot-fixture.ts";
+import { sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
 
 const render = useReactFixture();
 beforeEach(() => {
 	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
 });
-const snapshot = { ...guiSnapshot(), toolPreset: "vanilla" as const, toolDefaultsChanged: true };
+const snapshot = { ...sessionSnapshot(), toolPreset: "vanilla" as const, toolDefaultsChanged: true };
 function button(label: string): HTMLButtonElement {
 	const element = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === label);
 	if (!element) throw new Error(`缺少按钮 ${label}`);
@@ -27,6 +27,19 @@ it("禁用时不提交预设，点击已选预设不取消或重复提交", asyn
 	await act(async () => button("Vanilla").click());
 	expect(button("Vanilla").getAttribute("aria-checked")).toBe("true");
 	expect(send).not.toHaveBeenCalled();
+});
+
+it("按 MCP 服务展示统一或混合模式，单列共享资源", async () => {
+	const base = { description: "", mcp: true, available: true, enabled: true, callable: true, exposure: "codemode" } as const;
+	const tools: typeof snapshot.tools = [
+		{ ...base, name: "mcp__docs__read", mcpServer: { name: "docs", tool: "read", exposure: "codemode" } },
+		{ ...base, name: "mcp__docs__list", exposure: "direct", mcpServer: { name: "docs", tool: "list", exposure: "direct" } },
+		{ ...base, name: "mcp__files__read", mcpServer: { name: "files", tool: "read", exposure: "codemode" } },
+		{ ...base, name: "list_mcp_resources" },
+	];
+	await render(<ToolSelection snapshot={{ ...snapshot, tools }} send={vi.fn<Send>()} disabled={false} />);
+	expect([...document.querySelectorAll(".mcp-tool-group-mode")].map((node) => node.textContent)).toEqual(["混合", "脚本与按需发现(codemode)"]);
+	expect(document.querySelector(".mcp-shared-tools")?.textContent).toContain("list_mcp_resources");
 });
 
 it("受信任的 SSH 工作区显示项目保存入口", async () => {

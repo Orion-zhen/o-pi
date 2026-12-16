@@ -1,28 +1,23 @@
-import { createContext, isValidElement, lazy, memo, Suspense, useCallback, useContext, useState, type ComponentProps } from "react";
+import { createContext, isValidElement, lazy, memo, Suspense, useContext, useMemo, useState, type ComponentProps } from "react";
 import Markdown, { defaultUrlTransform, type Components, type ExtraProps, type UrlTransform } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
-import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough/parseOnly";
-import { useGuiQuery } from "@/connection/query-context.ts";
-import { useRemote } from "@/connection/use-remote.ts";
-import { ImagePreviewButton } from "../media/image-preview.tsx";
+import { markdownPlugins } from "../../../shared/markdown.ts";
+import { streamingMarkdown } from "./streaming-markdown.ts";
 import { Hint } from "../tooltip.tsx";
 import { CodeBlock } from "./code-block.tsx";
 import { MermaidBlock } from "./mermaid-block.tsx";
-import { FileLinksContext, fileLinkPath } from "./file-links.ts";
-import { remarkMath } from "./remark-math.ts";
-import { clean } from "./format.ts";
+import { FileLinksContext, fileLinkHref } from "./file-links.ts";
+import { stripAnsi } from "./format.ts";
 import { ExternalLink } from "./external-link.tsx";
 import { TextReveal, RevealedText, rehypeTextReveal } from "./text-reveal.tsx";
 import "./math.css";
 
-export function StreamingText({ text, active, reveal = false }: { text: string; active: boolean; reveal?: boolean }) {
+export function StreamingText({ text, active }: { text: string; active: boolean }) {
 	// 历史消息不安装动画层，流式结束后保留渲染结构。
-	const [revealMounted, setRevealMounted] = useState(reveal && active);
-	if (reveal && active && !revealMounted) setRevealMounted(true);
+	const [revealMounted, setRevealMounted] = useState(active);
+	if (active && !revealMounted) setRevealMounted(true);
 	const content = <MarkdownText text={text} reveal={revealMounted} />;
 	return <Streaming value={active}>
-		<div className="streaming-markdown">{revealMounted ? <TextReveal text={clean(text)} active={active}>{content}</TextReveal> : content}</div>
+		<div className="streaming-markdown">{revealMounted ? <TextReveal text={stripAnsi(text)} active={active}>{content}</TextReveal> : content}</div>
 	</Streaming>;
 }
 
@@ -40,43 +35,31 @@ function MarkdownSpan({ node, children, ...props }: ComponentProps<"span"> & Ext
 	</Suspense>;
 }
 
-function MarkdownLink({ href, children }: ComponentProps<"a">) {
+const MarkdownSource = createContext("");
+
+function MarkdownLiteral({ node }: ExtraProps) {
+	const source = useContext(MarkdownSource);
+	const position = node?.position;
+	return position && source.slice(position.start.offset, position.end.offset);
+}
+
+function MarkdownLink({ href = "", children, node }: ComponentProps<"a"> & ExtraProps) {
 	const files = useContext(FileLinksContext);
-	const path = files && href ? fileLinkPath(href, files.cwd) : undefined;
-	if (files && path !== undefined) return <Hint content={path}><a href={`./${path.split("/").map(encodeURIComponent).join("/")}`} onClick={(event) => {
+	const path = href && files?.resolve(href);
+	if (files && path) return <Hint content={path}><a href={fileLinkHref(path)} onClick={(event) => {
 		event.preventDefault();
 		files.openFile(path);
 	}}>{children}</a></Hint>;
-	return href ? <ExternalLink href={href}>{children}</ExternalLink> : <span>{children}</span>;
+	return <ExternalLink href={href} fallback={<MarkdownLiteral node={node} />}>{children}</ExternalLink>;
 }
 
-function MarkdownImage({ src, alt }: ComponentProps<"img">) {
+function MarkdownImage({ src, alt, node }: ComponentProps<"img"> & ExtraProps) {
 	const files = useContext(FileLinksContext);
-	const path = files && typeof src === "string" && fileLinkPath(src, files.cwd);
-	return path ? <WorkspaceImage cwd={files.cwd} path={path} label={alt || path} hint={src} /> : <span>[图片链接: {alt}]</span>;
-}
-
-function WorkspaceImage({ cwd, path, label, hint }: { cwd: string; path: string; label: string; hint: string }) {
-	const query = useGuiQuery();
-	const load = useCallback(async () => {
-		const { content } = await query({ query: "previewFile", cwd, path });
-		return content.kind === "image" ? content.url : undefined;
-	}, [query, cwd, path]);
-	const { result } = useRemote(load);
-	if (result.state === "error") return <span role="alert">{result.message}</span>;
-	const src = result.state === "ready" ? result.value : undefined;
-	return <ImagePreviewButton src={src} alt={label} hint={hint}>
-		<img className="attachment" src={src} alt={label} loading="lazy" />
-	</ImagePreviewButton>;
+	const path = files && typeof src === "string" && files.resolve(src);
+	return path ? files.renderImage(path, alt || path, src) : <MarkdownLiteral node={node} />;
 }
 
 const Streaming = createContext(false);
-const markdownPlugins: NonNullable<ComponentProps<typeof Markdown>["remarkPlugins"]> = [
-	[remarkGfm, { singleTilde: false }],
-	remarkCjkFriendly,
-	[remarkCjkFriendlyGfmStrikethrough, { singleTilde: false }],
-	remarkMath,
-];
 const markdownUrl: UrlTransform = (url, key, node) =>
 	(node.tagName === "a" && key === "href") || (node.tagName === "img" && key === "src") ? url : defaultUrlTransform(url);
 const markdownComponents: Components = {
@@ -96,6 +79,11 @@ function MarkdownCode({ children: child }: ComponentProps<"pre">) {
 
 const revealPlugins = [rehypeTextReveal];
 export const MarkdownText = memo(function MarkdownText({ text, reveal = false }: { text: string; reveal?: boolean }) {
-	return <Markdown remarkPlugins={markdownPlugins} rehypePlugins={reveal ? revealPlugins : undefined}
-		components={markdownComponents} urlTransform={markdownUrl}>{clean(text)}</Markdown>;
+	const streaming = useContext(Streaming);
+	const plugins = useMemo(() => streaming ? [...markdownPlugins, streamingMarkdown()] : markdownPlugins, [streaming]);
+	const source = stripAnsi(text);
+	return <MarkdownSource value={source}>
+		<Markdown remarkPlugins={plugins} rehypePlugins={reveal ? revealPlugins : undefined}
+			components={markdownComponents} urlTransform={markdownUrl}>{source}</Markdown>
+	</MarkdownSource>;
 });

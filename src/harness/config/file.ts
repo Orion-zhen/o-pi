@@ -1,8 +1,29 @@
-import { mkdir, readFile, rm } from "node:fs/promises";
-import { chmodSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { mkdir, readFile } from "node:fs/promises";
+import { mkdirSync, rmSync, chmodSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { lockSync } from "proper-lockfile";
+import { isRecord } from "../platform/record.ts";
 import { isNotFound } from "./loader.ts";
+
+export function withConfigFileLock<T>(file: string, directoryMode: number, action: () => T) {
+	mkdirSync(path.dirname(file), { recursive: true, mode: directoryMode });
+	for (let attempt = 1; ; attempt++) {
+		let release;
+		try { release = lockSync(file, { realpath: false }); }
+		catch (error) {
+			if (attempt >= 10 || !isRecord(error) || error.code !== "ELOCKED") throw error;
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+			continue;
+		}
+		try { return action(); } finally { release(); }
+	}
+}
+
+export function readConfigTextSync(path: string) {
+	try { return readFileSync(path, "utf8"); }
+	catch (error) { if (isNotFound(error)) return null; throw error; }
+}
 
 export async function readConfigText(file: string): Promise<string | null> {
 	try { return await readFile(file, "utf8"); }
@@ -11,8 +32,8 @@ export async function readConfigText(file: string): Promise<string | null> {
 
 export async function replaceConfigFile(
 	target: string, expected: string | null, content: string,
-	{ readCurrent = file => readFileSync(file, "utf8"), mode, signal, missing = "" }: {
-		readCurrent?: (file: string) => string; mode?: number; signal?: AbortSignal; missing?: "" | null;
+	{ readCurrent = file => readFileSync(file, "utf8"), mode, signal }: {
+		readCurrent?: (file: string) => string; mode?: number; signal?: AbortSignal;
 	} = {},
 ): Promise<void> {
 	signal?.throwIfAborted();
@@ -23,17 +44,21 @@ export async function replaceConfigFile(
 	try {
 		current = readCurrent(target);
 	} catch (error) {
-		if (isNotFound(error)) current = missing;
-		else throw error;
+		if (!isNotFound(error)) throw error;
+		current = null;
 	}
 	if (current !== expected) throw new Error("设置文件已被修改，请重新打开后编辑。");
+	writeConfigFileSync(target, content, mode);
+}
+
+export function writeConfigFileSync(target: string, content: string, mode?: number) {
 	const temporary = `${target}.${randomUUID()}.tmp`;
 	try {
 		writeFileSync(temporary, content, { mode: 0o600, flag: "wx" });
 		if (mode !== undefined) chmodSync(temporary, mode);
 		renameSync(temporary, target);
 	} catch (error) {
-		await rm(temporary, { force: true });
+		rmSync(temporary, { force: true });
 		throw error;
 	}
 }

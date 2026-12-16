@@ -1,9 +1,8 @@
 import { app, BrowserWindow, dialog, protocol, shell } from "electron";
-import { takeProgramResumeToken } from "@earendil-works/pi-tui";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeFile } from "node:fs/promises";
-import type { GuiEvent } from "../gui/shared/protocol/events.ts";
+import type { ClientEvent } from "../protocol/events.ts";
 import { desktopScheme, installDesktopLaunch, parseLaunchUrl } from "./app/launch.ts";
 import { installDesktopPower } from "./app/power.ts";
 import { resolveShellEnvironment } from "./app/shell-environment.ts";
@@ -20,7 +19,7 @@ import { showDesktopNotification } from "./native/notifications.ts";
 import { DesktopTaskStatus } from "./native/task-status.ts";
 import { createDesktopWindow } from "./native/window.ts";
 
-takeProgramResumeToken();
+delete process.env.OSC7577_TOKEN;
 protocol.registerSchemesAsPrivileged([
 	{ scheme: "opi", privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
@@ -29,7 +28,7 @@ const icon = path.join(directory, "icons", process.platform === "win32" ? "icon.
 if (process.platform === "win32") app.setAppUserModelId(app.isPackaged ? "dev.orion.opi" : "dev.orion.opi.test");
 const report = (error: unknown) => dialog.showErrorBox("Desktop 操作失败", error instanceof Error ? error.message : String(error));
 
-async function saveDownload(event: Extract<GuiEvent, { type: "download" }>, client: BackendClient): Promise<void> {
+async function saveDownload(event: Extract<ClientEvent, { type: "download" }>, client: BackendClient): Promise<void> {
 	const result = await dialog.showSaveDialog({
 		defaultPath: path.join(app.getPath("downloads"), path.basename(event.name)),
 	});
@@ -114,7 +113,6 @@ async function startDesktop(): Promise<void> {
 					return;
 				}
 				const events = delivery.events.filter((event) => {
-					if (event.type === "close") { app.quit(); return false; }
 					if (event.type !== "download") return true;
 					void saveDownload(event, client).catch((error: unknown) => client.send({ kind: "feedback", message: `导出失败：${error instanceof Error ? error.message : String(error)}`, tone: "error" }));
 					return false;

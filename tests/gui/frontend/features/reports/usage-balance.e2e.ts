@@ -1,10 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { usageReport } from "./report-fixtures.ts";
-import { guiSnapshot } from "../../../helpers/snapshot-fixture.ts";
+import { usageReport } from "../../../../helpers/report-fixtures.ts";
+import { sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../../helpers/transcript-live-fixture.ts";
 
 test("DeepSeek 主余额位于分项上方，分项在宽屏并排、窄屏堆叠且不溢出", async ({ page }) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	try {
 		await expect(page.getByRole("button", { name: "测试会话", exact: true })).toBeVisible();
 		channel.accept({ type: "panel", panel: { kind: "usage", value: usageReport } });

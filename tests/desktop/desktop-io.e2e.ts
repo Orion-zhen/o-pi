@@ -5,7 +5,7 @@ import { test, expect } from "./desktop-fixture.ts";
 
 test.beforeEach(async ({ workspace: { cwd } }) => {
 	await writeFile(path.join(cwd, "pixel.png"), createCanvas(2, 2).toBuffer("image/png"));
-	await copyFile("tests/harness/file-tools/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
+	await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
 });
 
 test("桌面文件协议支持 Range，打包的 PDF worker 能加载", async ({ gui: { page } }) => {
@@ -32,8 +32,8 @@ test("原生保存和外链通过限定桥接执行，渲染进程没有 Node �
 	await editor.fill("!printf desktop-export");
 	await editor.press("ControlOrMeta+Enter");
 	await expect(page.locator(".message.bashExecution").last()).toContainText("desktop-export");
-	await editor.fill("/export");
-	await editor.press("ControlOrMeta+Enter");
+	await page.getByRole("button", { name: "会话操作", exact: true }).click();
+	await page.getByRole("menuitem", { name: "导出 HTML", exact: true }).click();
 	await expect(async () => expect(await readFile(exported, "utf8")).toContain("session-data")).toPass();
 	await page.evaluate(async () => {
 		if (!window.opi) throw new Error("缺少桌面连接");

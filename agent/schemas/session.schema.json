@@ -1,0 +1,118 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"additionalProperties": false,
+	"$defs": {
+		"queueMode": {
+			"oneOf": [
+				{ "const": "one-at-a-time", "title": "逐条发送" },
+				{ "const": "all", "title": "一次发送全部" }
+			]
+		}
+	},
+	"properties": {
+		"$schema": {
+			"type": "string"
+		},
+		"steering_mode": {
+			"title": "运行中消息",
+			"allOf": [{ "$ref": "#/$defs/queueMode" }]
+		},
+		"follow_up_mode": {
+			"title": "后续消息",
+			"allOf": [{ "$ref": "#/$defs/queueMode" }]
+		},
+		"cache_warming": {
+			"type": "string",
+			"title": "缓存保温",
+			"oneOf": [
+				{ "const": "off", "title": "关闭" },
+				{ "const": "streaming", "title": "仅运行时" },
+				{ "const": "idle", "title": "空闲时继续" }
+			]
+		},
+		"compaction": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"enabled": {
+					"type": "boolean",
+					"title": "自动压缩"
+				},
+				"model": {
+					"title": "压缩模型",
+					"anyOf": [
+						{ "type": "null" },
+						{ "type": "string", "pattern": "^[^/\\s]+/[^\\s]+$" }
+					]
+				},
+				"thinking_level": {
+					"title": "压缩思考等级",
+					"anyOf": [
+						{ "type": "null" },
+						{ "type": "string", "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"] }
+					]
+				},
+				"reserve_tokens": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 9007199254740991,
+					"title": "剩余空间阈值"
+				},
+				"keep_recent_tokens": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 9007199254740991,
+					"title": "近期对话保留量"
+				},
+				"model_overrides": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "object",
+						"additionalProperties": false,
+						"properties": {
+							"reserve_tokens": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991,
+								"title": "压缩触发阈值（剩余量）"
+							},
+							"keep_recent_tokens": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991,
+								"title": "保留近期对话"
+							}
+						}
+					}
+				}
+			}
+		},
+		"branch_summary": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"reserve_tokens": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 9007199254740991,
+					"title": "分支摘要预留量"
+				}
+			}
+		},
+		"images": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"auto_resize": {
+					"type": "boolean",
+					"title": "自动缩放图片"
+				},
+				"block_images": {
+					"type": "boolean",
+					"title": "阻止图片发送"
+				}
+			}
+		}
+	}
+}

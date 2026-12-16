@@ -10,27 +10,23 @@ import { Message } from "../messages/message.tsx";
 import { MessageIdentity, ReplyMetrics } from "../messages/message-meta.tsx";
 import { MessageFooter } from "../messages/message-footer.tsx";
 import { ToolActivity } from "../tools/tool-activity.tsx";
-import { summarizeActivity } from "./activity-summary.ts";
+import { summarizeActivity } from "../../../../../client/chat/activity-summary.ts";
 import { ReplyStatusLabel } from "./reply-status-label.tsx";
-import { sameTranscriptItem, type TranscriptItem } from "./transcript-items.ts";
-import type { TranscriptReply } from "./transcript-replies.ts";
+import { sameToolActivity } from "../../../../../client/chat/tool-activity.ts";
+import type { TranscriptItem } from "../../../../../client/chat/items.ts";
+import type { TranscriptReply } from "../../../../../client/chat/replies.ts";
 
 type TextItem = Extract<TranscriptItem, { kind: "text" }>;
-type ActivityItem = Extract<TranscriptItem, { kind: "thinking" | "tool" }> & { showActions: boolean };
-interface SectionContent { items: ActivityItem[]; entryIds: (string | undefined)[] }
+interface Actions { showActions: boolean; entryId: string | undefined }
+type ActivityItem = Extract<TranscriptItem, { kind: "thinking" | "tool" }> & Actions;
+type Section = (Extract<TranscriptItem, { kind: "text" | "message" | "error" }> & Actions)
+	| { kind: "activity"; key: string; items: ActivityItem[] };
 
-function sameContent(before: SectionContent, after: SectionContent): boolean {
-	return before.items.length === after.items.length && before.items.every((item, index) => {
-		const next = after.items[index];
-		return next !== undefined && item.showActions === next.showActions && sameTranscriptItem(item, next)
-			&& before.entryIds[item.messageIndex] === after.entryIds[next.messageIndex];
-	});
+function sameActivity(a: ActivityItem, b: ActivityItem) {
+	if (a.key !== b.key || a.entryId !== b.entryId || a.showActions !== b.showActions) return false;
+	if (a.kind === "thinking") return b.kind === "thinking" && a.text === b.text && a.active === b.active;
+	return b.kind === "tool" && a.pruned === b.pruned && sameToolActivity(a.tool, b.tool);
 }
-type Section = { key: string } & (
-	| { kind: "body"; item: TextItem; showActions: boolean }
-	| { kind: "activity"; items: ActivityItem[] }
-	| { kind: "item"; item: TranscriptItem; showActions: boolean }
-);
 
 export function ReplyContent({ reply, entryIds }: { reply: TranscriptReply; entryIds: (string | undefined)[] }) {
 	const id = useId();
@@ -39,24 +35,25 @@ export function ReplyContent({ reply, entryIds }: { reply: TranscriptReply; entr
 	const [open, setOpen] = useAutoFold(reply.key, running);
 	const hasAnswer = reply.lastAnswer !== undefined;
 	const { counts, pruned, activityOnly, count } = reply.process;
-	const targets = new Map<number, string>();
-	for (const item of reply.items) targets.set(item.messageIndex, item.key);
 	// 有正文的消息把操作放在最后一段正文下，否则放在最后一个过程片段下。
-	for (const item of reply.items) if (item.kind === "text") targets.set(item.messageIndex, item.key);
+	const targets = new Map<number, TranscriptItem>();
+	for (const item of reply.items) {
+		if (item.kind === "text" || targets.get(item.messageIndex)?.kind !== "text") targets.set(item.messageIndex, item);
+	}
 	if (reply.lastAssistant && (!running || hasAnswer)) targets.delete(reply.lastAssistant.index);
 	const sections: Section[] = [];
 	for (const item of reply.items) {
-		const showActions = targets.get(item.messageIndex) === item.key;
-		const previous = sections.at(-1);
-		if (item.kind === "text") sections.push({ key: item.key, kind: "body", item, showActions });
-		else if (item.kind === "thinking" || item.kind === "tool") {
-			const activity = { ...item, showActions };
+		const entryId = entryIds[item.messageIndex];
+		const showActions = targets.get(item.messageIndex) === item;
+		if (item.kind === "thinking" || item.kind === "tool") {
+			const activity = { ...item, entryId, showActions };
+			const previous = sections.at(-1);
 			if (previous?.kind === "activity") previous.items.push(activity);
 			else sections.push({ key: item.key, kind: "activity", items: [activity] });
-		} else sections.push({ key: item.key, kind: "item", item, showActions });
+		} else sections.push({ ...item, entryId, showActions });
 	}
-	const lastBody = sections.findLastIndex((section) => section.kind === "body");
-	const processIds = sections.flatMap((section, index) => section.kind === "body" && section.item.answer ? [] : [`${id}-${index}`]);
+	const lastBody = sections.findLastIndex((section) => section.kind === "text");
+	const processIds = sections.flatMap((section, index) => section.kind === "text" && section.answer ? [] : [`${id}-${index}`]);
 	return <Collapsible className="reply-content" open={activityOnly || open} onOpenChange={setOpen}>
 		<CollapsibleTrigger className="disclosure-trigger reply-process-trigger" aria-controls={processIds.join(" ")}
 			hidden={activityOnly || !count && (!running || hasAnswer)}>
@@ -66,40 +63,45 @@ export function ReplyContent({ reply, entryIds }: { reply: TranscriptReply; entr
 			{counts && <span className="reply-counts">{counts}</span>}
 		</CollapsibleTrigger>
 		<div className="reply-sections">{sections.map((section, index) => {
-			const answer = section.kind === "body" && section.item.answer;
-			const continues = (neighbor: Section | undefined) => section.kind === "body" && neighbor?.kind === "body"
-				&& neighbor.item.messageIndex === section.item.messageIndex && neighbor.item.answer === answer;
+			const answer = section.kind === "text" && section.answer;
+			const continues = (neighbor: Section | undefined) => section.kind === "text" && neighbor?.kind === "text"
+				&& neighbor.messageIndex === section.messageIndex && neighbor.answer === answer;
 			const first = !continues(sections[index - 1]);
 			const last = !continues(sections[index + 1]);
 			// 分类只改变可见性与样式，正文块始终保留原来的父节点和 key。
 			return <Collapsible key={section.key} className={`reply-section ${answer ? "reply-answer" : "reply-process-section"}`}
 				open={answer || activityOnly || open} data-tail={index === sections.length - 1 && (running || answer)}>
 				<CollapsibleContent id={`${id}-${index}`}>
-					{section.kind === "body" ? <ReplyBody item={section.item} entryId={entryIds[section.item.messageIndex]}
-						first={first} last={last} showMetrics={!answer && last} showActions={section.showActions} />
-						: section.kind === "activity" ? <Activity id={section.key} items={section.items} entryIds={entryIds}
-							animateInitial={!initialItems.has(section.key)} tracking={running && !hasAnswer && index > lastBody} />
-						: <Item item={section.item} entryId={entryIds[section.item.messageIndex]} showActions={section.showActions} />}
+					{section.kind === "text" && <ReplyBody {...section.identity} {...section.metrics} text={section.text}
+						active={section.active} speed={section.speed} entryId={section.entryId} first={first} last={last}
+						showMetrics={!answer && last} showActions={section.showActions} />}
+					{section.kind === "activity" && <Activity id={section.key} items={section.items}
+						animateInitial={!initialItems.has(section.key)} tracking={running && !hasAnswer && index > lastBody} />}
+					{section.kind === "message" && <Message value={section.message} entryId={section.entryId} />}
+					{section.kind === "error" && <>
+						<pre data-entry-id={section.entryId} className="message error">{section.text}</pre>
+						{section.showActions && <MessageFooter entryId={section.entryId} />}
+					</>}
 				</CollapsibleContent>
 			</Collapsible>;
 		})}</div>
 	</Collapsible>;
 }
 
-const ReplyBody = memo(function ReplyBody({ item, entryId, first, last, showMetrics, showActions }: {
-	item: TextItem; entryId: string | undefined; first: boolean; last: boolean; showMetrics: boolean; showActions: boolean;
-}) {
+type BodyProps = Actions & TextItem["identity"] & TextItem["metrics"] & Pick<TextItem, "text" | "active" | "speed">
+	& { first: boolean; last: boolean; showMetrics: boolean };
+
+const ReplyBody = memo(function ReplyBody({ model, timestamp, text, active, entryId, first, last, showMetrics, showActions, ...metrics }: BodyProps) {
 	return <div className="reply-body" data-first={first} data-last={last}>
-		{first && <MessageIdentity name={item.identity.model} timestamp={item.identity.timestamp} />}
-		<Item item={item} entryId={entryId} />
-		<AnimatePresence initial={false}>{(showMetrics || showActions) && !item.active && <Reveal>
+		{first && <MessageIdentity name={model} timestamp={timestamp} />}
+		<article data-entry-id={entryId} className="message assistant"><StreamingText text={text} active={active} /></article>
+		<AnimatePresence initial={false}>{(showMetrics || showActions) && !active && <Reveal>
 			<MessageFooter entryId={showActions ? entryId : undefined}>
-				{showMetrics && <ReplyMetrics {...item.metrics} scope="本条" speed={item.speed} />}
+				{showMetrics && <ReplyMetrics {...metrics} scope="本条" />}
 			</MessageFooter>
 		</Reveal>}</AnimatePresence>
 	</div>;
-}, (before, after) => before.entryId === after.entryId && before.first === after.first && before.last === after.last
-	&& before.showMetrics === after.showMetrics && before.showActions === after.showActions && sameTranscriptItem(before.item, after.item));
+});
 
 export function useAutoFold(key: string, tracking: boolean) {
 	const [open, setOpen] = useDisclosureMemory(`${key}:open`, tracking);
@@ -113,28 +115,30 @@ export function useAutoFold(key: string, tracking: boolean) {
 	return [open, setOpen] as const;
 }
 
-const Activity = memo(function Activity({ id, items, entryIds, tracking, animateInitial }: {
-	id: string; items: ActivityItem[]; entryIds: (string | undefined)[]; tracking: boolean; animateInitial: boolean;
+const Activity = memo(function Activity({ id, items, tracking, animateInitial }: {
+	id: string; items: ActivityItem[]; tracking: boolean; animateInitial: boolean;
 }) {
 	const [open, setOpen] = useAutoFold(`activity:${id}`, tracking);
 	const { counts, pruned } = summarizeActivity(items);
-	return <Disclosure className="reply-process reply-activity" open={open} onOpenChange={setOpen} summary={<>
+	// 历史组首次展开才挂载工具。实时新增的组仍在到达时播放入场动画。
+	return <Disclosure className="reply-process reply-activity" lazy={!animateInitial}
+		data-entry-ids={items.map(item => item.entryId).filter(Boolean).join(" ")} open={open} onOpenChange={setOpen} summary={<>
 		<ReplyStatusLabel className={`pruned-text${pruned ? " pruned-text-active" : ""}`} active={tracking}>思考与工具</ReplyStatusLabel>
 		<span className={`reply-counts pruned-text${pruned ? " pruned-text-active" : ""}`}>{counts}</span>
 	</>}><div className="reply-process-content"><AnimatePresence initial={animateInitial}>
-		{items.map((item) => <Item key={item.key} item={item} entryId={entryIds[item.messageIndex]} showActions={item.showActions} />)}
+		{items.map((item) => <ActivityRow key={item.key} item={item} />)}
 	</AnimatePresence></div></Disclosure>;
-}, (before, after) => before.id === after.id && before.tracking === after.tracking && before.animateInitial === after.animateInitial && sameContent(before, after));
+}, (a, b) => a.id === b.id && a.tracking === b.tracking && a.animateInitial === b.animateInitial
+	&& a.items.length === b.items.length && a.items.every((item, index) => {
+		const next = b.items[index];
+		return next !== undefined && sameActivity(item, next);
+	}));
 
-const Item = memo(function Item({ item, entryId, showActions = false }: { item: TranscriptItem; entryId: string | undefined; showActions?: boolean }) {
-	switch (item.kind) {
-		case "message": return <Message value={item.message} entryId={entryId} />;
-		case "text": return <article data-entry-id={entryId} className="message assistant"><StreamingText text={item.text} active={item.active} reveal /></article>;
-		case "thinking": return <Reveal><Thinking id={item.key} text={item.text} active={item.active} entryId={entryId} />{showActions && <MessageFooter entryId={entryId} />}</Reveal>;
-		case "tool": return <Reveal data-entry-id={entryId}><ToolActivity tool={item.tool} />{showActions && <MessageFooter entryId={entryId} />}</Reveal>;
-		case "error": return <><pre data-entry-id={entryId} className="message error">{item.text}</pre>{showActions && <MessageFooter entryId={entryId} />}</>;
-	}
-}, (before, after) => before.entryId === after.entryId && before.showActions === after.showActions && sameTranscriptItem(before.item, after.item));
+const ActivityRow = memo(function ActivityRow({ item }: { item: ActivityItem }) {
+	const footer = item.showActions && <MessageFooter entryId={item.entryId} />;
+	if (item.kind === "tool") return <Reveal data-entry-id={item.entryId}><ToolActivity tool={item.tool} />{footer}</Reveal>;
+	return <Reveal><Thinking id={item.key} text={item.text} active={item.active} entryId={item.entryId} />{footer}</Reveal>;
+}, (a, b) => sameActivity(a.item, b.item));
 
 function Thinking({ id, text, active, entryId }: { id: string; text: string; active: boolean; entryId: string | undefined }) {
 	const [open, setOpen] = useDisclosureMemory(`${id}:open`, active);
@@ -143,6 +147,6 @@ function Thinking({ id, text, active, entryId }: { id: string; text: string; act
 	return <Disclosure data-entry-id={entryId} className="thinking activity-thinking" lazy open={open} onOpenChange={setOpen} summary={<>
 		<ReplyStatusLabel active={active}>{active ? "思考中" : "思考"}</ReplyStatusLabel>
 	</>}>
-		<div className="thinking-content message"><StreamingText text={text} active={active} reveal /></div>
+		<div className="thinking-content message"><StreamingText text={text} active={active} /></div>
 	</Disclosure>;
 }

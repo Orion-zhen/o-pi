@@ -1,6 +1,6 @@
 import { act, useLayoutEffect, useState } from "react";
 import { expect, it, vi } from "vitest";
-import { readGuiDefaults } from "../../../../../src/gui/host/config/preferences.ts";
+import { readGuiDefaults } from "../../../../../src/host/config/preferences.ts";
 import { previewDesktopSystemTheme, setThemePreview, usePreferences } from "@/features/preferences/use-preferences.ts";
 import { animateThemeChange } from "@/ui/theme/transition.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";

@@ -1,33 +1,34 @@
+import { isRecord } from "../../../../../harness/platform/record.ts";
 import { File } from "lucide-react";
-import { diagnosticLines } from "../../../../../harness/file-tools/shared/mutation-presenter.ts";
+import { diagnosticLines } from "../../../../../harness/tools/files/shared/mutation-presenter.ts";
 import { FileIcon } from "@/ui/file-icon.tsx";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
 import { fileLanguage } from "@/ui/content/code-highlight.ts";
 import { Content } from "../messages/content.tsx";
-import { clean, record } from "@/ui/content/format.ts";
-import type { ToolActivity } from "./activity.ts";
-import type { GuiToolResult } from "../../../../shared/messages/types.ts";
+import { stripAnsi } from "@/ui/content/format.ts";
+import type { ToolActivity } from "../../../../../client/chat/tool-activity.ts";
+import type { ToolResultView } from "../../../../../protocol/messages.ts";
 import { WebFetchResult, WebSearchResult } from "./web-results.tsx";
 
 const text = (value: unknown) => typeof value === "string" ? value : "";
 
 export function RawToolContent({ value }: { value: unknown }) {
 	if (Array.isArray(value)) return <>{value.map((block, index) => <RawToolContent key={index} value={block} />)}</>;
-	if (typeof value === "string") return <CodeBlock label="输出" text={clean(value)} />;
-	if (record(value) && value.type === "text") return <CodeBlock label="输出" text={clean(text(value.text))} />;
+	if (typeof value === "string") return <CodeBlock label="输出" text={stripAnsi(value)} />;
+	if (isRecord(value) && value.type === "text") return <CodeBlock label="输出" text={stripAnsi(text(value.text))} />;
 	return <Content value={value} />;
 }
 
-export function ToolResult({ tool }: { tool: Omit<ToolActivity, "output"> & { output: GuiToolResult | undefined } }) {
+export function ToolResult({ tool }: { tool: Omit<ToolActivity, "output"> & { output: ToolResultView | undefined } }) {
 	const { output, state } = tool;
-	const args = record(tool.args) ? tool.args : {};
+	const args = isRecord(tool.args) ? tool.args : {};
 	if (tool.name === "bash" || tool.name === "powershell") return <>
 		{typeof args.command === "string" && <CodeBlock label="命令" language={tool.name} text={args.command} />}
 		{output && <RawToolContent value={output.content} />}
 	</>;
 	if (!output) {
 		if (tool.name === "write" && typeof args.content === "string") return <CodeBlock label="待写入内容" language={fileLanguage(text(args.path))} text={args.content} />;
-		if (tool.name === "edit" && Array.isArray(args.edits)) return <>{args.edits.filter(record).map((edit, index) => (
+		if (tool.name === "edit" && Array.isArray(args.edits)) return <>{args.edits.filter(isRecord).map((edit, index) => (
 			<CodeBlock key={index} label="拟修改" diff text={[
 				...text(edit.old).split("\n").map((line) => `-${line}`),
 				...text(edit.new).split("\n").map((line) => `+${line}`),
@@ -65,20 +66,15 @@ export function ToolResult({ tool }: { tool: Omit<ToolActivity, "output"> & { ou
 			{!output.details.regions.length && <p className="tool-note">没有匹配结果</p>}
 			<SearchNotes details={output.details} />
 		</>;
-		case "find": return <><PathList entries={output.details.matches} /><SearchNotes details={output.details} /></>;
-		case "ls": return <>
-			<PathList entries={output.details.entries.map((entry) => ({ path: entry.name, kind: entry.type }))} />
-			{output.details.truncated && <p className="tool-note">{output.details.continuation_hint}</p>}
+		case "find": return <>
+			{output.details.matches.length ? <ul className="path-list">{output.details.matches.map((entry, index) => <li key={index}>
+				<FileIcon name={entry.path} kind={entry.kind} /><code>{entry.path}</code>
+			</li>)}</ul> : <p className="tool-note">没有条目</p>}
+			<SearchNotes details={output.details} />
 		</>;
 		case "skill": case "raw": return <RawToolContent value={output.content} />;
 	}
 	output satisfies { view: "subagent" };
-}
-
-function PathList({ entries }: { entries: { path: string; kind: "directory" | "file" | "symlink" | "other" }[] }) {
-	return entries.length ? <ul className="path-list">{entries.map((entry, index) => <li key={index}>
-		<FileIcon name={entry.path} kind={entry.kind} /><code>{entry.path}</code>
-	</li>)}</ul> : <p className="tool-note">没有条目</p>;
 }
 
 function SearchNotes({ details }: { details: { truncated_by?: unknown[]; scope_errors?: { path: string; error?: { message: string } }[] } }) {

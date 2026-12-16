@@ -45,22 +45,16 @@ export function readSshDraft(content: string): SshDraft {
 		const text = raw.slice(0, raw.length - ending.length);
 		const line: RawLine = { kind: "raw", text, ending };
 		const field = directive(text);
-		if (field) {
-			const key = field.key.toLowerCase();
-			if (key === "host" || key === "match") {
-				if (host) finishHost(host, sections);
-				if (key === "host") {
-					host = { kind: "host", id, keyword: field.key, pattern: field.value, header: line, lines: [] };
-					continue;
-				}
-				host = undefined;
-			}
+		const key = field?.key.toLowerCase();
+		if (key === "host" || key === "match") {
+			if (host) finishHost(host, sections);
+			host = undefined;
 		}
-		if (host) {
+		if (field && key === "host") {
+			host = { kind: "host", id, keyword: field.key, pattern: field.value, header: line, lines: [] };
+		} else if (host) {
 			host.lines.push(field ? { kind: "directive", id, key: field.key, value: field.value, source: line } : line);
-		} else {
-			sections.push(line);
-		}
+		} else sections.push(line);
 	}
 	if (host) finishHost(host, sections);
 	return { sections, ending: content.match(/\r?\n/)?.[0] ?? "\n", nextId: lines.length };

@@ -155,7 +155,7 @@ test.describe("媒体预览", () => {
 	});
 
 	test("PDF 支持缩放、翻页和文字选择，切换文件释放阅读器", async ({ gui: { page }, workspace: { cwd } }, info) => {
-		await copyFile("tests/harness/file-tools/fixtures/read/two-page.pdf", path.join(cwd, "two.pdf"));
+		await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", path.join(cwd, "two.pdf"));
 		await writeFile(path.join(cwd, "plain.txt"), "plain file\n");
 		await openFile(page, "two.pdf", info.project.name === "phone");
 		await expect(page.getByLabel("PDF 总页数", { exact: true })).toHaveText("/ 2");
@@ -244,7 +244,7 @@ test.describe("媒体预览", () => {
 	});
 
 	test("加密和损坏的 PDF 显示读取错误", async ({ gui: { page }, workspace: { cwd } }, info) => {
-		await copyFile("tests/harness/file-tools/fixtures/read/password.pdf", path.join(cwd, "password.pdf"));
+		await copyFile("tests/harness/tools/files/fixtures/read/password.pdf", path.join(cwd, "password.pdf"));
 		await writeFile(path.join(cwd, "broken.pdf"), "%PDF-1.7\nnot a document\n");
 		await openFile(page, "password.pdf", info.project.name === "phone");
 		await expect(page.getByRole("alert")).toContainText("需要密码");

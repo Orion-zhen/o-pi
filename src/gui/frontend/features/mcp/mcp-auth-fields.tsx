@@ -1,6 +1,7 @@
-import { mcpClientRegistrations, mcpObject, type McpIssue } from "../../../shared/config/mcp-validation.ts";
-import { SettingsDisclosure } from "@/forms/settings-controls.tsx";
-import { McpChoice, McpField, McpPairs, McpTextField, mcpText } from "./mcp-fields.tsx";
+import { isRecord } from "../../../../harness/platform/record.ts";
+import { mcpClientRegistrations, mcpDefaultRegistration, type McpIssue } from "../../../../harness/tools/mcp/editor.ts";
+import { SettingsChoice, SettingsDisclosure } from "@/forms/settings-controls.tsx";
+import { McpField, McpPairs, McpTextField, mcpText } from "./mcp-fields.tsx";
 import { mcpAuthModes, mcpId, type McpAuthMode, type McpPair, type EditableMcpServer } from "./mcp-draft.ts";
 
 export function McpAuthFields({ server, issues, change, disabled }: {
@@ -21,7 +22,8 @@ export function McpAuthFields({ server, issues, change, disabled }: {
 		if (value === "provider") next.auth = { provider: "" };
 		change({ ...server, authMode: value, config: next, maps: { ...server.maps, headers: rows } });
 	};
-	const oauth = mcpObject(config.oauth) ? config.oauth : {};
+	const auth = isRecord(config.auth) ? config.auth : {};
+	const oauth = isRecord(config.oauth) ? config.oauth : {};
 	const setOAuth = (field: string, value: unknown) => {
 		const next = { ...oauth };
 		if (value === "") delete next[field]; else next[field] = value;
@@ -31,14 +33,14 @@ export function McpAuthFields({ server, issues, change, disabled }: {
 	};
 	return <>
 		<McpField inline label="认证方式" hint="自动模式在服务要求时使用 OAuth。切换认证方式会移除原认证头或提供商设置。">
-			<McpChoice disabled={disabled} label="认证方式" value={mode} options={mcpAuthModes} change={setMode} />
+			<SettingsChoice disabled={disabled} label="认证方式" value={mode} options={mcpAuthModes} change={setMode} />
 		</McpField>
 		{mode === "bearer" && <McpTextField label="Bearer Token" field="headers" value={mcpText(authorization?.value).slice(7)} secret
 			hint="可填写令牌或 ${TOKEN_ENV}。环境变量来自运行 opi 的进程。"
 			onChange={(value) => setHeaders(headers.map((row) => row === authorization ? { ...row, value: `Bearer ${value}` } : row))} />}
-		{mode === "provider" && <McpTextField label="提供商名称" field="auth.provider" issues={issues} value={mcpObject(config.auth) ? config.auth.provider : ""}
+		{mode === "provider" && <McpTextField label="提供商名称" field="auth.provider" issues={issues} value={auth.provider}
 			hint="将该提供商的登录凭据发送至此服务地址，仅用于可信服务。"
-			onChange={(provider) => change({ ...server, config: { ...config, auth: { ...(mcpObject(config.auth) ? config.auth : {}), provider } } })} />}
+			onChange={(provider) => change({ ...server, config: { ...config, auth: { ...auth, provider } } })} />}
 		{mode === "headers" ? <McpField label="请求头" field="headers" issues={issues}>
 			<McpPairs disabled={disabled} label="请求头" rows={headers} change={setHeaders} />
 		</McpField> : <SettingsDisclosure title={`自定义请求头${extraHeaderCount ? `（${extraHeaderCount}）` : ""}${issues.some(({ field }) => field === "headers") ? "（需修复）" : ""}`}>
@@ -50,7 +52,7 @@ export function McpAuthFields({ server, issues, change, disabled }: {
 			<p className="settings-description">通常无需填写。提供 Authorization 或提供商凭据时，不使用 OAuth。</p>
 			<div className="mcp-form-grid">
 				<McpField inline label="客户端注册" field="oauth.clientRegistration" issues={issues}>
-					<McpChoice disabled={disabled} label="客户端注册" value={mcpText(oauth.clientRegistration ?? "auto")} options={mcpClientRegistrations} change={(value) => setOAuth("clientRegistration", value === "auto" ? "" : value)} />
+					<SettingsChoice disabled={disabled} label="客户端注册" value={mcpText(oauth.clientRegistration ?? mcpDefaultRegistration)} options={mcpClientRegistrations} change={(value) => setOAuth("clientRegistration", value === mcpDefaultRegistration ? "" : value)} />
 				</McpField>
 				{([
 					["clientId", "客户端 ID"], ["clientSecret", "客户端密钥"], ["clientName", "客户端名称"], ["scope", "权限范围"],

@@ -1,12 +1,12 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import type { GuiEntry } from "../../../../shared/messages/types.ts";
+import type { HistoryEntry } from "../../../../../protocol/messages.ts";
 import type { Send } from "@/connection/connection.ts";
 import { EntryActions } from "../../sessions/entry-actions.tsx";
-import { entryMessage, hasEntryActions, type EntryMessage } from "../../sessions/tree.ts";
+import { entryMessage, hasEntryActions, type EntryMessage } from "../../../../../client/chat/session-tree.ts";
 import { listDepth, motionDuration, motionEase } from "@/ui/motion/transitions.ts";
 
-interface MessageActions { entries: ReadonlyMap<string, GuiEntry>; visible: boolean; send: Send }
+interface MessageActions { entries: ReadonlyMap<string, HistoryEntry>; visible: boolean; send: Send }
 const MessageActionsContext = createContext<MessageActions | null>(null);
 
 export function MessageActionsProvider({ entries, visible, send, children }: MessageActions & { children: ReactNode }) {
@@ -26,7 +26,7 @@ export function MessageFooter({ entryId, children }: { entryId: string | undefin
 	</div>;
 }
 
-function FloatingActions({ entry, message, send }: { entry: GuiEntry; message: EntryMessage; send: Send }) {
+function FloatingActions({ entry, message, send }: { entry: HistoryEntry; message: EntryMessage; send: Send }) {
 	const present = useIsPresent();
 	const transition = { duration: present ? motionDuration[3] : motionDuration[2], ease: motionEase };
 	return <motion.div className="message-actions-slot" inert={!present} aria-hidden={!present}

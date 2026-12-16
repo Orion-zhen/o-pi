@@ -1,20 +1,22 @@
 import path from "node:path";
-import { GuiHost } from "../../gui/host/host.ts";
-import { readGuiConfig } from "../../gui/host/config/preferences.ts";
-import { handleGuiRequest } from "../../gui/host/request.ts";
+import { exportHtml } from "../../gui/backend/session/html.ts";
+import { AppHost } from "../../host/app-host.ts";
+import { readGuiConfig } from "../../host/config/preferences.ts";
+import { handleGuiRequest } from "../../gui/backend/request.ts";
+import { connectGuiClient } from "../../gui/backend/channel.ts";
 import type { BackendCommand, BackendMessage, BackendRequest } from "./contract.ts";
 
 const send = (message: BackendMessage) => process.parentPort.postMessage(message);
 
 export function runDesktopBackend(cwd: string): void {
-	const gui = new GuiHost();
+	const gui = new AppHost(exportHtml);
 	const client = gui.createClient();
 	const config = readGuiConfig();
 	const web = config.then(async (document) => {
 		if (document.state === "error") throw new Error(document.message);
-		const { enabled, host, port } = document.value.desktopWeb;
+		const { enabled, host, port } = document.value.desktop_web;
 		if (!enabled) return;
-		const { startWebServer } = await import("../../gui/host/web-server.ts");
+		const { startWebServer } = await import("../../gui/backend/web-server.ts");
 		const server = await startWebServer(gui, { host, port, assets: path.join(import.meta.dirname, "ui") });
 		console.log(`opi-desktop web: ${server.url}/`);
 		return server;
@@ -34,7 +36,7 @@ export function runDesktopBackend(cwd: string): void {
 				send({ kind: "activity", value: event.value.map(({ sessionId, state, completedAt }) => ({ sessionId, state, completedAt })) });
 				break;
 			case "guiConfig":
-				if (event.value.state === "ready") send({ kind: "preventSleep", enabled: event.value.value.preventSleepWhileRunning });
+				if (event.value.state === "ready") send({ kind: "preventSleep", enabled: event.value.value.prevent_sleep_while_running });
 				break;
 			case "selected": if (event.session) send({ kind: "selectedDirectory", cwd: event.session.cwd }); break;
 			case "workspaces":
@@ -56,12 +58,12 @@ export function runDesktopBackend(cwd: string): void {
 		});
 	}
 	const resourceReads = new Map<number, AbortController>();
-	let connection: ReturnType<typeof client.connect> | undefined;
+	let connection: ReturnType<typeof connectGuiClient> | undefined;
 	process.parentPort.on("message", ({ data }: { data: BackendCommand }) => {
 		switch (data.kind) {
 			case "attention": connection?.attend(data.value); return;
 			case "subscribe":
-				connection = client.connect((value) => send({ kind: "delivery", value, at: Date.now() }));
+				connection = connectGuiClient(client, value => send({ kind: "delivery", value, at: Date.now() }));
 				void client.dispatch({ action: "observe", visible: true }, null).catch((error: unknown) => gui.reportError(error));
 				return;
 			case "ack": connection?.acknowledge(data.id); return;

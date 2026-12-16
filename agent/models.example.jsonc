@@ -9,11 +9,11 @@
       // EMPTY 不再有特殊含义。实际密钥可写为 "$LOCAL_API_KEY" 或 "!获取密钥的命令"。
       "apiKey": "local",
       "api": "openai-completions",
-      // provider 请求头由 SDK 解析，也支持环境变量和命令。
+      // provider 请求头由 opi 解析，也支持环境变量和命令。
       // "headers": { "X-Account": "$ACCOUNT_ID" },
       // "authHeader": true,
 
-      // compat 是 Pi 原生字段，未配置的选项由 SDK 决定，扩展不再注入保守默认值。
+      // compat 是 Pi 原生字段，未配置的选项由 pi-ai 决定。
       // 模型 compat 覆盖同名字段，chatTemplateKwargs、chatTemplateArgs、
       // openRouterRouting 和 vercelGatewayRouting 的嵌套属性按 SDK 规则合并。
       // 以下启用常用本地 Chat Completions 配置，其余字段作为可选示例。
@@ -173,7 +173,7 @@
       ]
     },
 
-    // API 不限于 OpenAI。认证与协议请求继续由 Pi SDK 处理。
+    // API 不限于 OpenAI。凭据由 opi 管理，协议请求使用 pi-ai。
     "anthropic-demo": {
       "baseUrl": "https://api.anthropic.com",
       "api": "anthropic-messages",

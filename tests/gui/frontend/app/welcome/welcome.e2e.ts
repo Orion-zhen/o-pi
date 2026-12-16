@@ -1,27 +1,27 @@
 import { test, expect, type Page } from "@playwright/test";
 import { replayTranscript } from "../../../helpers/transcript-live-fixture.ts";
-import { guiModelFixture, guiSnapshot } from "../../../helpers/snapshot-fixture.ts";
-import type { GuiSnapshot } from "../../../../../src/gui/shared/protocol/state.ts";
+import { modelFixture, sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
+import type { SessionSnapshot } from "../../../../../src/protocol/session-snapshot.ts";
 
-function welcomeSnapshot(): GuiSnapshot {
-	const model = guiModelFixture();
-	return { ...guiSnapshot(), model, models: [model] };
+function welcomeSnapshot(): SessionSnapshot {
+	const model = modelFixture();
+	return { ...sessionSnapshot(), model, models: [model] };
 }
 
-function historySnapshot(): GuiSnapshot {
+function historySnapshot(): SessionSnapshot {
 	return { ...welcomeSnapshot(), leafId: "user-1", contextEntryIds: ["user-1"], entries: [{
 		id: "user-1", parentId: null, type: "message", timestamp: new Date(0).toISOString(), label: undefined,
 		messages: [{ role: "user", content: "已有会话消息", timestamp: 0 }],
 	}] };
 }
 
-async function replay(page: Page, snapshot: GuiSnapshot | null) {
+async function replay(page: Page, snapshot: SessionSnapshot | null) {
 	const channel = await replayTranscript(page, snapshot);
 	await page.clock.runFor(32);
 	return channel;
 }
 
-async function selectSession(page: Page, channel: Awaited<ReturnType<typeof replayTranscript>>, snapshot: GuiSnapshot) {
+async function selectSession(page: Page, channel: Awaited<ReturnType<typeof replayTranscript>>, snapshot: SessionSnapshot) {
 	channel.accept({ type: "selected", session: { id: snapshot.sessionId, cwd: snapshot.cwd, path: `${snapshot.sessionId}.jsonl` } });
 	channel.accept({ type: "snapshot", value: snapshot });
 	await page.clock.runFor(32);

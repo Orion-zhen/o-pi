@@ -1,6 +1,6 @@
-import type { GuiApprovalContent } from "../../../../shared/protocol/state.ts";
+import type { ApprovalContent } from "../../../../../protocol/dialogs.ts";
 
-export function ToolApproval({ approval, reason }: Extract<GuiApprovalContent, { kind: "toolApproval" }>) {
+export function ToolApproval({ approval, reason }: Extract<ApprovalContent, { kind: "toolApproval" }>) {
 	return <section className="approval-details" aria-label="调用详情" tabIndex={0}>
 		<code className="approval-target">{approval.tool === "webfetch" ? approval.detail.url : approval.detail.path}</code>
 		<p className="approval-cwd">工作目录　<code>{approval.cwd}</code></p>

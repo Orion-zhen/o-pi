@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Toolbar } from "radix-ui";
 import { AnimatePresence } from "motion/react";
 import { LoaderCircle } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { StatusDot } from "@/ui/icon-shapes.ts";
-import { Crossfade, Fade, Reveal } from "@/ui/motion/animated.tsx";
-import { FeedbackHighlight } from "@/ui/feedback-highlight.tsx";
+import { Crossfade, Reveal } from "@/ui/motion/animated.tsx";
+import { TranscriptViewport } from "@/features/chat/transcript/transcript-viewport.tsx";
+import { useSummaryLabel } from "@/features/sessions/use-summary-label.ts";
 import { useConversation, conversationStatus } from "./use-conversation.ts";
 import { SessionConversation, ConversationPlaceholder } from "./conversation-content.tsx";
 import { RegionBoundary } from "@/diagnostics/region-boundary.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { NotificationErrorContext, Notifications } from "@/ui/notifications.tsx";
 import {
-	ArrowDown,
 	Ellipsis,
 	PanelLeft,
 	PanelRight,
@@ -26,15 +27,14 @@ import { Composer } from "@/features/chat/composer/composer.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { SessionInspector } from "./session-inspector.tsx";
 import { SessionActions } from "@/features/sessions/session-actions.tsx";
-import { SessionHistory } from "@/features/sessions/session-history.tsx";
 import { SessionHeading } from "@/features/sessions/session-heading.tsx";
-import { locationProtocol } from "../../../harness/remote-workspaces/connections/target.ts";
+import { locationProtocol } from "../../../harness/workspace/remote/connections/target.ts";
+import { navigateRegion } from "./region-navigation.ts";
 import { useGui } from "./use-gui.ts";
 import { useStartupMotion } from "./welcome/use-startup-motion.ts";
-import { StartupEntranceContext, type StartupRegion } from "./welcome/startup-entrance.tsx";
+import { StartupEntranceContext, type StartupRegion } from "@/ui/motion/startup-entrance.tsx";
 import { isTouchInput } from "@/ui/input-mode.ts";
-import { GuiQueryContext } from "@/connection/query-context.ts";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { IconButton, ToolbarIconButton } from "@/ui/icon-button.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Sheet, SheetTrigger } from "@/ui/sheet.tsx";
@@ -65,21 +65,17 @@ export function App() {
 	const preview = located?.preview;
 	const completedAt = navigation.activity.find((item) => item.sessionId === sessionId)?.completedAt ?? 0;
 	useEffect(() => {
+		if (!sessionId || snapshot?.running || preview || dialogCount) return;
 		const check = () => {
-			if (sessionId && !snapshot?.running && !preview && dialogCount === 0 && document.visibilityState === "visible" && document.hasFocus() && transcript.atLatest())
-				gui.markRead(sessionId, completedAt);
+			if (document.visibilityState === "visible" && document.hasFocus() && transcript.atLatest()) gui.markRead(sessionId, completedAt);
 		};
 		const frame = requestAnimationFrame(check);
-		const viewport = transcript.scroll.current;
-		viewport?.addEventListener("scroll", check);
-		window.addEventListener("focus", check);
-		document.addEventListener("visibilitychange", check);
-		return () => {
-			cancelAnimationFrame(frame);
-			viewport?.removeEventListener("scroll", check);
-			window.removeEventListener("focus", check);
-			document.removeEventListener("visibilitychange", check);
-		};
+		const controller = new AbortController();
+		const { signal } = controller;
+		transcript.scroll.current?.addEventListener("scroll", check, { signal });
+		window.addEventListener("focus", check, { signal });
+		document.addEventListener("visibilitychange", check, { signal });
+		return () => { cancelAnimationFrame(frame); controller.abort(); };
 	}, [sessionId, snapshot?.running, preview, dialogCount, completedAt, gui.markRead, transcript.showLatest]);
 	useLayoutEffect(() => { transcript.restorePosition(); if (target) transcript.toEntry(target); }, [location, sessionId]);
 	const panelContent = useRef<HTMLDivElement>(null);
@@ -102,12 +98,12 @@ export function App() {
 		<h1>请刷新页面</h1><p>Web 服务已重启。</p><Button onClick={() => window.location.reload()}>刷新页面</Button>
 	</main>;
 	const protocol = locationProtocol(navigation.cwd)?.name.toUpperCase();
-	const { label: state, spinning: active } = conversationStatus(gui, content, protocol);
+	const statusInfo = conversationStatus(gui, content, protocol);
 	return (
-		<NotificationErrorContext value={gui.notifications.reportError}><TooltipProvider delayDuration={350}>
+		<NotificationErrorContext value={gui.notifications.reportError}><TooltipProvider>
 			<ImagePreviewProvider sessionId={session?.target.id ?? null} fallbackFocus={main}><StartupEntranceContext value={entrances}>
 			<Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-				<div className="app" data-collapsed={collapsed} ref={app} style={navigation.layout.style}>
+				<div className="app" onKeyDown={navigateRegion} data-collapsed={collapsed} ref={app} style={navigation.layout.style}>
 					<RegionBoundary scope="sidebar"><Sidebar
 						gui={navigation}
 						collapsed={collapsed}
@@ -125,8 +121,8 @@ export function App() {
 						return { value: sidebar?.getBoundingClientRect().width ?? 0, min, max: Math.max(min, available - mainMin - (beside ? right?.getBoundingClientRect().width ?? 0 : 0) - 16) };
 					}} />
 					<div className="chat-workspace" ref={workspace}>
-					<main className="main-panel" ref={main} tabIndex={-1} {...startup.interaction}>
-						<RegionBoundary scope="toolbar"><header className="topbar">
+					<main className="main-panel" data-focus-region ref={main} tabIndex={-1} {...startup.interaction}>
+						<RegionBoundary scope="toolbar"><header className="topbar" data-focus-fallback>
 							<SheetTrigger asChild>
 								<IconButton className="mobile-menu" label="菜单">
 									<PanelLeft />
@@ -137,32 +133,24 @@ export function App() {
 							) : (
 								<div className="session-heading" />
 							)}
-							<div role="status" className="connection-status" data-state={state}>
-								<MorphIcon icon={active ? LoaderCircle : StatusDot} spring="smooth" size="1em" className={active ? "animate-spin" : undefined} />
-								<Crossfade value={state}>{state}</Crossfade>
-							</div>
-							{!connection.connected && (
-								<IconButton label="重新连接" onClick={connection.reconnect}>
-									<RefreshCw />
-								</IconButton>
-							)}
-							{connection.connected && snapshot?.remoteDisconnected && <IconButton label={`重新连接 ${protocol}`} disabled={!snapshot.canChangeSession}
-								onClick={() => void navigation.globalSend({ action: "workspace", path: snapshot.cwd }).catch(navigation.setError)}><RefreshCw /></IconButton>}
-							{session ? <SessionActions key={`actions:${session.target.id}`} workspace={navigation} send={session.send} canSubmit={navigation.canSubmit}
-								canCopySession={gui.canCopySession} setPanel={panels.setPanel} notifications={gui.notifications} />
-								: <IconButton label="会话操作" disabled><Ellipsis /></IconButton>}
-							<IconButton
-								label={panels.sessionPanelOpen ? "收起会话信息" : "展开会话信息"}
-								aria-expanded={panels.sessionPanelOpen}
-								disabled={!navigation.canSubmit && !offline}
-								onClick={() => {
-									if (panels.sessionPanelOpen) {
-										panels.setSessionPanelOpen(false);
-										restoreFocus();
-									}
-									else panels.setSessionPanelOpen(true);
-								}}
-							><PanelRight /></IconButton>
+							<ConnectionStatus {...statusInfo} />
+							<Toolbar.Root aria-label="会话工具" className="flex items-center gap-[inherit]">
+								{!connection.connected && <ToolbarIconButton label="重新连接" onClick={connection.reconnect}><RefreshCw /></ToolbarIconButton>}
+								{connection.connected && snapshot?.remoteDisconnected && <ToolbarIconButton label={`重新连接 ${protocol}`} disabled={!snapshot.canChangeSession}
+									onClick={() => void navigation.globalSend({ action: "workspace", path: snapshot.cwd }).catch(navigation.setError)}><RefreshCw /></ToolbarIconButton>}
+								{session ? <SessionActions key={`actions:${session.target.id}`} workspace={navigation} send={session.send} canSubmit={navigation.canSubmit}
+									canCopySession={gui.canCopySession} setPanel={panels.setPanel} notifications={gui.notifications} />
+									: <ToolbarIconButton label="会话操作" disabled><Ellipsis /></ToolbarIconButton>}
+								<ToolbarIconButton
+									label={panels.sessionPanelOpen ? "收起会话信息" : "展开会话信息"}
+									aria-expanded={panels.sessionPanelOpen}
+									disabled={!navigation.canSubmit && !offline}
+									onClick={() => {
+										panels.setSessionPanelOpen(!panels.sessionPanelOpen);
+										if (panels.sessionPanelOpen) restoreFocus();
+									}}
+								><PanelRight /></ToolbarIconButton>
+							</Toolbar.Root>
 						</header></RegionBoundary>
 						<div className="conversation-canvas">
 						<AnimatePresence initial={false}>
@@ -172,16 +160,13 @@ export function App() {
 						{auth.auth && session && <Reveal key="auth"><AuthBanner auth={auth.auth} url={auth.authUrl} deviceCode={auth.deviceCode} send={session.send} error={auth.error} onError={auth.setError} /></Reveal>}
 						</AnimatePresence>
 						<div className="transcript-shell">
-						<div className="transcript" ref={transcript.scroll} onScroll={transcript.onScroll} onClickCapture={transcript.onClickCapture} onWheel={transcript.onWheel} onTouchStart={transcript.onTouchStart} onPointerDown={transcript.onPointerDown} onKeyDown={transcript.onKeyDown}>
-							<div className="transcript-content" ref={transcript.content} key={sessionId ?? "loading"}>
-								{transcript.highlight && <FeedbackHighlight key={transcript.highlight.key} style={transcript.highlight.bounds} />}
-								<RegionBoundary scope="messages">
-									{content.state === "placeholder" ? <ConversationPlaceholder content={content} setError={navigation.setError} />
-										: <SessionConversation key={content.snapshot.sessionId} session={content} navigation={navigation} editor={editor} config={config} panels={panels} showWelcome={showWelcome} startup={startup}
+						<TranscriptViewport transcript={transcript} sessionId={sessionId ?? null} onLatest={() => { if (!preview) setLocation(undefined); }}>
+							<RegionBoundary scope="messages">
+								{content.state === "placeholder" ? <ConversationPlaceholder content={content} setError={navigation.setError} />
+									: <SessionConversation key={content.snapshot.sessionId} session={content} navigation={navigation} editor={editor} config={config} panels={panels} showWelcome={showWelcome} startup={startup}
 										clearLocation={() => setLocation(undefined)} transcript={transcript} />}
-								</RegionBoundary>
-							</div>
-						</div>
+							</RegionBoundary>
+						</TranscriptViewport>
 						<div className="conversation-resize-track" aria-label="对话宽度调整" onPointerMove={(event) => {
 							const track = event.currentTarget;
 							track.style.setProperty("--resize-y", `${event.clientY - track.getBoundingClientRect().top}px`);
@@ -192,11 +177,6 @@ export function App() {
 									return { value: transcript.content.current?.getBoundingClientRect().width ?? 0, min: max * 0.4, max, scale: edge === "left" ? -2 : 2 };
 								}} />)}
 						</div>
-						<AnimatePresence initial={false}>
-						{transcript.showLatest && <Fade className="jump-latest-region"><Button variant="outline" size="sm" className="jump-latest floating-surface" onClick={() => { if (!preview) setLocation(undefined); transcript.toLatest(); }}>
-							<ArrowDown />回到最新
-						</Button></Fade>}
-						</AnimatePresence>
 						</div>
 						{offline && <Feedback variant="banner" tone="warning" message={`${protocol} 未连接，当前仅可查看已保存的历史。${offline.connectionError}`}>
 							<Button variant="outline" size="sm" disabled={!connection.connected || connection.navigating} onClick={() => {
@@ -217,7 +197,7 @@ export function App() {
 						const min = Math.min(12 * rem, available * 0.4);
 						return { value: sidebar?.getBoundingClientRect().width ?? 0, min, max: Math.max(min, available - Math.min(20 * rem, available * 0.45) - 8), scale: -1 };
 					}} />
-					<aside className="session-sidebar" aria-label="会话信息" data-open={panels.sessionPanelOpen} inert={!panels.sessionPanelOpen} aria-hidden={!panels.sessionPanelOpen}>
+					<aside className="session-sidebar" data-focus-region aria-label="会话信息" data-open={panels.sessionPanelOpen} inert={!panels.sessionPanelOpen} aria-hidden={!panels.sessionPanelOpen}>
 						{session && <RegionBoundary scope="session-sidebar" key={sessionId}><SessionInspector session={session} panels={panels} workspace={navigation} locate={locate} /></RegionBoundary>}
 					</aside>
 					</div>
@@ -225,27 +205,28 @@ export function App() {
 			</Sheet>
 			<AnimatePresence mode="wait">
 			{panel?.kind === "settings" ? <RegionBoundary scope="settings" inline={false} key="settings" onFailure={panels.closePanel}>
-				<SettingsDialog ref={panelContent} close={panels.closePanel} initialCategory={panel.category} session={ready} guiConfig={config.document} dispatch={navigation.globalSend} globalQuery={navigation.globalQuery} disabled={!navigation.canChangeSession} connected={connection.connected} refreshGuiConfig={config.refresh} restoreFocus={restoreFocus} />
+				<SettingsDialog ref={panelContent} close={panels.closePanel} session={ready} guiConfig={config.document} dispatch={navigation.globalSend} globalQuery={navigation.globalQuery} disabled={!navigation.canChangeSession} connected={connection.connected} refreshGuiConfig={config.refresh} restoreFocus={restoreFocus} />
 			</RegionBoundary> : panel && session?.state === "ready" && (
-				<RegionBoundary scope="panel" inline={false} key={`${session.target.id}:${panel.kind}`} onFailure={panels.closePanel}><GuiQueryContext value={session.query}><Panel
-					ref={panelContent}
-					restoreFocus={restoreFocus}
-					panel={panel}
-					snapshot={session.snapshot}
-					sessionList={<SessionHistory cwd={navigation.cwd} sessionRows={navigation.sessionRows} sessions={navigation.sessions} sessionsLoading={navigation.sessionsLoading}
-						refreshSessions={navigation.refreshSessions} send={navigation.globalSend} connected={connection.connected} close={panels.closePanel} full />}
-					send={session.send}
-					canSubmit={navigation.canSubmit}
-					close={panels.closePanel}
-				/></GuiQueryContext></RegionBoundary>
+				<RegionBoundary scope="panel" inline={false} key={`${session.target.id}:${panel.kind}`} onFailure={panels.closePanel}><Panel
+					ref={panelContent} restoreFocus={restoreFocus} close={panels.closePanel}
+					panel={panel} snapshot={session.snapshot} send={session.send} canSubmit={navigation.canSubmit}
+				/></RegionBoundary>
 			)}
 			</AnimatePresence>
 			<AnimatePresence mode="wait">
-			{session && dialog && <RegionBoundary scope="dialog" inline={false} key={dialog.id}><GuiQueryContext value={session.query}>
-				<Dialog restoreFocus={restoreFocus} dialog={dialog} send={session.send} />
-			</GuiQueryContext></RegionBoundary>}
+			{session && dialog && <RegionBoundary scope="dialog" inline={false} key={dialog.id}>
+				<Dialog restoreFocus={restoreFocus} dialog={dialog} send={session.send} reveal={() => session.query({ query: "approvalDetails", id: dialog.id })} />
+			</RegionBoundary>}
 			</AnimatePresence>
 			</StartupEntranceContext></ImagePreviewProvider>
 		</TooltipProvider></NotificationErrorContext>
 	);
+}
+
+function ConnectionStatus({ label, spinning, summary }: ReturnType<typeof conversationStatus>) {
+	const state = useSummaryLabel(summary ?? false) ?? label;
+	return <div role="status" className="connection-status" data-state={label}>
+		<MorphIcon icon={spinning ? LoaderCircle : StatusDot} spring="smooth" size="1em" className={spinning ? "animate-spin" : undefined} />
+		<Crossfade value={state} />
+	</div>;
 }

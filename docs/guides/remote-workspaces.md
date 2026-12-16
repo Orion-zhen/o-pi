@@ -14,7 +14,7 @@ Host devbox
     User alice
 ```
 
-如需指定端口、IPv6 地址或密钥，在同一段配置中设置。更换主机或登录用户时请使用新别名，以免沿用原工作区的会话和信任设置。也可在 Web 或 Desktop 的“设置 → 系统与扩展 → SSH 配置”中编辑 `Host` 段。保存时，宿主运行 `ssh -G`，按 `localhost` 求值草稿而不建立连接。OpenSSH 报错时保留草稿，不覆盖原文件。检查期间可能执行匹配的 `Match exec`。
+如需指定端口、IPv6 地址或密钥，在同一段配置中设置。更换主机或登录用户时请使用新别名，以免沿用原工作区的会话和信任设置。也可在 Web 或 Desktop 的“设置 → 系统管理 → SSH 配置”中编辑 `Host` 段。保存时，宿主运行 `ssh -G`，按 `localhost` 求值草稿而不建立连接。OpenSSH 报错时保留草稿，不覆盖原文件。检查期间可能执行匹配的 `Match exec`。
 
 先用 `ssh devbox` 登录，核对主机密钥，然后退出。opi 需要非交互认证。Linux 和 macOS 远端还需要绝对路径 `$HOME` 和 `PATH` 中的 `bash`。Windows 远端只用模型的 PowerShell 工具时无需安装 Bash。
 
@@ -28,9 +28,9 @@ ssh devbox 'chmod 755 ~/.local/bin/opi-remote-worker.new && mv ~/.local/bin/opi-
 ssh -o BatchMode=yes devbox 'command -v opi-remote-worker && command -v bash'
 ```
 
-单文件程序无需 Node.js 或 Bun。其他平台请替换[构建目标](../reference/runtime/build.md#交叉编译)和产物路径。Windows 将 `opi-remote-worker.exe` 放入登录用户的 `PATH`。不指定 `--target` 时构建宿主平台，产物在 `dist/remote-worker/`。
+单文件程序无需 Node.js 或 Bun。其他平台请替换[构建目标](../reference/development/build.md#交叉编译)和产物路径。Windows 将 `opi-remote-worker.exe` 放入登录用户的 `PATH`。不指定 `--target` 时构建宿主平台，产物在 `dist/remote-worker/`。
 
-如果远端已有 Node 或 Bun，也可安装[不含运行时的归档](../reference/runtime/build.md#使用系统运行时)。远端需要能解压 zstd 的 tar。更新前先关闭使用旧 worker 的工作区：
+如果远端已有 Node 或 Bun，也可安装[不含运行时的归档](../reference/development/build.md#使用系统运行时)。远端需要能解压 zstd 的 tar。更新前先关闭使用旧 worker 的工作区：
 
 ```bash
 bun run tar:remote-worker --target linux-x64
@@ -49,24 +49,26 @@ bun run build:remote-worker --target linux-x64
 wsl -d Ubuntu --exec sudo install -m 755 dist/linux-x64/remote-worker/opi-remote-worker /usr/local/bin/opi-remote-worker
 ```
 
-ARM64 或 musl 发行版请替换构建目标和产物路径。也可使用[依赖发行版内 Node 或 Bun 的构建](../reference/runtime/build.md#使用系统运行时)。
+ARM64 或 musl 发行版请替换构建目标和产物路径。也可使用[依赖发行版内 Node 或 Bun 的构建](../reference/development/build.md#使用系统运行时)。
 
 ## 打开项目
 
 | 入口 | SSH 主机 | WSL 发行版 |
 | --- | --- | --- |
-| CLI/TUI | `opi --ssh devbox:~/repo/app` | `opi --wsl Ubuntu:~/repo/app` |
+| TUI | `opi --ssh devbox:~/repo/app` | `opi --wsl Ubuntu:~/repo/app` |
 | Web | `opi-web --cwd ssh://devbox:~/repo/app` | `opi-web --cwd wsl://Ubuntu:~/repo/app` |
 | Desktop | `opi-desktop --workspace ssh://devbox:~/repo/app` | `opi-desktop --workspace wsl://Ubuntu:~/repo/app` |
 
-路径由目标系统解析。省略路径或填写 `~` 会打开登录用户的主目录。`repo/app` 和 `~/repo/app` 都从该目录算起。绝对路径使用目标系统的格式，如 `/srv/app` 或 `opi --ssh "winbox:C:/My Projects/app"`。`ssh://devbox/srv/app` 指向绝对路径 `/srv/app`。
+TUI 的 `--ssh`、`--wsl` 和 `--cwd` 只能选一个。`--wsl` 仅在 Windows 上可用。只传主机别名或发行版名称即可打开主目录，例如 `opi --ssh devbox` 或 `opi --wsl Ubuntu`。
+
+路径由目标系统解析。省略路径或填写 `~` 会打开登录用户的主目录。`repo/app` 和 `~/repo/app` 都从该目录算起。绝对路径使用目标系统的格式，如 `/srv/app` 或 `ssh://winbox:C:/My Projects/app`。`ssh://devbox/srv/app` 指向绝对路径 `/srv/app`。
 
 在 Web 或 Desktop 的工作区选择器中，打开“远程”→“连接远程工作区”。默认方式为 SSH，填写主机别名。Windows 宿主还可选择 WSL，填写发行版名称。输入远端路径后点击“连接”。文件预览见[工作区与文件](../reference/gui/workspace.md)。
 
-TUI 中可以用 `!pwd` 核对位置。手动 `!` 始终使用目标系统的 Bash，未安装 Bash 时不会改用 PowerShell。模型凭据和审批留在宿主。项目的 `AGENTS.md` 无需信任即可进入上下文，自动加载项目技能和系统提示词则需要项目信任。第三方扩展仍可访问宿主文件，只启用你信任的扩展。
+模型凭据和审批留在宿主。项目的 `AGENTS.md` 无需信任即可进入上下文，自动加载项目技能和系统提示词则需要项目信任。
 
 ## 继续会话
 
-CLI 和 GUI 共用宿主保存的会话。要恢复某次会话，可复制 TUI 退出时打印的命令。要继续同一工作区最近的会话，按连接方式运行 `opi --ssh devbox:~/repo/app --continue` 或 `opi --wsl Ubuntu:~/repo/app --continue`。
+在 Web 或 Desktop 的会话列表中选择远程会话即可继续。打开历史会话时，宿主会自动重新连接对应的工作区。
 
-如果写文件或执行命令时断线，先检查远端结果再决定是否重试。opi 不会自动重放写入，也不会改在宿主执行。各工具的执行位置、配置来源和会话目录见[远程工作区参考](../reference/remote-workspaces/README.md)。
+如果写文件或执行命令时断线，先检查远端结果再决定是否重试。opi 不会自动重放写入，也不会改在宿主执行。各工具的执行位置、配置来源和会话目录见[远程工作区参考](../reference/remote-worker.md)。

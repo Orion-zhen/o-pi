@@ -1,25 +1,25 @@
+import { editJsonc } from "@/forms/config-text.ts";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Plus } from "lucide-react";
-import type { Query } from "../../../../shared/protocol/queries.ts";
-import { editModelsDocument, parseServiceDraft, serviceDraftChanged } from "./service-draft.ts";
-import { emptyModelsDocument } from "../../../../../harness/model-services/document.ts";
-import { createModelsValidator } from "../../../../../harness/model-services/validation.ts";
+import type { Query } from "../../../../../protocol/queries.ts";
+import { parseServiceDraft, serviceDraftChanged, type ChangeConfig } from "./service-draft.ts";
+import { emptyModelsDocument } from "../../../../../harness/models/config/document.ts";
+import { createModelsValidator } from "../../../../../harness/models/config/validation.ts";
 import type { ConfigCommand } from "@/connection/connection.ts";
-import type { ModelServicesDocument } from "../../../../shared/config/model-services.ts";
+import type { ModelServicesDocument } from "../../../../../protocol/config/model-services.ts";
 import { ConfigDocument } from "@/forms/config-document.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { SettingsHeading, SettingsSourceButton } from "@/forms/settings-controls.tsx";
-import { configDraftText } from "@/forms/use-config-draft.ts";
 import { useTextConfigDraft } from "@/forms/use-text-config-draft.ts";
-import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
+import { useSettingsDraft } from "@/forms/drafts.tsx";
 import { AddServiceItem } from "./add-service-item.tsx";
 import type { DraftProvider } from "./model-settings.ts";
 import { ServiceItem } from "./service-item.tsx";
-import { ModelApiChoicesContext } from "./service-fields.tsx";
+import { CostResetContext } from "./service-cost.tsx";
 import type { CatalogSession } from "./use-service-catalog.ts";
 import "./model-services.css";
 
@@ -35,9 +35,8 @@ export function ModelServicesSettings({ globalQuery, ...props }: Props) {
 }
 
 function ModelServicesEditor({ initial, send, disabled, session }: Omit<Props, "globalQuery"> & { initial: ModelServicesDocument }) {
-	const editor = useTextConfigDraft(configDraftText(initial.content, emptyModelsDocument));
+	const editor = useTextConfigDraft(initial.content, emptyModelsDocument);
 	const { document, draft } = editor;
-	const { saving } = useSettingsState();
 	const [adding, setAdding] = useState(false);
 	const addButton = useRef<HTMLButtonElement>(null);
 	const cancel = () => { setAdding(false); addButton.current?.focus(); };
@@ -47,18 +46,17 @@ function ModelServicesEditor({ initial, send, disabled, session }: Omit<Props, "
 	const parsed = useMemo(() => draft === document.content ? saved : parseServiceDraft(draft, validate), [draft, document.content, saved, validate]);
 	const dirty = useMemo(() => draft !== document.content
 		&& (editor.sourceEdited || serviceDraftChanged(saved.value, parsed.value)), [document, draft, editor.sourceEdited, saved, parsed.value]);
-	const blocked = disabled || saving;
 	const invalid = !parsed.value;
 	const [sourceView, setSource] = useState(invalid);
+	const [resetKey, setResetKey] = useState(0);
 
 	async function save() {
-		return editor.save(draft, async (document, content) => {
-			await send({ action: "saveModelServices", original: document.original, content });
-			return configDraftText(content, emptyModelsDocument);
-		});
+		await send({ action: "saveModelServices", original: document.original, content: draft });
+		editor.markSaved();
 	}
 	function discard() {
 		editor.discard();
+		setResetKey((key) => key + 1);
 		if (!saved.value) setSource(true);
 		setAdding(false);
 	}
@@ -67,12 +65,13 @@ function ModelServicesEditor({ initial, send, disabled, session }: Omit<Props, "
 		setSource(!sourceView);
 		setAdding(false);
 	}
+	const edit: ChangeConfig = (path, value) => editor.change((current) => editJsonc(current, path, value));
 	function addService(id: string) {
-		editor.change((current) => editModelsDocument(current, ["providers", id], { baseUrl: "", api: "" }));
+		edit(["providers", id], { baseUrl: "", api: "" });
 		setExpanded(id);
 		setAdding(false);
 	}
-	useSettingsDraft("modelServices", {
+	const blocked = useSettingsDraft("modelServices", {
 		title: "模型服务", blocked: disabled,
 		plan: !dirty ? { state: "clean" } : invalid ? { state: "invalid" } : { state: "ready", save }, discard,
 	});
@@ -85,19 +84,20 @@ function ModelServicesEditor({ initial, send, disabled, session }: Omit<Props, "
 			{!sourceView && <Button ref={addButton} variant="outline" size="sm" disabled={blocked} aria-expanded={adding} onClick={() => setAdding(!adding)}><Plus />添加服务</Button>}
 			<SettingsSourceButton file={initial.path} source={sourceView} disabled={blocked || sourceView && invalid} onClick={toggleSource} />
 		</SettingsHeading>
-		<div className="settings-section"><ModelApiChoicesContext value={initial.apis}>
+		<div className="settings-section">
 			{sourceView ? <SourceEditor file={initial.path} label="模型服务 JSON" value={draft} disabled={blocked} onChange={editor.changeSource} /> : <>
 				<AnimatePresence initial={false}>{adding && <Reveal key="add">
 					<AddServiceItem label="服务 ID" existing={Object.keys(providers)} disabled={blocked} cancel={cancel} add={addService} />
 				</Reveal>}</AnimatePresence>
-				<div className="model-service-list"><AnimatePresence initial={false}>
+				<CostResetContext value={resetKey}><div className="model-service-list"><AnimatePresence initial={false}>
 					{services.map(([id, config]) => <ServiceItem key={id} id={id} config={config} disabled={blocked}
 						open={expanded === id} setOpen={(open) => setExpanded(open ? id : undefined)}
-						savedConfig={saved.document?.providers[id]} session={session} changeDraft={editor.change} />)}
-				</AnimatePresence></div>
+						savedConfig={saved.document?.providers[id]} session={session} apis={initial.apis}
+						change={(path, value) => edit(["providers", id, ...path], value)} />)}
+				</AnimatePresence></div></CostResetContext>
 				<Feedback message={!services.length && !adding ? "暂无服务" : ""} />
 			</>}
 			<Feedback message={parsed.error} tone="error" />
-		</ModelApiChoicesContext></div>
+		</div>
 	</section>;
 }

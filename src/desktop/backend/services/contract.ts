@@ -1,5 +1,5 @@
 export type ServiceRequest =
-	| { kind: "spawn"; args: string[]; cwd: string; env: NodeJS.ProcessEnv }
+	| { kind: "spawn"; cwd: string; env: NodeJS.ProcessEnv }
 	| { kind: "proxy"; url: string }
 	| { kind: "websocket"; url: string; options: SocketOptions };
 

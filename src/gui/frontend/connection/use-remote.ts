@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { LatestRequest, type Remote } from "./latest-request.ts";
-export type { Remote } from "./latest-request.ts";
+import { LatestRequest, type Remote } from "../../../client/latest-request.ts";
+export type { Remote } from "../../../client/latest-request.ts";
 
 type Load<T> = () => Promise<T>;
 

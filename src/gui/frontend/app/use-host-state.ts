@@ -1,80 +1,72 @@
-import { useState, useSyncExternalStore } from "react";
-import type { GuiSessionActivity, GuiSessionInfo, GuiWorkspaceInfo } from "../../shared/protocol/state.ts";
-import type { GuiEvent } from "../../shared/protocol/events.ts";
+import { useRef, useState } from "react";
+import type { SessionActivity, WorkspaceInfo } from "../../../protocol/session-snapshot.ts";
+import type { SessionInfo } from "../../../harness/session/history/types.ts";
+import type { ReportKind } from "../../../protocol/actions.ts";
+import type { ClientEvent } from "../../../protocol/events.ts";
 import { SessionViews } from "@/features/sessions/session-views.ts";
-
 import type { SessionState } from "@/features/sessions/session-state.ts";
 
-interface HostState {
-	remoteProtocols: Extract<GuiEvent, { type: "remoteProtocols" }>["value"];
-	startupError: string | null;
-	selection: SessionState | null;
-	activities: GuiSessionActivity[];
-	sessions: GuiSessionInfo[] | undefined;
-	workspaceRoot: string;
-	workspaces: GuiWorkspaceInfo[];
-}
-
-/** 在事件入口确定归属，下游只读取当前会话的数据。 */
-class HostStore {
-	readonly views = new SessionViews();
-	private state: HostState = { startupError: null, selection: null, activities: [], sessions: undefined, workspaceRoot: "", workspaces: [], remoteProtocols: [] };
-	private listeners = new Set<() => void>();
-	read = () => this.state;
-	subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
-	receive = (event: GuiEvent) => {
-		const state = this.state;
-		const selected = state.selection;
+export function useHostState() {
+	const [views] = useState(() => new SessionViews());
+	const [startupError, setStartupError] = useState<string | null>(null);
+	const [workspaceRoot, setWorkspaceRoot] = useState("");
+	const [remoteProtocols, setRemoteProtocols] = useState<Extract<ClientEvent, { type: "remoteProtocols" }>["value"]>([]);
+	const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([]);
+	const [activities, setActivities] = useState<SessionActivity[]>([]);
+	const [sessions, setSessions] = useState<SessionInfo[]>();
+	const [selection, setSelection] = useState<SessionState | null>(null);
+	// 同一帧可先切换会话再到达多条事件，不能等 React 重新渲染后才更新归属。
+	const current = useRef(selection);
+	function select(next: SessionState | null) {
+		current.current = next;
+		setSelection(next);
+	}
+	function receive(event: ClientEvent, report: ReportKind | undefined) {
+		const selected = current.current;
 		switch (event.type) {
-			case "startupError": this.state = { ...state, startupError: event.message }; break;
+			case "startupError": setStartupError(event.message); break;
+			case "workspaceRoot": setStartupError(null); setWorkspaceRoot(event.path); break;
+			case "activity": setActivities(event.value); break;
+			case "sessions": setSessions(event.value); break;
+			case "remoteProtocols": setRemoteProtocols(event.value); break;
+			case "workspaces": setWorkspaces(event.value); break;
 			case "selected":
-				this.state = { ...state, selection: event.session ? {
-					state: "loading", target: event.session, view: this.views.open(event.session, event.draftFrom), snapshot: null,
+				select(event.session ? {
+					state: "loading", target: event.session, view: views.open(event.session, event.draftFrom), snapshot: null,
 					dialogs: [], notices: [], stats: undefined, telemetry: undefined,
-				} : null };
+				} : null);
 				break;
-			case "offlineHistory":
-				if (!selected || selected.target.id !== event.value.sessionId) return;
-				this.state = { ...state, selection: { ...selected, state: "offline", snapshot: event.value } };
-				break;
-			case "snapshot":
-				if (!selected || event.value !== null && event.value.sessionId !== selected.target.id) return;
-				this.state = { ...state, selection: event.value
-					? { ...selected, state: "ready", snapshot: event.value }
-					: { ...selected, state: "loading", snapshot: null } };
-				break;
-			case "sessionStats":
-			case "telemetry":
-				if (!selected || event.sessionId !== selected.target.id) return;
-				this.state = { ...state, selection: event.type === "sessionStats" ? { ...selected, stats: event.value } : { ...selected, telemetry: event.value } };
-				break;
-			case "dialogs":
-			case "notices":
-				if (!selected) return;
-				this.state = { ...state, selection: event.type === "dialogs" ? { ...selected, dialogs: event.value } : { ...selected, notices: event.value } };
-				break;
-			case "activity": this.state = { ...state, activities: event.value }; break;
-			case "sessions": this.state = { ...state, sessions: event.value }; break;
-			case "workspaceRoot": this.state = { ...state, startupError: null, workspaceRoot: event.path }; break;
-			case "remoteProtocols": this.state = { ...state, remoteProtocols: event.value }; break;
-			case "workspaces": this.state = { ...state, workspaces: event.value }; break;
 			case "sessionsDeleted": {
 				const ids = new Set(event.ids), paths = new Set(event.paths);
-				this.state = { ...state,
-					activities: state.activities.filter((item) => !ids.has(item.sessionId)),
-					sessions: state.sessions?.filter((item) => !paths.has(item.path)),
-					selection: selected && (ids.has(selected.target.id) || paths.has(selected.target.path)) ? null : selected,
-				};
+				setActivities(items => items.filter(item => !ids.has(item.sessionId)));
+				setSessions(items => items?.filter(item => !paths.has(item.path)));
+				if (selected && (ids.has(selected.target.id) || paths.has(selected.target.path))) select(null);
 				break;
 			}
-			default: return;
+			default: {
+				const next = selected && updateSession(selected, event, report);
+				if (next) select(next);
+			}
 		}
-		for (const listener of this.listeners) listener();
-	};
+		return current.current?.target.id;
+	}
+	const host = { startupError, workspaceRoot, remoteProtocols, workspaces, activities, sessions, selection };
+	return { host, views, receive };
 }
 
-export function useHostState() {
-	const [store] = useState(() => new HostStore());
-	const state = useSyncExternalStore(store.subscribe, store.read);
-	return { host: state, receive: store.receive, views: store.views, current: store.read };
+function updateSession(session: SessionState, event: ClientEvent, report: ReportKind | undefined): SessionState | undefined {
+	const { id } = session.target;
+	switch (event.type) {
+		case "offlineHistory":
+			if (event.value.sessionId === id) return { ...session, state: "offline", snapshot: event.value };
+			break;
+		case "snapshot":
+			if (!event.value) return { ...session, state: "loading", snapshot: null };
+			if (event.value.sessionId === id) return { ...session, state: "ready", snapshot: event.value };
+			break;
+		case "sessionStats": if (event.type === report && event.sessionId === id) return { ...session, stats: event.value }; break;
+		case "telemetry": if (event.type === report && event.sessionId === id) return { ...session, telemetry: event.value }; break;
+		case "dialogs": return { ...session, dialogs: event.value };
+		case "notices": return { ...session, notices: event.value };
+	}
 }

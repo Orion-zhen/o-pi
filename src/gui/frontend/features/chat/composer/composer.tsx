@@ -1,5 +1,5 @@
-import { isRemoteLocation } from "../../../../../harness/remote-workspaces/connections/target.ts";
-import { useEffect, useId, useRef, useState } from "react";
+import { isRemoteLocation } from "../../../../../harness/workspace/remote/connections/target.ts";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type Ref, type RefObject } from "react";
 import { Toolbar } from "radix-ui";
 import { resize } from "motion";
 import { AnimatePresence, motion, type MotionStyle } from "motion/react";
@@ -16,15 +16,15 @@ import { Hint } from "@/ui/tooltip.tsx";
 import { ToolbarIconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
-import { Textarea } from "@/ui/textarea.tsx";
+import { Textarea } from "@/ui/input.tsx";
 import { InputHistory } from "./input-history.tsx";
 import { SendButton } from "./send-button.tsx";
-import type { Ref, RefObject } from "react";
-import type { GuiPreferences } from "../../../../shared/config/preferences.ts";
+import type { GuiPreferences } from "../../../../../protocol/config/preferences.ts";
 import type { ReadySession } from "@/features/sessions/session-state.ts";
-import type { GuiPanel } from "../../../../shared/protocol/state.ts";
+import { parseShellCommand } from "../../../../../harness/context/commands.ts";
+import { canResumeSession, interruptAction } from "../../../../../client/interrupt.ts";
+import { toolStatus } from "../../../../../client/tool-status.ts";
 import type { SessionViews } from "@/features/sessions/session-views.ts";
-import { useSessionDraft } from "@/features/sessions/use-session-draft.ts";
 import { ModelControls } from "@/features/models/model-controls.tsx";
 import { modelSetup } from "@/features/models/model-setup.ts";
 import { ContextUsage } from "./context-usage.tsx";
@@ -33,35 +33,38 @@ import { useComposerQueries } from "./use-composer-queries.ts";
 import { useFileDrop } from "./use-file-drop.ts";
 import { useAttachments } from "./use-attachments.ts";
 import { AttachmentPreviews } from "./attachment-previews.tsx";
-import { fileReference, trailingFileReference } from "../../../../shared/file-reference.ts";
+import { fileReference, trailingFileReference } from "../../../../../client/file-reference.ts";
+
+function watchToolbarLayout(element: HTMLDivElement | null) {
+	if (element) return resize(element, () => {
+		element.querySelector<HTMLElement>(":focus-visible")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	});
+}
 
 interface ComposerControls {
 	connected: boolean;
 	canSubmit: boolean;
 	workspaceMissing: boolean;
-	setPanel: (panel: GuiPanel | undefined) => void;
+	setPanel: (panel: { kind: "model" | "tools" | "auth" }) => void;
 	editor: RefObject<HTMLTextAreaElement | null>;
 	views: SessionViews;
 }
-export function Composer({ ref, style, gui, session, contextCount, preferences, onSubmit, referenceVersion = 0 }: {
+export function Composer({ ref, style, gui, session, contextCount, preferences, onSubmit, referenceVersion }: {
 	ref: Ref<HTMLElement>; style: MotionStyle; gui: ComposerControls; session: ReadySession; contextCount: number;
-	preferences: GuiPreferences | undefined; onSubmit: () => void; referenceVersion?: number;
+	preferences: GuiPreferences | undefined; onSubmit: () => void; referenceVersion: number;
 }) {
 	const { view, snapshot, send, query } = session;
-	const { draft, setDraft, images, setImages, files, setFiles, behavior, setBehavior } = useSessionDraft(view, gui.views);
+	const { connected, editor, views } = gui;
+	const subscribe = useCallback((listener: () => void) => views.subscribe(view, listener), [views, view]);
+	const { text: draft, images, files, behavior } = useSyncExternalStore(subscribe, () => view.draft);
+	const setDraft = (text: string) => views.update(view, () => ({ text }));
 	const initialReferenceVersion = useRef(referenceVersion);
 	const running = snapshot.running;
-	const commandMode = draft.startsWith("!");
-	const commandLabel = draft.startsWith("!!") ? "执行命令且不加入模型上下文" : "执行命令";
-	const codemode = snapshot.modelTools.includes("codemode");
-	const toolCount = codemode ? snapshot.tools.filter((tool) => tool.name !== "codemode"
-		&& (tool.callable || tool.exposure === "model-only" && tool.enabled)).length : snapshot.modelTools.length;
-	const mcpEnabled = snapshot.tools.some((tool) => tool.mcp && tool.enabled);
+	const shell = parseShellCommand(draft);
+	const commandMode = !!shell;
+	const commandLabel = shell?.excludeFromContext ? "执行命令且不加入模型上下文" : "执行命令";
+	const { codemode, toolCount, mcpEnabled } = toolStatus(snapshot);
 	const toolIcon = codemode ? CodeXml : mcpEnabled ? Blocks : Wrench;
-	const {
-		connected,
-		editor,
-	} = gui;
 	const [error, setError] = useState("");
 	const reportError = (error: unknown) => setError(error instanceof Error ? error.message : String(error));
 	const [inputHeight, setInputHeight] = useState<number>();
@@ -70,17 +73,19 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 	}, [editor]);
 	const { active: activeSuggestion, enterSuggestions, ...suggestions } = useSuggestionNavigation(editor);
 	const suggestionHighlight = useId();
-	const { argumentChoices, fileChoices, requestFiles, error: queryError } = useComposerQueries({
-		draft, connected, send, query,
-	});
+	const { argumentChoices, fileChoices, requestFiles, error: queryError } = useComposerQueries({ draft, connected, query });
 	const upload = useRef<HTMLInputElement>(null);
 	const fileDrop = useFileDrop();
-	const { attach, pending: attaching } = useAttachments(view, gui.views, setError);
+	const { attach, pending: attaching } = useAttachments(view, views, setError);
 	const hasContent = Boolean(draft.trim() || images.length || files.length);
-	const canPrompt = gui.canSubmit && !gui.workspaceMissing && hasContent && !attaching;
+	const ready = gui.canSubmit && !gui.workspaceMissing && !attaching;
+	const resume = ready && !hasContent && canResumeSession(snapshot);
+	const canPrompt = resume || ready && hasContent;
 	const setup = modelSetup(snapshot);
 	const queuedCount = snapshot.queue.steering.length + snapshot.queue.followUp.length;
-	const stopping = snapshot.compacting || running && (!hasContent || snapshot.remoteDisconnected);
+	const interrupt = running && (!hasContent || !snapshot.canSubmit || snapshot.compacting) ? interruptAction(snapshot) : undefined;
+	const stopMode = snapshot.compacting ? (snapshot.compacting.kind === "branchSummary" ? "stop-summary" : "stop-compaction")
+		: interrupt === "pause" ? "pause" : "stop";
 	const steering = behavior === "steer";
 	const behaviorIcon = steering ? CornerUpRight : ListEnd;
 	const behaviorLabel = steering ? "Steering" : "Follow-up";
@@ -91,12 +96,17 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 			return;
 		}
 		setError("");
-		gui.views.update(view, (current) => ({ ...current, text: "", images: [], files: [] }));
+		if (resume) {
+			onSubmit();
+			void send({ action: "resume" }).catch(reportError);
+			return;
+		}
+		views.update(view, () => ({ text: "", images: [], files: [] }));
 		onSubmit();
 		void send({ action: "prompt", text: draft, images: images.map(({ id, ...image }) => image),
 			files: files.map(({ name, text }) => ({ name, text })), behavior }).catch((error: unknown) => {
 			reportError(error);
-			gui.views.update(view, (current) => ({ ...current,
+			views.update(view, (current) => ({
 				text: current.text || draft,
 				images: current.images.length ? current.images : images,
 				files: [...files, ...current.files],
@@ -111,16 +121,25 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 			if (drop.kind === "cancel") return;
 			if (drop.kind === "workspace") { await send({ action: "workspace", path: drop.path }); return; }
 			const references = drop.references.map((path) => fileReference(path)).join("");
-			if (references) setDraft((text) => `${text}${text && !/\s$/.test(text) ? " " : ""}${references}`);
+			if (references) views.appendReference(view, references);
 			if (drop.attachments.length) await attach(files.filter((_, index) => drop.attachments.includes(index)));
-		} catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+		} catch (error) { reportError(error); }
 	};
-	const choices =
-		argumentChoices.length === 0 && /^\/\S*$/.test(draft)
-			? snapshot.commands.filter((command) => `/${command.name}`.startsWith(draft))
-			: [];
+	const commands = !argumentChoices.length && /^\/\S*$/.test(draft)
+		? snapshot.commands.filter(({ name }) => `/${name}`.startsWith(draft)) : [];
+	function suggestion(id: string, label: string, insert: () => string, { description, hint }: {
+		description?: string | undefined; hint?: string | undefined;
+	}) {
+		return <li key={id}><Hint content={hint}><Button variant="ghost" tabIndex={-1} data-suggestion={id}
+			className={description === undefined ? "animated-background-target" : "suggestion-command animated-background-target"}
+			onClick={() => { setDraft(insert()); editor.current?.focus(); }}>
+			<AnimatedBackground active={activeSuggestion === id} layoutId={suggestionHighlight} />
+			<span className="suggestion-label">{label}</span>
+			{description !== undefined && <span className="suggestion-description">{description}</span>}
+		</Button></Hint></li>;
+	}
 	return (
-		<motion.footer className="composer" ref={ref} style={style}>
+		<motion.footer className="composer" data-focus-region ref={ref} style={style}>
 			<Feedback compact message={gui.workspaceMissing ? "工作目录不存在，无法发送消息。已保存的会话可在会话操作中复制到别处。" : ""} tone="warning" />
 			<AnimatePresence initial={false}>
 			{setup && contextCount > 0 && <Reveal><div className="flex flex-wrap items-center justify-center gap-2 pb-2 text-sm text-muted-foreground" role="status">
@@ -147,6 +166,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 					<Feedback compact message={error} tone="error" />
 					<Feedback compact message={queryError} tone="warning" />
 					<Feedback message={attaching ? "正在处理附件…" : ""} />
+					<Feedback compact message={snapshot.pausing ? "暂停中，等待当前操作完成。点击停止可立即中断。" : ""} />
 				</div>
 				<AnimatePresence initial={false}>
 				{queuedCount > 0 && (
@@ -154,80 +174,33 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 				)}
 				</AnimatePresence>
 				<AttachmentPreviews images={images} files={files}
-					removeImage={(id) => setImages((images) => images.filter((image) => image.id !== id))}
-					removeFile={(id) => setFiles((files) => files.filter((file) => file.id !== id))} />
+					removeImage={(id) => views.update(view, ({ images }) => ({ images: images.filter(image => image.id !== id) }))}
+					removeFile={(id) => views.update(view, ({ files }) => ({ files: files.filter(file => file.id !== id) }))} />
 				<AnimatePresence initial={false}>
-				{choices.length + argumentChoices.length + fileChoices.length > 0 && <Reveal>
+				{commands.length + argumentChoices.length + fileChoices.length > 0 && <Reveal>
 				<motion.ul layoutScroll {...suggestions} className="suggestions" aria-label="输入建议">
-					{choices.map((choice) => (
-						<li key={choice.name}>
-							<Button
-								variant="ghost"
-								tabIndex={-1}
-								className="suggestion-command animated-background-target"
-								data-suggestion={`command:${choice.name}`}
-								onClick={() => {
-									setDraft(`/${choice.name} `);
-									editor.current?.focus();
-								}}
-							>
-								<AnimatedBackground active={activeSuggestion === `command:${choice.name}`} layoutId={suggestionHighlight} />
-								<span className="suggestion-label">/{choice.name}</span>
-								<span className="suggestion-description">{choice.description}</span>
-							</Button>
-						</li>
-					))}
-					{argumentChoices.map((item) => (
-						<li key={item.value}>
-							<Button
-								variant="ghost"
-								tabIndex={-1}
-								className={`animated-background-target${item.description ? " suggestion-command" : ""}`}
-								data-suggestion={`argument:${item.value}`}
-								onClick={() => {
-									setDraft(`${draft.replace(/\s.*$/s, "")} ${item.value}`);
-									editor.current?.focus();
-								}}
-							>
-								<AnimatedBackground active={activeSuggestion === `argument:${item.value}`} layoutId={suggestionHighlight} />
-								<span className="suggestion-label">{item.label}</span>
-								{item.description && <span className="suggestion-description">{item.description}</span>}
-							</Button>
-						</li>
-					))}
-					{fileChoices.map((file) => (
-						<li key={file}>
-							<Hint content={file}><Button
-								variant="ghost"
-								tabIndex={-1}
-								className="animated-background-target"
-								data-suggestion={`file:${file}`}
-								onClick={() => {
-									const reference = fileReference(file, file.endsWith("/"));
-									setDraft((text) => text.replace(trailingFileReference, () => reference));
-									editor.current?.focus();
-								}}
-							>
-								<AnimatedBackground active={activeSuggestion === `file:${file}`} layoutId={suggestionHighlight} />
-								<span className="suggestion-label">{file}</span>
-							</Button></Hint>
-						</li>
-					))}
+					{commands.map(({ name, description, origin }) =>
+						suggestion(`command:${name}`, `/${name}`, () => `/${name} `, { description, hint: origin }))}
+					{argumentChoices.map(({ label, value, description }) =>
+						suggestion(`argument:${value}`, label, () => `${draft.replace(/\s.*$/s, "")} ${value}`, { description: description || undefined }))}
+					{fileChoices.map(({ value: file }) => suggestion(`file:${file}`, file, () =>
+						view.draft.text.replace(trailingFileReference, () => fileReference(file, file.endsWith("/"))), { hint: file }))}
 				</motion.ul>
 				</Reveal>}
 				</AnimatePresence>
 				<AnimatePresence initial={false}>
 				{commandMode && <Reveal><div className="composer-command-hint" role="status">
 					<Terminal aria-hidden="true" />
-					<Crossfade value={commandLabel}>{commandLabel}</Crossfade>
+					<Crossfade value={commandLabel} />
 				</div></Reveal>}
 				</AnimatePresence>
 				<motion.div className="composer-input" initial={false} animate={{ height: inputHeight ?? "auto" }} transition={settle}>
 				<Textarea
 					className="message-editor"
+					data-focus-entry
 					ref={editor}
 					aria-label={commandMode ? commandLabel : "消息"}
-					placeholder="描述你的任务，或输入 / 命令、@ 引用文件…"
+					placeholder={resume ? "已暂停，点击继续或发送新指令…" : "描述你的任务，或输入 / 命令、@ 引用文件…"}
 					rows={1}
 					value={draft}
 					onChange={(event) => setDraft(event.target.value)}
@@ -240,14 +213,14 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 					}}
 					onKeyDown={(event) => {
 						if (event.nativeEvent.isComposing || event.shiftKey || event.altKey) return;
-						if (event.key === "Enter" && (event.ctrlKey || event.metaKey || preferences?.sendShortcut === "enter")) {
+						if (event.key === "Enter" && (event.ctrlKey || event.metaKey || preferences?.send_shortcut === "enter")) {
 							event.preventDefault();
 							submit();
 							return;
 						}
-						if (event.ctrlKey || event.metaKey) return;
-						if (event.key === "ArrowDown" || event.key === "ArrowUp") enterSuggestions(event);
-						if (event.key === "Tab" && requestFiles()) event.preventDefault();
+						if (event.key !== "Tab" || event.ctrlKey || event.metaKey) return;
+						enterSuggestions(event);
+						if (!event.defaultPrevented && requestFiles()) event.preventDefault();
 					}}
 				/>
 				<div className="composer-drop-hint" role="status" aria-hidden={fileDrop.state === "idle"}>
@@ -256,7 +229,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 				</div>
 				</motion.div>
 				</div>
-				<div className="composer-bottom">
+				<div className="composer-bottom" ref={watchToolbarLayout}>
 					<Toolbar.Root className="composer-actions" aria-label="消息工具">
 						<ToolbarIconButton label="附件" onClick={() => upload.current?.click()}>
 							<Paperclip />
@@ -272,7 +245,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 								event.target.value = "";
 							}}
 						/>
-						<InputHistory history={snapshot.history} select={setDraft} focusEditor={() => editor.current?.focus()} />
+						<InputHistory history={snapshot.inputHistory} select={setDraft} focusEditor={() => editor.current?.focus()} />
 						<ToolbarIconButton tooltip={`工具 · ${codemode ? "codemode" : "普通模式"}${mcpEnabled ? " · MCP 已启用" : ""}`}
 							disabled={!gui.canSubmit}
 							size="sm"
@@ -287,21 +260,19 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 							tooltip={steering ? "切换为跟进" : "切换为引导"}
 							size="sm"
 							className="message-behavior"
-							onClick={() => setBehavior((current) => current === "steer" ? "followUp" : "steer")}
+							onClick={() => views.update(view, ({ behavior }) => ({ behavior: behavior === "steer" ? "followUp" : "steer" }))}
 						>
 							<MorphIcon icon={behaviorIcon} spring="smooth" size="1em" /><span className="message-behavior-label"><Crossfade value={behavior}>{behaviorLabel}</Crossfade></span>
 						</ToolbarIconButton>
 					</Toolbar.Root>
-					<div className="composer-controls">
-						<ModelControls snapshot={snapshot} change={(action) => { setError(""); void send(action).catch(reportError); }}
-							disabled={!gui.canSubmit} openManager={() => gui.setPanel({ kind: "model" })} />
-						<ContextUsage snapshot={snapshot} />
-						<SendButton
-							mode={snapshot.compacting ? "stop-compaction" : stopping ? "stop" : commandMode ? "execute" : running ? steering ? "steer" : "follow-up" : "send"}
-							onActivate={stopping ? () => void send({ action: "abort" }).catch(reportError) : submit}
-							disabled={!connected || !stopping && !canPrompt}
-						/>
-					</div>
+					<ModelControls snapshot={snapshot} change={(action) => { setError(""); void send(action).catch(reportError); }}
+						disabled={!gui.canSubmit} openManager={() => gui.setPanel({ kind: "model" })} />
+					<ContextUsage snapshot={snapshot} />
+					<SendButton
+						mode={interrupt ? stopMode : resume ? "resume" : commandMode ? "execute" : running ? steering ? "steer" : "follow-up" : "send"}
+						onActivate={interrupt ? (gesture) => void send({ action: gesture === "sling" ? "abort" : interrupt }).catch(reportError) : submit}
+						disabled={!connected || !interrupt && !canPrompt}
+					/>
 				</div>
 			</div>
 		</motion.footer>

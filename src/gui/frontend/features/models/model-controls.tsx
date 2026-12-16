@@ -1,163 +1,126 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { cancelFrame, frame, resize } from "motion";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { Toolbar } from "radix-ui";
 import { Cpu } from "lucide-react";
 import { Rocket, Zap } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import { CODEX_SPEEDS, type CodexSpeed } from "../../../../harness/codex-speed/types.ts";
-import type { GuiSnapshot } from "../../../shared/protocol/state.ts";
-import type { GuiAction } from "../../../shared/protocol/actions.ts";
-import type { FieldDensity } from "@/ui/control-size.ts";
+import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
+import { CODEX_SPEEDS, type CodexSpeed } from "../../../../harness/models/codex-speed/types.ts";
+import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
+import type { ClientAction } from "../../../../protocol/actions.ts";
 import { Hint } from "@/ui/tooltip.tsx";
-import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
+import { TextLoop } from "@/ui/motion/text-loop.tsx";
 import { TextMorph } from "@/ui/motion/text-morph.tsx";
-import { controlShift, listDepth, settle } from "@/ui/motion/transitions.ts";
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/ui/select.tsx";
-import { modelKey } from "./model-catalog.ts";
+import { controlShift, listDepth } from "@/ui/motion/transitions.ts";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, ToolbarSelectTrigger } from "@/ui/select.tsx";
+import { modelCatalog, modelKey } from "../../../../client/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import "./models.css";
 
 const manageModels = "manage-models";
-const thinkingOrder = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+function useTextWidth() {
+	const [textWidth, setTextWidth] = useState<number>();
+	const text = useCallback((element: HTMLSpanElement | null) => {
+		if (!element) return;
+		let width: number;
+		const update = () => setTextWidth(width);
+		const stop = resize(element, (_, size) => {
+			width = size.width;
+			frame.update(update);
+		});
+		return () => { stop(); cancelFrame(update); };
+	}, []);
+	return { text, width: textWidth };
+}
+
+function ParameterSelect<T extends string>({ options, value, disabled, change, children }: {
+	options: readonly T[]; value: T; disabled: boolean; change: (value: T) => void; children: ReactNode;
+}) {
+	return <Select value={value} disabled={disabled} onValueChange={(next) => {
+		const selected = options.find((option) => option === next);
+		if (selected !== undefined) change(selected);
+	}}>
+		{children}
+		<SelectContent>{options.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}</SelectContent>
+	</Select>;
+}
 
 function CodexSpeedControl({ speed, change, disabled }: { speed: CodexSpeed; change: (speed: CodexSpeed) => void; disabled: boolean }) {
 	const present = useIsPresent();
-	const text = useRef<HTMLSpanElement>(null);
-	const [textWidth, setTextWidth] = useState<number>();
+	const { text, width: textWidth } = useTextWidth();
 	const accelerated = speed !== "normal";
-	useEffect(() => {
-		if (!text.current) return;
-		let width: number;
-		const update = () => setTextWidth(width);
-		const stop = resize(text.current, (_, size) => {
-			width = size.width;
-			frame.update(update);
-		});
-		return () => { stop(); cancelFrame(update); };
-	}, []);
-	return (
-		<motion.div className="flex shrink-0 overflow-clip" inert={!present} aria-hidden={!present}
-			initial={{ width: 0, marginRight: "-0.25rem" }} animate={{ width: "auto", marginRight: "0rem" }}
-			exit={{ width: 0, marginRight: "-0.25rem" }} transition={listDepth.transition}>
+	return <motion.div className="flex shrink-0 overflow-clip" inert={!present} aria-hidden={!present}
+		initial={{ width: 0, marginRight: "-0.25rem" }} animate={{ width: "auto", marginRight: "0rem" }}
+		exit={{ width: 0, marginRight: "-0.25rem" }} transition={listDepth.transition}>
 		<motion.div className="flex w-max shrink-0" initial={listDepth.hidden} animate={listDepth.visible} exit={listDepth.hidden} transition={listDepth.transition}>
-		<Select value={speed} disabled={disabled} onValueChange={(value) => {
-			const next = CODEX_SPEEDS.find((speed) => speed === value);
-			if (next) change(next);
-		}}>
-			<Hint content={`模型速度：${speed}`}><SelectTrigger density="compact" className="codex-speed" data-speed={speed} aria-label={`模型速度：${speed}`}>
-				<span className="codex-speed-label">
-					<motion.span className="codex-speed-icon" initial={false} animate={{ x: accelerated ? -3 : 0 }} transition={controlShift}>
-						<MorphIcon icon={speed === "ultrafast" ? Rocket : Zap} spring="smooth" size="1em" />
-					</motion.span>
-					<motion.span className="codex-speed-text" initial={false}
-						animate={{ width: accelerated ? textWidth ?? "auto" : 0, marginLeft: accelerated ? "0.5em" : "0em" }} transition={controlShift}>
-						<span ref={text} className="codex-speed-text-content"><TextMorph transition={controlShift}>{accelerated ? speed : ""}</TextMorph></span>
-					</motion.span>
-				</span>
-			</SelectTrigger></Hint>
-			<SelectContent>
-				{CODEX_SPEEDS.map((speed) => <SelectItem key={speed} value={speed}>{speed}</SelectItem>)}
-			</SelectContent>
-		</Select>
+			<ParameterSelect value={speed} options={CODEX_SPEEDS} change={change} disabled={disabled}>
+				<Hint content={`模型速度：${speed}`}><ToolbarSelectTrigger disabled={disabled} className="codex-speed" data-speed={speed} aria-label={`模型速度：${speed}`}>
+					<span className="codex-speed-label">
+						<motion.span className="codex-speed-icon" initial={false} animate={{ x: accelerated ? -3 : 0 }} transition={controlShift}>
+							<MorphIcon icon={speed === "ultrafast" ? Rocket : Zap} spring="smooth" size="1em" />
+						</motion.span>
+						<motion.span className="codex-speed-text" initial={false}
+							animate={{ width: accelerated ? textWidth ?? "auto" : 0, marginLeft: accelerated ? "0.5em" : "0em" }} transition={controlShift}>
+							<span ref={text} className="codex-speed-text-content"><TextMorph transition={controlShift}>{accelerated ? speed : ""}</TextMorph></span>
+						</motion.span>
+					</span>
+				</ToolbarSelectTrigger></Hint>
+			</ParameterSelect>
 		</motion.div>
-		</motion.div>
-	);
+	</motion.div>;
 }
 
-export function ThinkingControl({
-	snapshot,
-	change,
-	disabled = false,
-	density = "default",
-}: {
-	density?: FieldDensity;
-	snapshot: GuiSnapshot;
-	change: (level: GuiSnapshot["thinking"]) => void;
-	disabled?: boolean;
+export function ThinkingControl({ snapshot, change, disabled, toolbar = false }: {
+	toolbar?: boolean; snapshot: SessionSnapshot; change: (level: SessionSnapshot["thinking"]) => void; disabled: boolean;
 }) {
-	return (
-		<Select
-			value={snapshot.thinking}
-			disabled={disabled}
-			onValueChange={(value) => {
-				const level = snapshot.thinkingLevels.find((level) => level === value);
-				if (level) change(level);
-			}}
-		>
-			<SelectTrigger density={density} aria-label="思考级别"><SelectValue>
-				<TransitionPanel activeIndex={thinkingOrder.indexOf(snapshot.thinking)} axis="y">{snapshot.thinking}</TransitionPanel>
-			</SelectValue></SelectTrigger>
-			<SelectContent>
-				{snapshot.thinkingLevels.map((level) => (
-					<SelectItem key={level} value={level}>{level}</SelectItem>
-				))}
-			</SelectContent>
-		</Select>
-	);
+	const levels = snapshot.model?.thinking.levels ?? MODEL_THINKING_LEVELS;
+	const Trigger = toolbar ? ToolbarSelectTrigger : SelectTrigger;
+	return <ParameterSelect value={snapshot.thinking} options={levels} disabled={disabled} change={change}>
+		<Trigger disabled={disabled} aria-label="思考级别">
+			<TextLoop activeIndex={MODEL_THINKING_LEVELS.indexOf(snapshot.thinking)}>{snapshot.thinking}</TextLoop>
+		</Trigger>
+	</ParameterSelect>;
 }
 
 export function ModelControls({ snapshot, change, disabled, openManager }: {
-	snapshot: GuiSnapshot; disabled: boolean; openManager: () => void;
-	change: (action: Extract<GuiAction, { action: "model" | "thinking" | "codexSpeed" }>) => void;
+	snapshot: SessionSnapshot; disabled: boolean; openManager: () => void;
+	change: (action: Extract<ClientAction, { action: "model" | "thinking" | "codexSpeed" }>) => void;
 }) {
 	const manageOnClose = useRef(false);
-	const name = useRef<HTMLSpanElement>(null);
-	const [nameWidth, setNameWidth] = useState<number>();
-	useEffect(() => {
-		if (!name.current) return;
-		let width: number;
-		const update = () => setNameWidth(width);
-		const stop = resize(name.current, (_, size) => {
-			width = size.width;
-			frame.update(update);
-		});
-		return () => { stop(); cancelFrame(update); };
-	}, []);
-	const available = new Map(snapshot.models.map((model) => [modelKey(model), model]));
-	const models = snapshot.scopedModels.flatMap((id) => {
-		const model = available.get(id);
-		return model ? [model] : [];
-	});
+	const { available, scoped: models } = modelCatalog(snapshot);
 	const current = snapshot.model ? modelKey(snapshot.model) : "";
-	if (snapshot.model && !models.some((model) => modelKey(model) === current))
+	let activeIndex = models.findIndex((model) => modelKey(model) === current);
+	if (snapshot.model && activeIndex < 0) {
+		activeIndex = models.length;
 		models.push(snapshot.model);
-	const names = new Set<string>(), duplicateNames = new Set<string>();
-	for (const { name } of models) {
-		if (names.has(name)) duplicateNames.add(name);
-		else names.add(name);
 	}
+	const byName = Map.groupBy(models, ({ name }) => name);
 	return (
-		<div className="model-controls">
+		<Toolbar.Root className="model-controls" aria-label="模型参数">
 			<AnimatePresence initial={false}>
 				{snapshot.codexSpeed !== null && <CodexSpeedControl speed={snapshot.codexSpeed} change={(speed) => change({ action: "codexSpeed", speed })} disabled={disabled} />}
 			</AnimatePresence>
-			<Select
-				value={current}
-				disabled={disabled}
-				onValueChange={(value) => {
-					if (value === manageModels) {
-						manageOnClose.current = true;
-						return;
-					}
-					const model = available.get(value);
-					if (model) change({ action: "model", provider: model.provider, id: model.id });
-				}}
-			>
-				<Hint content={current || "选择模型"}><SelectTrigger density="compact" className="model-control" aria-label="模型">
-					<motion.span initial={false} animate={{ width: nameWidth ?? "auto" }} transition={settle}>
-						<span ref={name} className="model-control-name"><TextMorph>{snapshot.model?.name ?? "选择模型"}</TextMorph></span>
-					</motion.span>
-				</SelectTrigger></Hint>
-				<SelectContent onCloseAutoFocus={(event) => {
+			<Select value={current} disabled={disabled} onValueChange={(value) => {
+				if (value === manageModels) {
+					manageOnClose.current = true;
+					return;
+				}
+				const model = available.get(value);
+				if (model) change({ action: "model", provider: model.provider, id: model.id });
+			}}>
+				<Hint content={current || "选择模型"}><ToolbarSelectTrigger disabled={disabled} className="model-control" aria-label="模型">
+					<TextLoop activeIndex={activeIndex}>{snapshot.model?.name ?? "选择模型"}</TextLoop>
+				</ToolbarSelectTrigger></Hint>
+				<SelectContent onCloseAutoFocus={() => {
 					if (!manageOnClose.current) return;
 					manageOnClose.current = false;
-					event.preventDefault();
-					// 等下拉菜单释放焦点后再打开模型弹窗。
 					openManager();
 				}}>
 					{models.map((model) => (
 						<SelectItem key={modelKey(model)} value={modelKey(model)} textValue={model.name}>
-							<ModelTitle model={model} showLabel={duplicateNames.has(model.name)} />
+							<ModelTitle model={model} showLabel={byName.get(model.name)?.length !== 1} />
 						</SelectItem>
 					))}
 					{models.length > 0 && <SelectSeparator className="my-1 h-px bg-border" />}
@@ -166,10 +129,7 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 					</SelectItem>
 				</SelectContent>
 			</Select>
-			<ThinkingControl density="compact" snapshot={snapshot} change={(level) => change({ action: "thinking", level })} disabled={disabled} />
-			{snapshot.routedModel && <Hint content={`${snapshot.routedModel.model.provider}/${snapshot.routedModel.model.id}`}><span className="truncate text-xs text-muted-foreground" aria-label="最近响应模型">
-				→ {snapshot.routedModel.model.name}{snapshot.routedModel.thinkingLevel === undefined ? "" : ` · ${snapshot.routedModel.thinkingLevel}`}
-			</span></Hint>}
-		</div>
+			<ThinkingControl toolbar snapshot={snapshot} change={(level) => change({ action: "thinking", level })} disabled={disabled} />
+		</Toolbar.Root>
 	);
 }

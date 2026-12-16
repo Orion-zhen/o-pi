@@ -1,18 +1,18 @@
 import { test, expect } from "@playwright/test";
 import { localApprovalPaths } from "../../../helpers/approval-paths.ts";
-import { buildBashApprovalRequest } from "../../../../src/harness/approval/request/bash/parse.ts";
-import { GuiDialogs } from "../../../../src/gui/host/session/dialogs.ts";
-import type { GuiAction } from "../../../../src/gui/shared/protocol/actions.ts";
-import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
+import { buildBashApprovalRequest } from "../../../../src/harness/tools/approval/request/bash/parse.ts";
+import { SessionDialogs } from "../../../../src/host/sessions/dialogs.ts";
+import type { ClientAction } from "../../../../src/protocol/actions.ts";
+import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 
 test("拒绝推送并将说明返回给代理，原草稿不丢失", async ({ page }) => {
-	const channel = await replayTranscript(page, guiSnapshot());
-	const dialogs = new GuiDialogs((event) => channel.accept(event), () => 0, { get: () => "", set: () => {} });
+	const channel = await replayTranscript(page, sessionSnapshot());
+	const dialogs = new SessionDialogs((event) => channel.accept(event), () => 0);
 	const command = "git push origin main";
 	const request = await buildBashApprovalRequest(command, { command, cwd: "/project", env: {} }, { runtime: localApprovalPaths });
 	await page.route("**/api/action", async (route) => {
-		const { value } = route.request().postDataJSON() as { value: GuiAction };
+		const { value } = route.request().postDataJSON() as { value: ClientAction };
 		if (value.action !== "dialog") return route.fallback();
 		dialogs.respond(value);
 		await route.fulfill({ json: null });

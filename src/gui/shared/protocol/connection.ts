@@ -1,21 +1,17 @@
-import { bool, int, lit, nul, union, type Static } from "@earendil-works/pi-schema";
-import { object, short } from "./schema.ts";
-import type { GuiAction, GuiActionResult } from "./actions.ts";
-import type { GuiQuery, GuiQueryResults } from "./queries.ts";
+import { obj, lit, union, type Static } from "@earendil-works/pi-schema";
+import { observation } from "../../../protocol/actions.ts";
+import { attentionSchema, requestId } from "../../../protocol/schema.ts";
+import type { HostConnection } from "../../../protocol/connection.ts";
 
-const attentionSchema = object({
-	focused: bool(),
-	destination: union([short, nul()]),
-});
-export type GuiAttention = Static<typeof attentionSchema>;
 export const controlSchema = union([
-	object({ kind: lit("ack"), id: int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }),
-	object({ kind: lit("attention"), value: attentionSchema }),
+	obj({ kind: lit("ack"), id: requestId }),
+	obj({ kind: lit("attention"), value: attentionSchema }),
+	obj({ kind: lit("observe"), ...observation }),
 ]);
 export type GuiControl = Static<typeof controlSchema>;
 
 export interface GuiConnection {
-	send<A extends GuiAction>(action: A, sessionId: string | null): Promise<GuiActionResult<A>>;
-	query<Q extends GuiQuery>(query: Q, sessionId: string | null): Promise<GuiQueryResults[Q["query"]]>;
+	send: HostConnection["dispatch"];
+	query: HostConnection["query"];
 	close(): void;
 }

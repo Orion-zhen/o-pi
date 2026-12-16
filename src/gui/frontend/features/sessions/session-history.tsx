@@ -3,48 +3,36 @@ import { useOperation } from "@/connection/use-operation.ts";
 import { AnimatePresence, motion } from "motion/react";
 import { listDepth, settle } from "@/ui/motion/transitions.ts";
 import { Fade } from "@/ui/motion/animated.tsx";
-import { useStartupLists } from "@/app/welcome/startup-entrance.tsx";
-import { ChevronRight, FolderClosed, RefreshCw } from "lucide-react";
-import type { GuiSessionInfo } from "../../../shared/protocol/state.ts";
+import { useStartupLists } from "@/ui/motion/startup-entrance.tsx";
+import { RefreshCw } from "lucide-react";
+import type { SessionInfo } from "../../../../harness/session/history/types.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
-import type { SessionListItem } from "./session-list.ts";
+import type { SessionRow } from "./use-session-activity.ts";
 import type { SessionSearchResults } from "./use-session-search.ts";
-import { Hint } from "@/ui/tooltip.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { HistorySessionRow, type SessionRowAction } from "./history-session-row.tsx";
 import { ListScroll } from "@/ui/list-scroll.tsx";
 import { useNavigableRows } from "@/ui/use-navigable-rows.ts";
-import { workspaceLabel } from "@/ui/content/format.ts";
 import "./sessions.css";
 
 interface HistoryGui {
 	cwd: string;
-	sessionRows: SessionListItem[];
-	sessions: GuiSessionInfo[] | undefined;
+	sessionRows: SessionRow[];
+	sessions: SessionInfo[] | undefined;
 	sessionsLoading: boolean;
 	refreshSessions: () => Promise<void>;
 	send: GlobalSend;
 	connected: boolean;
 }
 
-export const SessionHistory = memo(function SessionHistory({ close, full = false, search, ...gui }: HistoryGui & {
-	close: () => void; full?: boolean; search?: SessionSearchResults | undefined;
+export const SessionHistory = memo(function SessionHistory({ close, search, ...gui }: HistoryGui & {
+	close: () => void; search?: SessionSearchResults | undefined;
 }) {
-	const groups = useMemo(() => {
-		const result = new Map<string, SessionListItem[]>();
-		if (gui.cwd) result.set(gui.cwd, []);
-		for (const row of gui.sessionRows) {
-			const group = result.get(row.cwd);
-			if (group) group.push(row); else result.set(row.cwd, [row]);
-		}
-		return [...result];
-	}, [gui.sessionRows, gui.cwd]);
-	return <section className={`session-history${full ? "" : " session-history-flat"}`} aria-label="历史会话">
+	const items = useMemo(() => gui.sessionRows.filter(row => row.cwd === gui.cwd), [gui.sessionRows, gui.cwd]);
+	return <section className="session-history" aria-label="历史会话">
 		<div className="history-heading">
-			<h2>{full ? "全部会话" : "会话"}</h2>
+			<h2>会话</h2>
 			<IconButton label="刷新会话" disabled={gui.sessionsLoading || !gui.connected} onClick={() => void gui.refreshSessions()}>
 				<RefreshCw className={gui.sessionsLoading ? "animate-spin" : undefined} />
 			</IconButton>
@@ -53,27 +41,19 @@ export const SessionHistory = memo(function SessionHistory({ close, full = false
 		<Feedback compact message={search?.state === "error" ? search.message : ""} tone="error" />
 		<ListScroll className="history-scroll">
 			<AnimatePresence initial={false} mode="wait">
-			<Fade key={search ? "search" : "sessions"}>
-			<Feedback message={!gui.sessions || full && gui.sessionsLoading ? "正在读取历史会话…" : ""} />
-			{groups.filter(([cwd]) => full || cwd === gui.cwd).map(([cwd, items]) => {
-				const rows = <SessionRows items={items} gui={gui} close={close} search={search} startup={!full && !search && gui.sessions !== undefined} />;
-				return full ? <Collapsible key={cwd} defaultOpen className="workspace-sessions">
-					<Hint content={cwd}><CollapsibleTrigger asChild><Button variant="ghost" className="workspace-toggle">
-						<ChevronRight className="workspace-chevron" /><FolderClosed /><span className="workspace-label">{workspaceLabel(cwd) || "未记录工作区"}</span>
-					</Button></CollapsibleTrigger></Hint>
-					<CollapsibleContent>{rows}</CollapsibleContent>
-				</Collapsible> : <div key={cwd}>{rows}</div>;
-			})}
-			</Fade>
+				<Fade key={search ? "search" : "sessions"}>
+					<Feedback message={!gui.sessions ? "正在读取历史会话…" : ""} />
+					<SessionRows items={items} gui={gui} close={close} search={search} />
+				</Fade>
 			</AnimatePresence>
 		</ListScroll>
 	</section>;
 });
 
-function SessionRows({ items, gui, close, search, startup }: {
-	items: SessionListItem[]; gui: HistoryGui; close: () => void; search: SessionSearchResults | undefined; startup: boolean;
+function SessionRows({ items, gui, close, search }: {
+	items: SessionRow[]; gui: HistoryGui; close: () => void; search: SessionSearchResults | undefined;
 }) {
-	const { run: open, pending: switching, error } = useOperation(async (item: SessionListItem) => {
+	const { run: open, pending: switching, error } = useOperation(async (item: SessionRow) => {
 		if (!item.selected) await gui.send({ action: "openSession", ...item.target });
 	}, close);
 	const [operations, setOperations] = useState(() => new Map<string, "pending" | { error: string }>());
@@ -88,12 +68,12 @@ function SessionRows({ items, gui, close, search, startup }: {
 		setOperations(current => { const next = new Map(current); next.delete(action.path); return next; });
 	};
 	const disabled = switching || !gui.connected;
-	const canOpen = (item: SessionListItem) => !disabled && (operations.get(item.key) !== "pending" || item.activity?.state === "waiting");
+	const canOpen = (item: SessionRow) => !disabled && (operations.get(item.key) !== "pending" || item.activity?.state === "waiting");
 	const matches = useMemo(() => new Map(search?.hits.map((hit) => [hit.path, hit])), [search?.hits]);
 	const searching = search !== undefined;
 	const visible = useMemo(() => {
 		if (!searching) return items;
-		const titles: SessionListItem[] = [], content: SessionListItem[] = [];
+		const titles: SessionRow[] = [], content: SessionRow[] = [];
 		for (const item of items) {
 			const match = item.path ? matches.get(item.path) : undefined;
 			if (match) (match.source === "title" ? titles : content).push(item);
@@ -102,7 +82,7 @@ function SessionRows({ items, gui, close, search, startup }: {
 	}, [items, searching, matches]);
 	const visibleKeys = useMemo(() => new Set(visible.map((item) => item.key)), [visible]);
 	const list = useNavigableRows(visible, item => item.key, search ? 64 : 44, 20, canOpen);
-	const { lists, ...interaction } = useStartupLists("sessions", startup, list.rows.map((row) => row.key), list.root);
+	const { lists, ...interaction } = useStartupLists("sessions", !search && gui.sessions !== undefined, list.rows.map((row) => row.key), list.root);
 	const rows = list.rows.map(({ item, index }) => {
 		const operation = operations.get(item.key);
 		// Motion 复用行节点时不会补调新增的 ref，普通布局也需登记测量节点。

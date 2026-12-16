@@ -13,19 +13,19 @@
 			"pattern": "^(|[0-9]{17,20})$",
 			"default": "1540224977184358430"
 		},
-		"update_interval_ms": {
-			"title": "更新间隔（毫秒）",
-			"type": "integer",
-			"minimum": 5000,
-			"maximum": 60000,
-			"default": 5000
+		"update_interval_seconds": {
+			"title": "更新间隔",
+			"type": "number",
+			"minimum": 5,
+			"maximum": 60,
+			"default": 5
 		},
-		"retry_interval_ms": {
-			"title": "重连间隔（毫秒）",
-			"type": "integer",
-			"minimum": 5000,
-			"maximum": 300000,
-			"default": 30000
+		"retry_interval_seconds": {
+			"title": "重连间隔",
+			"type": "number",
+			"minimum": 5,
+			"maximum": 300,
+			"default": 30
 		},
 		"profile": { "$ref": "#/$defs/profileName" },
 		"profiles": {

@@ -1,23 +1,5 @@
-import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, resolve } from "node:path";
-import { buildExecutionEnvironment, compileEnvironmentNamePattern } from "../harness/shell-tools/runtime/environment.ts";
-import type { RemoteShellEnvironment } from "../harness/remote-workspaces/protocol.ts";
-
-/** 只按worker的登录 PATH 选择解释器，虚拟环境和过滤设置仅作用于命令。 */
-export function resolveBashExecutable(): string {
-	for (const dir of process.env.PATH?.split(delimiter) ?? []) {
-		const file = resolve(dir, "bash");
-		try {
-			accessSync(file, constants.X_OK);
-			if (statSync(file).isFile()) return file;
-		} catch (error) {
-			if (error instanceof Error && "code" in error
-				&& ["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP"].includes(String(error.code))) continue;
-			throw error;
-		}
-	}
-	throw new Error("Remote workspace requires Bash in PATH");
-}
+import { buildExecutionEnvironment, compileEnvironmentNamePattern } from "../harness/tools/shell/runtime/environment.ts";
+import type { RemoteShellEnvironment } from "../harness/workspace/remote/protocol.ts";
 
 export function modelShellEnvironment(spec: RemoteShellEnvironment): NodeJS.ProcessEnv {
 	return buildExecutionEnvironment(spec.session, {

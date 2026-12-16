@@ -1,5 +1,5 @@
-import type { ProviderConfig } from "../../../../../harness/model-services/schema.ts";
-import type { ConfigObject } from "../../../../../harness/model-services/document.ts";
+import type { ProviderConfig } from "../../../../../harness/models/config/schema.ts";
+import type { ConfigObject } from "../../../../../harness/models/config/document.ts";
 
 // 表单允许数字输入处于中间态，其余字段结构来自通过校验的源码或表单控件。
 type Override = NonNullable<ProviderConfig["modelOverrides"]>[string];

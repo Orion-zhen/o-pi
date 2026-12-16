@@ -1,5 +1,6 @@
 {
 	"$schema": "../schemas/shell-tools.schema.json",
+	"bash_path": null,
 	"default_timeout_seconds": 300,
 	"python_venv_paths": [
 		".venv",

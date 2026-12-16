@@ -1,14 +1,15 @@
+import { ReorderButtons } from "@/forms/reorder-buttons.tsx";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
-import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
-import { mcpExposures, type McpIssue } from "../../../shared/config/mcp-validation.ts";
+import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
+import { MCP_EXPOSURES, resolveExposureAlias } from "../../../../harness/tools/mcp/types.ts";
+import { validMcpExposure, type McpIssue } from "../../../../harness/tools/mcp/editor.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Input } from "@/ui/input.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
-import { Label } from "@/ui/label.tsx";
+import { SettingsChoice } from "@/forms/settings-controls.tsx";
 import { mcpId, type McpPair } from "./mcp-draft.ts";
 
 export const mcpText = (value: unknown): string => typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value);
@@ -56,38 +57,23 @@ export function McpSecret({ id, label, value, change }: { id?: string; label: st
 	</div>;
 }
 
-export function McpChoice<T extends string>({ label, value, options, change, disabled }: {
-	label: string; value: string; options: readonly T[]; change: (value: T) => void; disabled: boolean;
-}) {
-	return <RadioGroup className="settings-radio-group" orientation="horizontal" aria-label={label} value={value} onValueChange={(value) => change(value as T)} disabled={disabled}>
-		{options.map((option) => <Label key={option} className="settings-radio-option"><RadioGroupItem value={option} />{option}</Label>)}
-	</RadioGroup>;
-}
-
 export function McpPairs({ label, rows, change, disabled, kind = "secret", hiddenId }: {
 	label: string; rows: readonly McpPair[]; change: (rows: McpPair[]) => void; disabled: boolean; kind?: "secret" | "exposure"; hiddenId?: number | undefined;
 }) {
 	const update = (id: number, patch: Partial<McpPair>) => change(rows.map((row) => row.id === id ? { ...row, ...patch } : row));
-	const move = (row: McpPair, index: number, delta: number) => {
-		const next = [...rows];
-		next.splice(index, 1);
-		next.splice(index + delta, 0, row);
-		change(next);
-	};
 	return <div className="mcp-pairs">
 		<AnimatePresence initial={false}>{rows.filter((row) => row.id !== hiddenId).map((row, index) => <Reveal key={row.id}><div className="mcp-pair">
 			<Input aria-label={`${label}名称 ${index + 1}`} placeholder={kind === "exposure" ? "工具名称或 get_*" : "名称"} value={row.key} onChange={(event) => update(row.id, { key: event.target.value })} />
 			{kind === "exposure" ? <>
-				<McpChoice label={`${label}方式 ${index + 1}`} value={row.value === "codemode-deferred" ? "codemode" : mcpText(row.value)} options={mcpExposures} disabled={disabled} change={(value) => update(row.id, { value })} />
-				<Feedback message={row.value !== "codemode-deferred" && !mcpExposures.some((option) => option === row.value) ? `无效值：${mcpText(row.value) || "空"}` : ""} tone="error" />
+				<SettingsChoice label={`${label}方式 ${index + 1}`} value={mcpText(resolveExposureAlias(row.value))} options={MCP_EXPOSURES} disabled={disabled} change={(value) => update(row.id, { value })} />
+				<Feedback message={validMcpExposure(row.value) ? "" : `无效值：${mcpText(row.value) || "空"}`} tone="error" />
 			</> : <McpSecret label={`${label}值 ${index + 1}`} value={mcpText(row.value)} change={(value) => update(row.id, { value })} />}
 			<div className="mcp-row-actions">
-				{kind === "exposure" && <><IconButton size="icon-sm" label={`上移规则 ${index + 1}`} tooltip="上移规则" disabled={index === 0} onClick={() => move(row, index, -1)}><ArrowUp /></IconButton>
-					<IconButton size="icon-sm" label={`下移规则 ${index + 1}`} tooltip="下移规则" disabled={index === rows.length - 1} onClick={() => move(row, index, 1)}><ArrowDown /></IconButton></>}
+				{kind === "exposure" && <ReorderButtons kind="规则" label={String(index + 1)} items={rows} index={index} disabled={disabled} change={change} />}
 				<IconButton size="icon-sm" label={`删除${label} ${index + 1}`} tooltip="删除条目" onClick={() => change(rows.filter(({ id }) => id !== row.id))}><Trash2 /></IconButton>
 			</div>
 			<Feedback tone="warning" message={typeof row.value === "string" && row.value.startsWith("!") ? "命令取值：连接时执行，编辑时不执行。" : ""} />
 		</div></Reveal>)}</AnimatePresence>
-		<Button variant="outline" size="sm" className="mcp-add-row" onClick={() => change([...rows, { id: mcpId(), key: "", value: kind === "exposure" ? mcpExposures[0] : "" }])}><Plus />添加{label}</Button>
+		<Button variant="outline" size="sm" className="mcp-add-row" onClick={() => change([...rows, { id: mcpId(), key: "", value: kind === "exposure" ? MCP_EXPOSURES[0] : "" }])}><Plus />添加{label}</Button>
 	</div>;
 }

@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import path from "node:path";
 import { readFile } from "node:fs/promises";
-import { parseWebArgs } from "./cli.ts";
-import { childRole, runChildProcess } from "../harness/runtime/child-entry.ts";
-import { installationRoot, packaging } from "../harness/runtime/paths.ts";
+import { initializeApplication } from "../harness/runtime/initialize.ts";
+import { parseWebArgs } from "./args.ts";
+import { childRole, runChildProcess } from "../harness/runtime/child/entry.ts";
+import { installationRoot, packaging } from "../harness/platform/installation.ts";
 
 process.title = "opi-web";
 
@@ -11,9 +12,11 @@ const role = childRole();
 if (role) await runChildProcess(role);
 else {
 	const values = parseWebArgs(process.argv.slice(2));
-	await import("../harness/runtime/environment.ts");
-	const [{ GuiHost }, { startWebServer }] = await Promise.all([import("../gui/host/host.ts"), import("../gui/host/web-server.ts")]);
-	const gui = new GuiHost();
+	await initializeApplication(values.agentDir);
+	const [{ AppHost }, { startWebServer }, { exportHtml }] = await Promise.all([
+		import("../host/app-host.ts"), import("../gui/backend/web-server.ts"), import("../gui/backend/session/html.ts"),
+	]);
+	const gui = new AppHost(exportHtml);
 	const tls =
 		values.cert && values.key ? { cert: await readFile(values.cert), key: await readFile(values.key) } : undefined;
 	const server = await startWebServer(gui, {

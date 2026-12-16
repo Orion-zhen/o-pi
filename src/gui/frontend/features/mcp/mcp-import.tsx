@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { mcpNameKey } from "../../../shared/config/mcp-validation.ts";
+import { mcpNameKey } from "../../../../harness/tools/mcp/editor.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Switch } from "@/ui/switch.tsx";
-import { Input } from "@/ui/input.tsx";
-import { Textarea } from "@/ui/textarea.tsx";
+import { Input, Textarea } from "@/ui/input.tsx";
 import { importMcpServers, mcpDraftIssues, mcpServerSummary, type McpDraft, type McpServerDraft } from "./mcp-draft.ts";
 
 export function McpImport({ draft, disabled, apply, cancel }: {

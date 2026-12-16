@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import type { AgentProcess, HostServices } from "../../../harness/runtime/host-services.ts";
+import type { AgentProcess, HostServices } from "../../../harness/platform/process/host-services.ts";
 import type { ProcessCommand, ProcessEvent, ServiceCall, ServiceReply, ServiceRequest, SocketOptions } from "./contract.ts";
 
 export type OpenWebSocket = (url: string, options: SocketOptions) => Promise<Electron.MessagePortMain>;
@@ -42,7 +42,7 @@ export function openServiceChannel(port: Electron.MessagePortMain): { openWebSoc
 		}
 	}
 	return { openWebSocket: (url, options) => requestService({ kind: "websocket", url, options }), host: {
-		spawnAgent: (args, cwd, env) => new RemoteProcess(requestService({ kind: "spawn", args, cwd, env })),
+		spawnAgent: (cwd, env) => new RemoteProcess(requestService({ kind: "spawn", cwd, env })),
 		resolveProxy: async (url, signal) => systemProxyUrl(await requestService({ kind: "proxy", url }, signal)),
 	} };
 }

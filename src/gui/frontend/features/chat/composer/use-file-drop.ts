@@ -1,53 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 
-type FileDropState = "idle" | "ready" | "over";
-
 export function useFileDrop() {
 	const ref = useRef<HTMLDivElement>(null);
-	const [state, setState] = useState<FileDropState>("idle");
+	const [state, setState] = useState<"idle" | "ready" | "over">("idle");
 
 	useEffect(() => {
+		const controller = new AbortController();
+		const options = { signal: controller.signal };
 		let depth = 0;
-		const reset = () => {
-			depth = 0;
-			setState("idle");
-		};
+		const reset = () => { depth = 0; setState("idle"); };
 		const track = (event: DragEvent) => {
 			if (!event.dataTransfer?.types.includes("Files")) return;
 			event.preventDefault();
+			if (event.type === "dragenter") depth++;
 			const over = event.target instanceof Node && ref.current?.contains(event.target);
 			event.dataTransfer.dropEffect = over ? "copy" : "none";
 			setState(over ? "over" : "ready");
 		};
-		const enter = (event: DragEvent) => {
-			if (!event.dataTransfer?.types.includes("Files")) return;
-			depth++;
-			track(event);
-		};
-		const leave = () => {
-			if (depth === 0) return;
+		document.addEventListener("dragenter", track, options);
+		document.addEventListener("dragover", track, options);
+		document.addEventListener("dragleave", () => {
+			if (!depth) return;
 			depth--;
-			if (depth === 0) reset();
-		};
-		const drop = (event: DragEvent) => {
+			if (!depth) reset();
+		}, options);
+		document.addEventListener("drop", event => {
 			// 阻止文件在输入框外松开时触发浏览器导航。
 			if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
 			reset();
-		};
-		document.addEventListener("dragenter", enter);
-		document.addEventListener("dragover", track);
-		document.addEventListener("dragleave", leave);
-		document.addEventListener("drop", drop);
-		document.addEventListener("dragend", reset);
-		window.addEventListener("blur", reset);
-		return () => {
-			document.removeEventListener("dragenter", enter);
-			document.removeEventListener("dragover", track);
-			document.removeEventListener("dragleave", leave);
-			document.removeEventListener("drop", drop);
-			document.removeEventListener("dragend", reset);
-			window.removeEventListener("blur", reset);
-		};
+		}, options);
+		document.addEventListener("dragend", reset, options);
+		window.addEventListener("blur", reset, options);
+		return () => controller.abort();
 	}, []);
 
 	return { ref, state };

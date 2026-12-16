@@ -30,12 +30,6 @@
 			"type": "object",
 			"additionalProperties": false,
 			"properties": {
-				"ls_entries": {
-					"type": "integer",
-					"minimum": 1,
-					"maximum": 10000,
-					"default": 200
-				},
 				"read_lines": {
 					"type": "integer",
 					"minimum": 1,
@@ -175,13 +169,18 @@
 					"default": true
 				},
 				"git_tracked_files_bypass": {
-					"title": "已跟踪文件绕过忽略",
+					"title": "已跟踪文件跳过 .gitignore",
 					"type": "boolean",
 					"default": true
 				},
 				"builtin_profile": {
+					"title": "内置忽略规则",
 					"type": "string",
-					"enum": ["none", "minimal", "performance"],
+					"oneOf": [
+						{ "const": "none", "title": "关闭" },
+						{ "const": "minimal", "title": "精简" },
+						{ "const": "performance", "title": "性能优先" }
+					],
 					"default": "minimal"
 				}
 			}

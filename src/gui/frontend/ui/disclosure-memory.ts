@@ -2,17 +2,21 @@ import { createContext, useCallback, useContext, useSyncExternalStore } from "re
 
 export class DisclosureMemory {
 	private values = new Map<string, boolean | null>();
-	private listeners = new Set<() => void>();
+	private listeners = new Map<string, Set<() => void>>();
 	get(key: string) { return this.values.get(key); }
 	subscribe(key: string, initial: boolean | null, listener: () => void) {
 		if (!this.values.has(key)) this.values.set(key, initial);
-		this.listeners.add(listener);
-		return () => { this.listeners.delete(listener); };
+		const listeners = this.listeners.get(key) ?? new Set<() => void>();
+		listeners.add(listener);
+		this.listeners.set(key, listeners);
+		return () => {
+			if (listeners.delete(listener) && !listeners.size) this.listeners.delete(key);
+		};
 	}
 	set(key: string, value: boolean | null) {
 		if (this.values.get(key) === value) return;
 		this.values.set(key, value);
-		for (const listener of this.listeners) listener();
+		this.listeners.get(key)?.forEach(listener => listener());
 	}
 }
 export const DisclosureMemoryContext = createContext<DisclosureMemory | undefined>(undefined);
@@ -27,7 +31,7 @@ export function useDisclosureMemory(key: string, initial: boolean | null) {
 		const saved = memory.get(key);
 		return saved === undefined ? initial : saved;
 	}, [memory, key, initial]);
-	const value = useSyncExternalStore(subscribe, read, read);
+	const value = useSyncExternalStore(subscribe, read);
 	const change = useCallback((next: boolean) => memory.set(key, next), [memory, key]);
 	return [value, change] as const;
 }

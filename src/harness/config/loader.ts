@@ -1,22 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "../platform/storage/agent-paths.ts";
 import { compile, type Validator } from "@earendil-works/pi-schema";
-import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
-import { ancestorDirectories } from "../project-resources/paths.ts";
-import type { ProjectText } from "../project-resources/text.ts";
-import { agentSchemaPath, defaultAgentConfigPath } from "../runtime/paths.ts";
-import { isRecord, mergeConfigValues } from "./values.ts";
+import { parseConfigObject } from "./jsonc.ts";
+import { ancestorDirectories } from "../platform/storage/paths.ts";
+import { agentSchemaPath, defaultAgentConfigPath } from "../platform/installation.ts";
+import { isRecord } from "../platform/record.ts";
+import { mergeConfigValues } from "./values.ts";
+import { ConfigError } from "./error.ts";
+export { ConfigError };
 
-export class ConfigError extends Error {
-	constructor(message: string, readonly details?: Record<string, unknown>) {
-		super(message);
-		this.name = "ConfigError";
-	}
-}
-
-export type ConfigProject = string | ((definition: ConfigDefinition) => Promise<ProjectText | undefined>);
+export type ConfigProject = string | ((definition: ConfigDefinition) => Promise<{ path: string; content: string } | undefined>);
 
 type OverlayKind = "user" | "project";
 type ConfigLayerKind = "default" | OverlayKind;
@@ -40,6 +35,11 @@ type LayerPaths = [LayerPath<"default">, ...LayerPath<OverlayKind>[]];
 export type ConfigLayers = [ConfigLayer<"default">, ...ConfigLayer<OverlayKind>[]];
 
 export const CONFIG_DEFINITIONS = {
+	session: moduleConfig("session", true),
+	model: moduleConfig("model", true),
+	tools: moduleConfig("tools", true),
+	resources: moduleConfig("resources", true),
+	notices: moduleConfig("notices"),
 	approvalGate: moduleConfig("approval-gate"),
 	autoTitle: moduleConfig("auto-title"),
 	shellTools: moduleConfig("shell-tools"),
@@ -48,20 +48,18 @@ export const CONFIG_DEFINITIONS = {
 	lsp: moduleConfig("lsp", true),
 	subagent: moduleConfig("subagent"),
 	gui: moduleConfig("gui"),
-	tui: moduleConfig("tui"),
 	webTools: moduleConfig("web-tools"),
 };
 
 function parseLayer<K extends ConfigLayerKind>(definition: ConfigDefinition, source: LayerPath<K>, text: string): ConfigLayer<K> {
-	const errors: ParseError[] = [];
-	const value: unknown = parse(text.replace(/^\uFEFF/u, ""), errors, { allowTrailingComma: true });
+	const { value, syntaxErrors } = parseConfigObject(text);
 	const label = `${definition.label} ${source.kind} config`;
 	const details = { layer: source.kind, path: source.path };
-	const first = errors[0];
+	const first = syntaxErrors[0];
 	if (first) throw new ConfigError(`${label} is not valid JSONC.`, {
-		...details, error: printParseErrorCode(first.error), offset: first.offset,
+		...details, error: first.error, offset: first.offset,
 	});
-	if (!isRecord(value)) throw new ConfigError(`${label} must be an object.`, details);
+	if (!value) throw new ConfigError(`${label} must be an object.`, details);
 	return { ...source, value };
 }
 
@@ -85,9 +83,10 @@ async function readLayer(definition: ConfigDefinition, source: LayerPath) {
 
 export function validateConfigLayer(definition: ConfigDefinition, layer: ConfigLayer): void {
 	const { validator } = configSchema(definition, layer.kind);
-	if (!validator.check(layer.value)) {
+	const result = validator.validate(layer.value);
+	if (!result.ok) {
 		throw new ConfigError(`${definition.label} ${layer.kind} config does not match schema.`, {
-			layer: layer.kind, path: layer.path, errors: validator.errors(layer.value),
+			layer: layer.kind, path: layer.path, errors: result.errors,
 		});
 	}
 }
@@ -142,7 +141,7 @@ export function resolveConfigLayerPaths(definition: ConfigDefinition, projectCwd
 		{ kind: "user", path: userAgentConfigPath(definition) },
 	];
 	if (projectCwd === undefined) return paths;
-	const projectPath = projectAgentConfigPath(projectCwd, definition);
+	const projectPath = findNearestProjectConfigPath(projectCwd, definition);
 	if (projectPath !== undefined) paths.push({ kind: "project", path: projectPath });
 	return paths;
 }
@@ -177,6 +176,12 @@ export function configSchema(definition: ConfigDefinition, kind: ConfigLayerKind
 		validators.set(key, cached);
 	}
 	return cached;
+}
+
+export function parseConfigOverlay(definition: ConfigDefinition, kind: OverlayKind, path: string, text: string) {
+	const layer = parseLayer(definition, { kind, path }, text);
+	validateConfigLayer(definition, layer);
+	return layer.value;
 }
 
 export function readDefaultJsoncConfigSync<T>(definition: ConfigDefinition): T {
@@ -215,15 +220,15 @@ export function userAgentConfigPath({ fileName }: ConfigDefinition): string {
 	return path.join(getAgentDir(), "configs", fileName);
 }
 
-export function projectAgentConfigPath(cwd: string, { fileName, project }: ConfigDefinition): string | undefined {
-	if (!project) return;
-	const root = findNearestProjectRoot(cwd);
-	return root === undefined ? undefined : path.join(root, ".pi", "configs", fileName);
+export function projectConfigPath(root: string, { fileName }: ConfigDefinition): string {
+	return path.join(root, ".pi", "configs", fileName);
 }
 
-function findNearestProjectRoot(cwd: string): string | undefined {
+/** 最近的 .pi 确定项目边界，即使其中没有该模块的配置也停止查找。 */
+export function findNearestProjectConfigPath(cwd: string, definition: ConfigDefinition): string | undefined {
+	if (!definition.project) return;
 	for (const dir of ancestorDirectories(cwd)) {
-		if (existsSync(path.join(dir, ".pi"))) return dir;
+		if (existsSync(path.join(dir, ".pi"))) return projectConfigPath(dir, definition);
 	}
 }
 
@@ -238,8 +243,12 @@ function moduleConfig(label: string, project = false): ConfigDefinition {
 function requireFixedProperties(schema: Record<string, unknown>): void {
 	const properties = schema.properties;
 	if (!isRecord(properties)) return;
-	schema.required = Object.keys(properties).filter(name => name !== "$schema");
+	// SDK 接管的可选参数只校验显式覆盖，不在默认文件里复制 SDK 的值。
+	schema.required = Object.keys(properties).filter(name => {
+		const child = properties[name];
+		return name !== "$schema" && !(isRecord(child) && child["x-sdk-default"] === true);
+	});
 	for (const child of Object.values(properties)) {
-		if (isRecord(child) && child.type === "object") requireFixedProperties(child);
+		if (isRecord(child) && child.type === "object" && child["x-sdk-default"] !== true) requireFixedProperties(child);
 	}
 }

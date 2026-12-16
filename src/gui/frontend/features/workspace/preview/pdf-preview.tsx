@@ -70,8 +70,6 @@ function PdfReader({ document, baseWidth, baseHeight, size, position }: { docume
 	useEffect(() => () => queue.clearQueue(), [queue]);
 	const [current, setCurrent] = useState(Math.min(position.page, document.numPages));
 	useEffect(() => { position.page = current; position.zoom = zoom; }, [current, zoom, position]);
-	const pageNumber = useRef(current);
-	pageNumber.current = current;
 	const fitWidth = Math.max(1, viewport.width - 2 * pagePadding.inline) / baseWidth;
 	const scale = zoom === "width" ? fitWidth : zoom === "page" ? Math.min(fitWidth, Math.max(1, viewport.height - 2 * pagePadding.block) / baseHeight) : zoom;
 	useEffect(() => {
@@ -92,8 +90,10 @@ function PdfReader({ document, baseWidth, baseHeight, size, position }: { docume
 			if (!scrolling) return;
 			const center = (instance.scrollOffset ?? 0) + (instance.scrollRect?.height ?? 0) / 2;
 			const visible = instance.getVirtualItems();
-			const closest = visible.reduce<(typeof visible)[number] | undefined>((best, item) => !best || Math.abs((item.start + item.end) / 2 - center) < Math.abs((best.start + best.end) / 2 - center) ? item : best, undefined);
-			if (closest) setCurrent(closest.index + 1);
+			if (!visible.length) return;
+			const distance = (page: (typeof visible)[number]) => Math.abs((page.start + page.end) / 2 - center);
+			const closest = visible.reduce((best, item) => distance(item) < distance(best) ? item : best);
+			setCurrent(closest.index + 1);
 		},
 	});
 	const items = virtualizer.getVirtualItems();
@@ -106,8 +106,8 @@ function PdfReader({ document, baseWidth, baseHeight, size, position }: { docume
 	useEffect(() => {
 		if (!viewport.width) return;
 		virtualizer.measure();
-		virtualizer.scrollToIndex(pageNumber.current - 1, { align: "center" });
-	}, [scale, virtualizer, viewport.width]);
+		virtualizer.scrollToIndex(position.page - 1, { align: "center" });
+	}, [scale, virtualizer, viewport.width, position]);
 	return <div className="pdf-reader media-reader">
 		<div className="media-toolbar" aria-label="PDF 工具栏">
 			<IconButton label="上一页" size="icon-sm" disabled={current === 1} onClick={() => go(current - 1)}><ChevronLeft /></IconButton>

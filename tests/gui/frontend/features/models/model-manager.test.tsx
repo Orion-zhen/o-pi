@@ -4,7 +4,7 @@ import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx"
 import { ModelManager } from "../../../../../src/gui/frontend/features/models/model-manager.tsx";
 import type { Send } from "../../../../../src/gui/frontend/connection/connection.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
-import { guiModelFixture, guiSnapshot } from "../../../helpers/snapshot-fixture.ts";
+import { modelFixture, sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 
 const render = useReactFixture();
 beforeEach(() => {
@@ -13,39 +13,55 @@ beforeEach(() => {
 });
 const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 
-it("保存失败在模型区域保留原文，重试成功清除错误并恢复按钮", async () => {
-	const failure = "EACCES: permission denied\n/workspace/models.json";
-	const send = vi.fn<Send>().mockRejectedValueOnce(new Error(failure)).mockResolvedValue(undefined);
-	const snapshot = { ...guiSnapshot(), modelScopeChanged: true };
-	await render(<TooltipProvider><ModelManager snapshot={snapshot} send={send} disabled={false} /></TooltipProvider>);
+async function renderForSave(persist: () => Promise<void>) {
+	const send: Send = async action => {
+		if (action.action === "persistModels") return persist();
+		expect(action).toEqual({ action: "refreshModelCatalog" });
+	};
+	await render(<TooltipProvider><ModelManager snapshot={{ ...sessionSnapshot(), modelScopeChanged: true }} send={send} disabled={false} /></TooltipProvider>);
 	const save = document.querySelector<HTMLButtonElement>(".model-manager-footer button");
 	if (!save) throw new Error("缺少保存按钮");
+	return save;
+}
+
+it("保存失败在模型区域保留原文，重试成功清除错误并恢复按钮", async () => {
+	const failure = "EACCES: permission denied\n/workspace/models.json";
+	const persist = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error(failure)).mockResolvedValue(undefined);
+	const save = await renderForSave(persist);
 	await act(async () => save.click());
 	expect(document.querySelector('[role="alert"]')?.textContent).toBe(failure);
 	expect(save.disabled).toBe(false);
 	await act(async () => save.click());
-	expect(send).toHaveBeenCalledTimes(2);
+	expect(persist).toHaveBeenCalledTimes(2);
 	expect([...document.querySelectorAll('[role="alert"]')].filter((element) => !element.closest('[aria-hidden="true"]'))).toEqual([]);
 	expect(save.disabled).toBe(false);
 });
 
-it("同一轮连续提交只执行一次，卸载不会取消已提交保存", async () => {
+it("模型保存期间禁止重复提交，关闭面板不中断写入", async () => {
 	const result = Promise.withResolvers<void>();
-	const send = vi.fn<Send>(() => result.promise);
-	await render(<TooltipProvider><ModelManager snapshot={{ ...guiSnapshot(), modelScopeChanged: true }} send={send} disabled={false} /></TooltipProvider>);
-	const save = document.querySelector<HTMLButtonElement>(".model-manager-footer button");
-	if (!save) throw new Error("缺少保存按钮");
-	await act(async () => { save.click(); save.click(); });
-	expect(send).toHaveBeenCalledTimes(1);
+	const persist = vi.fn(() => result.promise);
+	const save = await renderForSave(persist);
+	await act(async () => save.click());
+	expect(save.disabled).toBe(true);
 	await render(null);
 	await act(async () => result.resolve());
-	expect(send).toHaveBeenCalledTimes(1);
+	expect(persist).toHaveBeenCalledTimes(1);
+});
+
+it("可切换到另一提供方的同名模型", async () => {
+	const send = vi.fn<Send>().mockResolvedValue(undefined);
+	const snapshot = { ...sessionSnapshot(), model: modelFixture({ provider: "zebra" }),
+		models: ["zebra", "alpha"].map(provider => modelFixture({ provider })) };
+	await render(<TooltipProvider><ModelManager snapshot={snapshot} send={send} disabled={false} /></TooltipProvider>);
+	expect(button("当前模型 zebra/test")?.disabled).toBe(true);
+	await act(async () => button("使用模型 alpha/test")?.click());
+	expect(send).toHaveBeenCalledWith({ action: "model", provider: "alpha", id: "test" });
 });
 
 it("已选模型按实际索引移动，目录外模型仍可排序，未选模型没有移动操作", async () => {
 	const send = vi.fn<Send>().mockResolvedValue(undefined);
-	const snapshot = { ...guiSnapshot(), scopedModels: ["local/first", "local/missing", "local/last"],
-		models: ["first", "last", "other"].map((id) => guiModelFixture({ provider: "local", id, name: id, contextWindow: 1000 })) };
+	const snapshot = { ...sessionSnapshot(), scopedModels: ["local/first", "local/missing", "local/last"],
+		models: ["first", "last", "other"].map((id) => modelFixture({ provider: "local", id, name: id, contextWindow: 1000 })) };
 	const view = () => <TooltipProvider><ModelManager snapshot={snapshot} send={send} disabled={false} /></TooltipProvider>;
 	await render(view());
 	expect(button("上移 local/first")?.disabled).toBe(true);

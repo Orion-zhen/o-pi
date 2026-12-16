@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../helpers/fixture.ts";
-import { storeSession } from "../../../helpers/session-fixture.ts";
+import { storeSession } from "../../../../helpers/session-fixture.ts";
 import { clickRowAction } from "../../../helpers/row-actions.ts";
 
 test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
@@ -97,6 +97,8 @@ test("输入草稿不重新渲染历史行，连续刷新合并读取", async ({
 	const navigation = page.locator(".sidebar");
 	await expect(navigation.getByRole("button", { name: "历史-0399", exact: true })).toBeVisible();
 	await expect(navigation.getByRole("button", { name: "刷新会话", exact: true })).toBeEnabled();
+	// 虚拟列表首次测量会调整挂载行数，等可见行入场完成后再统计输入引起的重绘。
+	await expect(navigation.locator(".history-session-row").last()).toHaveCSS("opacity", "1");
 	await page.evaluate(() => {
 		const descriptor = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
 		if (!descriptor?.get) throw new Error("缺少日期格式化接口");

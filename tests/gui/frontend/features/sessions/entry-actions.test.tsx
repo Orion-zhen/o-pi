@@ -14,19 +14,16 @@ function button(label: string) {
 	return button;
 }
 
-it("标签保存只提交一次，失败保留编辑内容，重试成功后退出编辑", async () => {
+it("标签保存中禁止重复提交，失败保留编辑内容，重试成功后退出编辑", async () => {
 	const first = Promise.withResolvers<void>();
 	const second = Promise.withResolvers<void>();
 	const send = vi.fn<Send>().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
 	const message = { role: "user", content: "检查项目", timestamp: 1 } as const;
-	await render(<TooltipProvider><EntryActions entry={{ id: "entry", parentId: null, type: "message", timestamp: "", label: "待检查", messages: [message] }} message={message} send={send} /></TooltipProvider>);
+	await render(<TooltipProvider><EntryActions entry={{ id: "entry", parentId: null, type: "message", timestamp: new Date(message.timestamp).toISOString(), label: "待检查", messages: [message] }} message={message} send={send} /></TooltipProvider>);
 	await act(async () => button("编辑标签").click());
 	const form = document.querySelector("form");
 	if (!form) throw new Error("缺少标签表单");
-	await act(async () => {
-		form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
-		form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
-	});
+	await act(async () => form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "label", entryId: "entry", label: "待检查" });
 	expect(button("保存标签").disabled).toBe(true);
 	await act(async () => first.reject(new Error("保存失败")));

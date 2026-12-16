@@ -1,23 +1,14 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
+import { useOperation } from "@/connection/use-operation.ts";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Crossfade } from "@/ui/motion/animated.tsx";
-import type { GuiUsageResetResult } from "../../../shared/protocol/actions.ts";
-import type { BalanceUsage, PlanUsage, ProviderUsage, UsageProviderError, UsageResetOutcome, UsageSnapshot } from "../../../../harness/usage/types.ts";
+import type { UsageResetResult } from "../../../../protocol/actions.ts";
+import type { BalanceUsage, PlanUsage, ProviderUsage, UsageResetOutcome, UsageSnapshot } from "../../../../harness/models/usage/types.ts";
+import { usageErrorText, usageMeter } from "../../../../client/usage.ts";
 import { Bar, dateTime, Empty, Facts, Metrics, percent, ReportStamp } from "./shared.tsx";
 import { ResetCredits, type ResetCreditAction } from "./reset-credits.tsx";
-
-function errorText(error: UsageProviderError): string {
-	switch (error.code) {
-		case "auth": return "认证失败，请检查凭据或重新登录。";
-		case "timeout": return "查询超时，请稍后重试。";
-		case "http": return `服务商返回 HTTP ${error.httpStatus}，请稍后重试。`;
-		case "response_too_large": return "服务商响应过大，无法读取用量。";
-		case "invalid_response": return "服务商返回了无法识别的用量数据。";
-		case "request_failed": return "查询失败，请检查网络后重试。";
-	}
-}
 
 const resetMessages: Record<UsageResetOutcome, string> = {
 	reset: "重置卡已使用，Codex 额度已重置。",
@@ -25,50 +16,41 @@ const resetMessages: Record<UsageResetOutcome, string> = {
 	nothing_to_reset: "当前没有需要重置的额度，未消耗重置卡。",
 	no_credit: "这张重置卡已不可用，请查看最新卡片列表。",
 };
-type Operation = { kind: "refresh" } | { kind: "use"; creditId: string };
 
 export function UsageReport({ value, onRefresh, onUse, disabled }: {
 	value: UsageSnapshot | "aborted";
 	onRefresh: () => Promise<void>;
-	onUse: (creditId: string, requestId: string) => Promise<GuiUsageResetResult>;
+	onUse: (creditId: string, requestId: string) => Promise<UsageResetResult>;
 	disabled: boolean;
 }) {
-	const [operation, setOperation] = useState<Operation>();
-	const [message, setMessage] = useState<{ text: string; tone: "success" | "warning" }>();
-	// 请求 ID 与面板同寿命，不随服务商查询失败而丢失。
+	// 请求 ID 与面板同寿命，只有兑换结果明确后才更换。
 	const requests = useRef(new Map<string, string>());
-	const run = async (next: Operation, task: () => Promise<void>) => {
-		setOperation(next);
-		setMessage(undefined);
-		try { await task(); }
-		catch (error) { setMessage({ text: error instanceof Error ? error.message : String(error), tone: "warning" }); }
-		finally { setOperation(undefined); }
-	};
-	const useCredit = (creditId: string) => run({ kind: "use", creditId }, async () => {
+	const { state, run, pending, error } = useOperation(async (creditId?: string) => {
+		if (creditId === undefined) { await onRefresh(); return; }
 		const requestId = requests.current.get(creditId) ?? crypto.randomUUID();
 		requests.current.set(creditId, requestId);
 		const { outcome, refreshed } = await onUse(creditId, requestId);
-		// 明确的兑换结果决定是否更换请求 ID，刷新失败不改变兑换结果。
 		requests.current.delete(creditId);
-		setMessage({
+		return {
 			text: resetMessages[outcome] + (refreshed ? "" : " 用量刷新失败，请刷新后查看最新额度。"),
 			tone: refreshed && (outcome === "reset" || outcome === "already_redeemed") ? "success" : "warning",
-		});
+		} as const;
 	});
-	const actionDisabled = Boolean(disabled || operation);
-	const refreshing = operation?.kind === "refresh";
-	const resetAction = { use: useCredit, pendingId: operation?.kind === "use" ? operation.creditId : undefined, disabled: actionDisabled };
+	const message = state.state === "succeeded" ? state.value : undefined;
+	const pendingId = state.state === "pending" ? state.args[0] : undefined;
+	const refreshing = pending && pendingId === undefined;
+	const resetAction = { use: run, pendingId, disabled: disabled || pending };
 	return <div className="report-dashboard">
 		{value === "aborted" ? <Empty>用量情况查询已取消。</Empty> : <>
 			{value.providers.length === 0 && <Empty>暂无已配置的套餐或 API 余额服务。</Empty>}
 			{value.providers.map((provider) => <ProviderCard key={provider.id} provider={provider} timeZone={value.timeZone} generatedAt={value.generatedAt} resetAction={resetAction} />)}
 		</>}
-		<Feedback compact message={message?.text ?? ""} tone={message?.tone} />
+		<Feedback compact message={message?.text ?? error} tone={message?.tone ?? "warning"} />
 		<div className="usage-report-footer">
 			{value !== "aborted" && <ReportStamp at={value.generatedAt} timeZone={value.timeZone} />}
-			<Button variant="outline" size="sm" disabled={actionDisabled} aria-busy={refreshing} onClick={() => void run({ kind: "refresh" }, onRefresh)}>
+			<Button variant="outline" size="sm" disabled={resetAction.disabled} aria-busy={refreshing} onClick={() => run()}>
 				<RefreshCw aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
-				<Crossfade value={refreshing ? "loading" : "idle"}>{refreshing ? "刷新中…" : "刷新"}</Crossfade>
+				<Crossfade value={refreshing ? "刷新中…" : "刷新"} />
 			</Button>
 		</div>
 	</div>;
@@ -82,7 +64,7 @@ function ProviderCard({ provider, timeZone, generatedAt, resetAction }: { provid
 			{subtitle && <span className="usage-provider-subtitle">{subtitle}</span>}
 		</header>
 		<div className="report-section-body">
-			{provider.kind === "error" ? <Feedback compact message={errorText(provider.error)} tone="error" />
+			{provider.kind === "error" ? <Feedback compact message={usageErrorText(provider.error)} tone="error" />
 				: provider.kind === "balance" ? <ApiBalance value={provider} /> : <>
 					<PlanDetails value={provider} timeZone={timeZone} />
 					{provider.resetCredits !== undefined && <ResetCredits value={provider.resetCredits} timeZone={timeZone} generatedAt={generatedAt} action={resetAction} />}
@@ -94,9 +76,9 @@ function ProviderCard({ provider, timeZone, generatedAt, resetAction }: { provid
 function PlanDetails({ value, timeZone }: { value: PlanUsage; timeZone: string }) {
 	return <>
 		{value.windows.length === 0 ? <Empty>服务商暂未提供额度窗口。</Empty> : <div className="report-bars">{value.windows.map((window, index) => {
-			const remaining = window.usedPercent === undefined ? undefined : 100 - window.usedPercent;
+			const { remaining, tone } = usageMeter(window.usedPercent);
 			return <div className="report-usage-window" key={index}>
-				<Bar label={[window.sectionLabel, window.label].filter(Boolean).join(" · ")} value={remaining} text={remaining === undefined ? "用量暂不可用" : `剩余 ${percent(remaining)}`} tone={remaining === undefined || remaining > 20 ? "success" : remaining > 5 ? "warning" : "danger"} />
+				<Bar label={[window.sectionLabel, window.label].filter(Boolean).join(" · ")} value={remaining} text={remaining === undefined ? "用量暂不可用" : `剩余 ${percent(remaining)}`} tone={tone} />
 				<dl className="usage-reset">
 					<dt>重置时间</dt>
 					<dd>{window.resetsAt === undefined ? "未提供" : <time dateTime={window.resetsAt}>{dateTime(window.resetsAt, timeZone)}</time>}</dd>

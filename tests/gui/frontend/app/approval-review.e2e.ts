@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
-import type { GuiDialog } from "../../../../src/gui/shared/protocol/state.ts";
-import { guiSnapshot } from "../../helpers/snapshot-fixture.ts";
+import type { SessionDialog } from "../../../../src/protocol/dialogs.ts";
+import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 
 test("用户查看完整 AI 拒绝意见后，仍可手动允许本次写入", async ({ page }) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	try {
-		const approval: GuiDialog = { kind: "toolApproval", id: "review", title: "写入文件", stage: { kind: "choose", review: { kind: "running" } },
+		const approval: SessionDialog = { kind: "toolApproval", id: "review", title: "写入文件", stage: { kind: "choose", review: { kind: "running" } },
 			deadline: Date.now() + 30000, reason: "确认写入",
 			approval: { cwd: "/project", tool: "write", detail: { path: "notes.md", content: "# 发布说明" } },
 			options: [{ value: "Allow once", label: "允许一次" }, { value: "Allow for session", label: "本会话允许" }, { value: "Deny", label: "拒绝" }, { value: "Deny with instruction", label: "拒绝并说明" }] };

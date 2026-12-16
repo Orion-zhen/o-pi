@@ -1,11 +1,10 @@
 import { useContext, useRef, useState } from "react";
 import { AppWindow, BookOpen, Braces, BrainCog, Ellipsis, FolderInput, Import } from "lucide-react";
-import type { GuiPanel } from "../../../shared/protocol/state.ts";
 import type { Send } from "@/connection/connection.ts";
 import { NotificationErrorContext, type useNotifications } from "@/ui/notifications.tsx";
 import { PopoverAnchor } from "@/ui/popover.tsx";
 import { WorkspaceSelection, type WorkspaceSelectionMode, type WorkspaceSelectionView } from "@/features/workspace/workspace-selection.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { ToolbarIconButton } from "@/ui/icon-button.tsx";
 import {
 	DropdownMenu, DropdownMenuContent, DropdownMenuItem,
 	DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -16,11 +15,11 @@ export function SessionActions({ workspace, canSubmit, canCopySession, send, set
 	canSubmit: boolean;
 	canCopySession: boolean;
 	send: Send;
-	setPanel: (panel: GuiPanel | undefined) => void;
+	setPanel: (panel: { kind: "help" }) => void;
 	notifications: Pick<ReturnType<typeof useNotifications>, "notify">;
 }) {
 	const notifyError = useContext(NotificationErrorContext);
-	const nextAction = useRef<GuiPanel | "restore" | undefined>(undefined);
+	const nextAction = useRef<"help" | "restore" | undefined>(undefined);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const upload = useRef<HTMLInputElement>(null);
 	const [mode, setMode] = useState<WorkspaceSelectionMode>("closed");
@@ -35,22 +34,22 @@ export function SessionActions({ workspace, canSubmit, canCopySession, send, set
 			notifications.notify(`已复制到 ${directory}`, "info");
 		}} onCloseAutoFocus={(event) => { event.preventDefault(); trigger.current?.focus(); }}>
 			{(disabled) => <PopoverAnchor asChild><DropdownMenuTrigger asChild>
-				<IconButton ref={trigger} label="会话操作" disabled={disabled || !canSubmit}><Ellipsis /></IconButton>
+				<ToolbarIconButton ref={trigger} label="会话操作" disabled={disabled || !canSubmit}><Ellipsis /></ToolbarIconButton>
 			</DropdownMenuTrigger></PopoverAnchor>}
 		</WorkspaceSelection>
 		<DropdownMenuContent align="end" onCloseAutoFocus={(event) => {
 			const action = nextAction.current;
 			nextAction.current = undefined;
-			if (!action) return;
-			event.preventDefault();
-			if (action === "restore") setMode("list");
-			else setPanel(action);
+			if (action === "restore") {
+				event.preventDefault();
+				setMode("list");
+			} else if (action) setPanel({ kind: action });
 		}}>
 			<DropdownMenuLabel>当前会话</DropdownMenuLabel>
 			<DropdownMenuItem onSelect={() => void send({ action: "view", view: "system" }).catch(notifyError)}>
 				<BrainCog />系统提示词
 			</DropdownMenuItem>
-			<DropdownMenuItem onSelect={() => { nextAction.current = { kind: "help" }; }}><BookOpen />命令帮助</DropdownMenuItem>
+			<DropdownMenuItem onSelect={() => { nextAction.current = "help"; }}><BookOpen />命令帮助</DropdownMenuItem>
 			<DropdownMenuSeparator />
 			{canCopySession && <DropdownMenuItem onSelect={() => { nextAction.current = "restore"; }}><FolderInput />复制到别处</DropdownMenuItem>}
 			<DropdownMenuItem disabled={!canSubmit} onSelect={() => upload.current?.click()}><Import />导入会话</DropdownMenuItem>

@@ -1,0 +1,99 @@
+import { lit, map, num, obj, opt, str, union, unknown, type Static } from "@earendil-works/pi-schema";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { LiveTool } from "./session-snapshot.ts";
+import type { AgentFile } from "../harness/context/resources/agent-profile.ts";
+import type { ShellApprovalDetails } from "./dialogs.ts";
+import type { FilePreview, WorkspaceEntry, WorkspaceGit } from "./workspace.ts";
+import type { GuiConfigDocument } from "./config/preferences.ts";
+import type { ChatMessage, ToolResultView } from "./messages.ts";
+import type { ModuleConfigDocument } from "./config/modules.ts";
+import type { McpConfigDocument } from "./config/mcp.ts";
+import type { LspServers } from "./lsp.ts";
+import type { StorageSnapshot } from "./storage.ts";
+import type { SessionSearchPage } from "./session-search.ts";
+import type { ModelServicesDocument, ModelServiceCatalog } from "./config/model-services.ts";
+import { moduleConfigId, requestId, short } from "./schema.ts";
+
+const globalQueries = [
+	obj({ query: lit("storage") }),
+	obj({ query: lit("searchSessions"), id: requestId, cwd: short, text: str({ minLength: 1, maxLength: 256 }) }),
+	obj({ query: lit("continueSessionSearch"), id: requestId }),
+	obj({ query: lit("moduleConfig"), id: moduleConfigId }),
+	obj({ query: lit("searchApiKeyAvailable"), config: short }),
+	obj({ query: lit("bashAvailable"), config: short }),
+	obj({ query: lit("guiConfig") }),
+	obj({ query: lit("mcpConfig") }),
+	obj({ query: lit("sshConfig") }),
+	obj({ query: lit("subagentProfiles") }),
+	obj({ query: lit("modelServices") }),
+	obj({ query: lit("directories"), path: short }),
+] as const;
+export type GlobalQuery = Static<typeof globalQueries[number]>;
+
+const workspaceQueries = [
+	obj({ query: lit("workspaceFiles"), cwd: short, path: short }),
+	obj({ query: lit("workspaceGit"), cwd: short }),
+	obj({ query: lit("workspaceBranch"), cwd: short }),
+	obj({ query: lit("lspServers"), cwd: short }),
+	obj({ query: lit("previewFile"), cwd: short, path: short }),
+] as const;
+export type WorkspaceQuery = Static<typeof workspaceQueries[number]>;
+
+const catalogQuery = obj({ query: lit("modelServiceCatalog"), provider: short, draft: opt(map(unknown())) });
+export type CatalogQuery = Static<typeof catalogQuery>;
+
+const sessionQueries = [
+	catalogQuery,
+	obj({ query: lit("image"), id: short }),
+	obj({ query: lit("subagentTranscript"), runId: short, offset: num({ minimum: 0 }) }),
+	obj({ query: lit("toolOutput"), id: short }),
+	obj({ query: lit("complete"), text: short }),
+	obj({ query: lit("settingsFile") }),
+	obj({ query: lit("lastReply") }),
+] as const;
+export type SessionQuery = Static<typeof sessionQueries[number]>;
+
+export const querySchema = union([
+	...globalQueries,
+	...workspaceQueries,
+	...sessionQueries,
+	obj({ query: lit("approvalDetails"), id: short }),
+	obj({ query: lit("files"), prefix: short }),
+]);
+export type ClientQuery = Static<typeof querySchema>;
+
+export interface ClientQueryResults {
+	searchSessions: SessionSearchPage;
+	continueSessionSearch: SessionSearchPage;
+	storage: StorageSnapshot;
+	mcpConfig: McpConfigDocument;
+	sshConfig: string | null;
+	subagentProfiles: { files: AgentFile[]; warnings: string[] };
+	modelServices: ModelServicesDocument;
+	modelServiceCatalog: ModelServiceCatalog;
+	moduleConfig: ModuleConfigDocument;
+	searchApiKeyAvailable: boolean;
+	bashAvailable: boolean;
+	guiConfig: GuiConfigDocument;
+	image: string;
+	toolOutput: ToolResultView;
+	subagentTranscript: { messages: ChatMessage[]; streamingMessage: AssistantMessage | null; liveTools: LiveTool[]; live: boolean };
+	approvalDetails: ShellApprovalDetails;
+	directories: DirectoryListing;
+	files: { label: string; value: string }[];
+	workspaceFiles: WorkspaceEntry[];
+	workspaceGit: WorkspaceGit | null;
+	workspaceBranch: string;
+	lspServers: LspServers;
+	previewFile: FilePreview;
+	complete: { value: string; label: string; description?: string }[];
+	settingsFile: string | null;
+	lastReply: string;
+}
+export type Query<T extends ClientQuery = ClientQuery> = <Q extends T>(query: Q) => Promise<ClientQueryResults[Q["query"]]>;
+
+export interface DirectoryListing {
+	path: string;
+	parent: string;
+	children: { name: string; path: string }[];
+}

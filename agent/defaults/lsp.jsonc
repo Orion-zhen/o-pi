@@ -3,15 +3,15 @@
 	"exclude_paths": [
 		"~"
 	],
-	"startup_timeout_ms": 8000,
-	"request_timeout_ms": 5000,
-	"idle_timeout_ms": 300000,
+	"startup_timeout_seconds": 8,
+	"request_timeout_seconds": 5,
+	"idle_timeout_seconds": 300,
 	// 仓库配置覆盖内置默认值 64。
 	"max_open_documents": 128,
 	"diagnostics": {
 		"enabled": true,
-		"max_wait_ms": 3000,
-		"settle_ms": 150,
+		"max_wait_seconds": 3,
+		"settle_seconds": 0.15,
 		"max_related_locations": 3,
 		"min_severity": "warning"
 	},

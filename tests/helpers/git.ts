@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -26,4 +26,20 @@ export async function initializeGitRepository(root: string): Promise<string> {
 export async function execGit(root: string, args: readonly string[]): Promise<string> {
 	const { stdout } = await execFileAsync("git", ["-C", root, ...args], { encoding: "utf8" });
 	return stdout;
+}
+
+export async function createWorkspaceRepository(cwd: string) {
+	const git = (...args: string[]) => execGit(cwd, args);
+	await mkdir(path.join(cwd, "src"));
+	await mkdir(path.join(cwd, "docs"));
+	await git("init", "-b", "main");
+	await git("config", "user.name", "Test");
+	await git("config", "user.email", "test@example.invalid");
+	await git("config", "core.autocrlf", "false");
+	await writeFile(path.join(cwd, ".gitignore"), "node_modules/\ndist/\n*.log\n");
+	await writeFile(path.join(cwd, "src/修改.ts"), "original\n");
+	await writeFile(path.join(cwd, "docs/deleted.md"), "delete this\n");
+	await writeFile(path.join(cwd, "old name.txt"), "rename this\n");
+	await git("add", ".");
+	await git("commit", "--no-gpg-sign", "-m", "initial");
 }

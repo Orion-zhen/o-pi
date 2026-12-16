@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import { loadTypeScript, fromRoot } from "../benchmark/loader.mjs";
 
@@ -9,21 +10,16 @@ if (process.argv[2] === "search") {
 
 async function runRegistrationBenchmark() {
 	const tools = new Map();
-	const handlers = new Map();
 	const started = performance.now();
-	const extension = await loadTypeScript("src/harness/extensions/file-tools.ts", { defaultExport: true });
-	const { localFileWorkspace } = await loadTypeScript("src/harness/file-tools/pi/workspace.ts");
-	const { lspManager } = await loadTypeScript("src/harness/lsp/index.ts");
-	extension({
-		registerTool(tool) { tools.set(tool.name, tool); },
-		on(event, handler) { handlers.set(event, handler); },
-		getCommands() { return []; },
-		// 基准不运行遥测扩展，也不预热 Pi 模块。
-		events: { emit() {}, on() { return () => {}; } },
-	}, localFileWorkspace(lspManager));
+	const { createFileTools } = await loadTypeScript("src/harness/tools/files/register.ts");
+	const { bindFileWorkspace, localFileRoutes } = await loadTypeScript("src/harness/tools/files/workspace/bind.ts");
+	const { lspManager } = await loadTypeScript("src/harness/workspace/lsp/index.ts");
+	const { workspaceRegistrar } = await loadTypeScript("src/harness/tools/register.ts");
+	const register = workspaceRegistrar(tool => tools.set(tool.name, tool), { registerTool() {}, prepared() {} });
+	const files = createFileTools(register, () => {}, bindFileWorkspace(localFileRoutes(lspManager)));
 	const registered = performance.now();
-	const ls = tools.get("ls");
-	if (ls === undefined) throw new Error("ls was not registered");
+	const find = tools.get("find");
+	if (find === undefined) throw new Error("find was not registered");
 	const ctx = {
 		cwd: fromRoot(""),
 		sessionManager: {
@@ -32,22 +28,22 @@ async function runRegistrationBenchmark() {
 		},
 	};
 	try {
-		const result = await ls.execute("benchmark", {}, undefined, undefined, ctx);
+		const result = await find.execute("benchmark", { query: "register.ts", path: ["src/harness/tools/files"] }, undefined, undefined, ctx);
 		if (result.details?.status === "failed") throw new Error(result.details.error.message);
 		const completed = performance.now();
 		console.log(JSON.stringify({ registrationMs: registered - started, firstToolMs: completed - registered }));
 	} finally {
-		await handlers.get("session_shutdown")({ reason: "exit" }, ctx);
+		await files.close({ reason: "quit" }, ctx);
 	}
 }
 
 async function runSearchBenchmark() {
-	const { findFiles } = await loadTypeScript("src/harness/file-tools/find/command.ts");
-	const { GrepTool } = await loadTypeScript("src/harness/file-tools/grep/command.ts");
-	const { FileToolsHost } = await loadTypeScript("src/harness/file-tools/runtime/host.ts");
-	const { NodeNativeFileSystem } = await loadTypeScript("src/harness/filesystem/platform/node/native-filesystem.ts");
+	const { findFiles } = await loadTypeScript("src/harness/tools/files/find/command.ts");
+	const { GrepTool } = await loadTypeScript("src/harness/tools/files/grep/command.ts");
+	const { FileToolsHost } = await loadTypeScript("src/harness/tools/files/runtime/host.ts");
+	const { NodeNativeFileSystem } = await loadTypeScript("src/harness/workspace/filesystem/platform/node/native-filesystem.ts");
 
-	const { FileToolsConfigProvider } = await loadTypeScript("src/harness/file-tools/config.ts");
+	const { FileToolsConfigProvider } = await loadTypeScript("src/harness/tools/files/config.ts");
 	const config = await new FileToolsConfigProvider().load(fromRoot(""));
 	if (config.status === "failed") throw new Error(config.error.message);
 	const host = new FileToolsHost();
@@ -70,38 +66,52 @@ async function runSearchBenchmark() {
 			return await grepTool.execute(params, opened);
 		} finally { opened.dispose(); }
 	};
-	const coldFindMs = await measure(() => find(host));
-	const warmFindMs = await measure(() => find(host));
-	const latencyFindMs = await withOperationDelay(NodeNativeFileSystem.prototype, () => measure(() => find(latencyHost)));
-	const coldGrepMs = await measure(() => grep({ query: "createRetryableLoader" }));
-	const warmGrepMs = await measure(() => grep({ query: "createRetryableLoader" }));
+	try {
+		const checkFind = result => assert(result.returned_matches > 0, `find: no matches for ${result.query}`);
+		const coldFindMs = await measure(() => find(host), checkFind);
+		const warmFindMs = await measure(() => find(host), checkFind);
+		const latencyFindMs = await withOperationDelay(NodeNativeFileSystem.prototype, () => measure(() => find(latencyHost), checkFind));
+		const target = { query: "createQueryPlan", path: ["src", "tests"] };
+		const coldGrepMs = await measure(() => grep(target), checkGrepHit);
+		const warmGrepMs = await measure(() => grep(target), checkGrepHit);
 
-	grepTool.dispose();
-	grepHost.dispose();
-	grepTool = new GrepTool();
-	grepHost = new FileToolsHost();
-	const concurrentGrepMs = await measure(() => Promise.all([
-		grep({ query: "createRetryableLoader" }),
-		grep({ query: "hostForInvocation" }),
-	]));
-	const broadGrepMs = await measure(() => grep({
-		query: "File Tools",
-		path: ["src", "tests", "docs", "agent"],
-	}));
-
-	host.dispose();
-	latencyHost.dispose();
-	grepTool.dispose();
-	grepHost.dispose();
-	console.log(JSON.stringify({ coldFindMs, warmFindMs, latencyFindMs, coldGrepMs, warmGrepMs, concurrentGrepMs, broadGrepMs }));
+		grepTool.dispose();
+		grepHost.dispose();
+		grepTool = new GrepTool();
+		grepHost = new FileToolsHost();
+		const concurrentGrepMs = await measure(() => Promise.all([
+			grep(target),
+			grep({ ...target, query: "GrepDocuments" }),
+		]), checkGrepHit);
+		const broadGrepMs = await measure(() => grep({
+			query: "File Tools",
+			path: ["src", "tests", "docs", "agent"],
+		}), result => {
+			assert.equal(result.stats.text_hits, 0, `grep: expected zero text hits for ${result.query}`);
+			assert(result.regions.some(region => region.query_match === "semantic" && region.kind !== "text"), "broad grep: no related code");
+		});
+		console.log(JSON.stringify({ coldFindMs, warmFindMs, latencyFindMs, coldGrepMs, warmGrepMs, concurrentGrepMs, broadGrepMs }));
+	} finally {
+		host.dispose();
+		latencyHost.dispose();
+		grepTool.dispose();
+		grepHost.dispose();
+	}
 }
 
-async function measure(operation) {
+function checkGrepHit({ query, regions }) {
+	assert(regions.some(region => region.query_match === "verified" && region.symbol === query), `grep: missing definition for ${query}`);
+}
+
+async function measure(operation, check) {
 	const started = performance.now();
 	const result = await operation();
-	const values = Array.isArray(result) ? result : [result];
-	if (values.some((value) => value?.status === "failed")) throw new Error("search benchmark operation failed");
-	return performance.now() - started;
+	const elapsed = performance.now() - started;
+	for (const value of Array.isArray(result) ? result : [result]) {
+		if (value.status === "failed") throw new Error(value.error.message);
+		check(value);
+	}
+	return elapsed;
 }
 
 async function withOperationDelay(prototype, measureFind) {

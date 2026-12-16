@@ -36,9 +36,9 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 			width: targetBounds.width, height: targetBounds.height,
 		} });
 	};
-	const centerTarget = (target: HTMLElement) => {
+	const centerTarget = (target: HTMLElement, version: number) => {
 		const viewport = scroll.current;
-		if (!viewport?.contains(target)) return;
+		if (version !== locationVersion.current || !viewport?.contains(target)) return;
 		const bounds = target.getBoundingClientRect();
 		const top = viewport.scrollTop + bounds.top - viewport.getBoundingClientRect().top
 			- (viewport.clientHeight - Math.min(bounds.height, viewport.clientHeight)) / 2;
@@ -46,6 +46,7 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 		landing.current = { target, top: destination };
 		viewport.scrollTo({ top: destination, behavior: "smooth" });
 		finishLocation();
+		target.closest<HTMLElement>(".transcript-row")?.focus({ preventScroll: true });
 	};
 	const followLatest = () => {
 		cancelLocation();
@@ -56,10 +57,7 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 	};
 	const toLatest = () => {
 		const viewport = scroll.current;
-		if (!viewport || atEnd(1)) {
-			followLatest();
-			return;
-		}
+		if (!viewport || atEnd(1)) return followLatest();
 		cancelLocation();
 		mode.current = "returning";
 		viewport.scrollTo({ top: viewport.scrollHeight, behavior: "smooth" });
@@ -72,27 +70,24 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 		viewport?.scrollTo({ top: viewport.scrollTop, behavior: "instant" });
 	};
 	useLayoutEffect(() => {
-		const saved = view?.position;
-		mode.current = saved?.follow === false ? "paused" : "follow";
-		restoring.current = saved?.follow === false ? saved.top : undefined;
-		if (restoring.current !== undefined) jumpTo(restoring.current);
-		else pinToBottom();
-		lastScrollTop.current = saved?.top ?? scroll.current?.scrollTop ?? 0;
-		setShowLatest(saved?.follow === false);
-		return () => {
-			if (sessionId && view) view.position = { top: lastScrollTop.current, follow: mode.current === "follow" };
-			cancelLocation();
-		};
-	}, [sessionId, view]);
-	useLayoutEffect(() => {
 		const viewport = scroll.current;
 		const body = content.current;
 		if (!viewport || !body) return;
+		const saved = view?.position;
+		const paused = saved?.follow === false;
+		mode.current = paused ? "paused" : "follow";
+		restoring.current = paused ? saved.top : undefined;
+		const restore = () => {
+			if (restoring.current !== undefined) jumpTo(restoring.current);
+			else if (mode.current === "follow") pinToBottom();
+		};
+		restore();
+		lastScrollTop.current = saved?.top ?? viewport.scrollTop;
+		setShowLatest(paused);
 		const observer = new ResizeObserver(() => {
 			setHighlight(null);
 			if (mode.current === "returning") return;
-			if (restoring.current !== undefined) jumpTo(restoring.current);
-			else if (mode.current === "follow") pinToBottom();
+			restore();
 			setShowLatest(mode.current !== "follow" && !atEnd());
 		});
 		const finishReturn = () => {
@@ -107,6 +102,8 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 		observer.observe(viewport);
 		viewport.addEventListener("scrollend", finishReturn);
 		return () => {
+			if (sessionId && view) view.position = { top: lastScrollTop.current, follow: mode.current === "follow" };
+			cancelLocation();
 			observer.disconnect();
 			viewport.removeEventListener("scrollend", finishReturn);
 		};
@@ -134,10 +131,14 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 		},
 		toEntry: (id: string) => {
 			const selector = CSS.escape(id);
-			const target = content.current?.querySelector<HTMLElement>(`.reply-answer [data-entry-id="${selector}"]`) ??
-				content.current?.querySelector<HTMLElement>(`.reply-body [data-entry-id="${selector}"]`) ??
-				content.current?.querySelector<HTMLElement>(`[data-entry-id="${selector}"]`) ??
-				content.current?.querySelector<HTMLElement>(`[data-entry-ids~="${selector}"]`);
+			const entry = `[data-entry-id="${selector}"]`;
+			const group = `[data-entry-ids~="${selector}"]`;
+			const target = content.current?.querySelector<HTMLElement>(`.reply-answer ${entry}`) ??
+				content.current?.querySelector<HTMLElement>(`.reply-body ${entry}`) ??
+				content.current?.querySelector<HTMLElement>(entry) ??
+				// 尚未挂载的工具先定位到折叠容器，展开后再取具体条目。
+				content.current?.querySelector<HTMLElement>(`.reply-activity${group} .collapse-content`) ??
+				content.current?.querySelector<HTMLElement>(group);
 			if (!target) return;
 			interrupt();
 			mode.current = "paused";
@@ -153,15 +154,11 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 				}
 				ancestor = ancestor.parentElement;
 			}
-			const version = ++locationVersion.current;
+			const version = locationVersion.current;
 			requestAnimationFrame(() => {
 				// 展开后的尺寸稳定再定位，反向操作取消的过渡也视为结束。
-				void Promise.allSettled(expanding.flatMap((body) => body.getAnimations().map((animation) => animation.finished))).then(() => {
-					if (version !== locationVersion.current || !scroll.current?.contains(target)) return;
-					centerTarget(target);
-					target.tabIndex = -1;
-					target.focus({ preventScroll: true });
-				});
+				const animations = expanding.flatMap((body) => body.getAnimations().map((animation) => animation.finished));
+				void Promise.allSettled(animations).then(() => centerTarget(target.querySelector<HTMLElement>(entry) ?? target, version));
 			});
 		},
 		onScroll: () => {

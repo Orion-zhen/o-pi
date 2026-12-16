@@ -1,7 +1,8 @@
 import { ArrowUpRight, CodeXml, FolderSearch, Terminal } from "lucide-react";
 import { motion } from "motion/react";
 import { welcomeStarterTransition } from "./welcome-timing.ts";
-import type { GuiPanel, GuiSnapshot } from "../../../shared/protocol/state.ts";
+import type { ViewPanel } from "@/app/use-panels.ts";
+import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import type { useEditor } from "../use-editor.ts";
 import { Button } from "@/ui/button.tsx";
 import { modelSetup } from "@/features/models/model-setup.ts";
@@ -14,16 +15,16 @@ const starters = [
 ];
 
 export function Welcome({ snapshot, editor, canSubmit, setPanel }: {
-	snapshot: GuiSnapshot; editor: Pick<ReturnType<typeof useEditor>, "input" | "setDraft">;
-	canSubmit: boolean; setPanel: (panel: GuiPanel) => void;
+	snapshot: SessionSnapshot; editor: Pick<ReturnType<typeof useEditor>, "input" | "setDraft">;
+	canSubmit: boolean; setPanel: (panel: ViewPanel) => void;
 }) {
 	const setup = modelSetup(snapshot);
 	return <>
 		<h1>{setup?.title ?? "今天，想构建什么？"}</h1>
-		{setup ? <Button className="mt-6" disabled={!canSubmit} onClick={() => setPanel({ kind: setup.kind })}>
+		{setup ? <Button data-focus-entry className="mt-6" disabled={!canSubmit} onClick={() => setPanel({ kind: setup.kind })}>
 			{setup.action}
 		</Button> : <div className="starter-grid">
-			{starters.map(({ Icon, animation, title, text }) => <Button key={title} variant="outline" className="starter" asChild>
+			{starters.map(({ Icon, animation, title, text }) => <Button key={title} data-focus-entry variant="outline" className="starter" asChild>
 				<motion.button initial="idle" animate="idle" whileHover="active" whileFocus="active"
 					onClick={() => { editor.setDraft(text); editor.input.current?.focus(); }}>
 					<Icon variants={{ idle: { x: 0, scale: 1, opacity: 1 }, active: animation }} transition={welcomeStarterTransition} />

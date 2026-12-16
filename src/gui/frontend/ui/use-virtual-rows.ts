@@ -54,39 +54,33 @@ export function useVirtualRows<T extends object>(items: readonly T[], keyOf: (it
 	useLayoutEffect(() => {
 		const element = root.current;
 		if (!windowed || !element) return;
-		const focus = (event: FocusEvent) => {
-			if (!(event.target instanceof HTMLElement)) return;
-			const row = event.target.closest<HTMLElement>("[data-index]");
-			if (row) {
-				const index = Number(row.dataset.index);
-				const item = items[index];
-				if (item) setFocused({ key: keyOf(item), index });
-			}
+		const controller = new AbortController();
+		const { signal } = controller;
+		const indexOf = (node: Node | null) => {
+			const item = node instanceof Element ? node : node?.parentElement;
+			const row = item?.closest<HTMLElement>("[data-index]");
+			return row && element.contains(row) ? Number(row.dataset.index) : undefined;
 		};
-		const blur = (event: FocusEvent) => {
+		element.addEventListener("focusin", (event) => {
+			if (!(event.target instanceof Node)) return;
+			const index = indexOf(event.target);
+			if (index === undefined) return;
+			const item = items[index];
+			if (item) setFocused({ key: keyOf(item), index });
+		}, { signal });
+		element.addEventListener("focusout", (event) => {
 			if (!(event.relatedTarget instanceof Node) || !element.contains(event.relatedTarget)) setFocused(undefined);
-		};
-		const select = () => {
+		}, { signal });
+		document.addEventListener("selectionchange", () => {
 			const selected = document.getSelection();
-			const indexOf = (node: Node | null) => {
-				const item = node instanceof Element ? node : node?.parentElement;
-				const row = item?.closest<HTMLElement>("[data-index]");
-				return row && element.contains(row) ? Number(row.dataset.index) : undefined;
-			};
 			const first = indexOf(selected?.anchorNode ?? null);
 			const last = indexOf(selected?.focusNode ?? null);
 			if (!selected?.isCollapsed && first !== undefined && last !== undefined) {
 				const start = Math.min(first, last), end = Math.max(first, last);
 				setSelection((before) => before?.[0] === start && before[1] === end ? before : [start, end]);
 			} else setSelection(undefined);
-		};
-		document.addEventListener("selectionchange", select);
-		element.addEventListener("focusin", focus);
-		element.addEventListener("focusout", blur);
-		return () => {
-			document.removeEventListener("selectionchange", select);
-			element.removeEventListener("focusin", focus); element.removeEventListener("focusout", blur);
-		};
+		}, { signal });
+		return () => controller.abort();
 	}, [windowed, items, keyOf]);
 	const rows = windowed
 		? virtualizer.getVirtualItems().map(({ index, key }) => ({ item: itemAt(index), index, key: String(key) }))

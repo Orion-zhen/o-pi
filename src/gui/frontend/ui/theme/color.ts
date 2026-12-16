@@ -42,12 +42,22 @@ export function mix(color: Color, target: Color, amount: number): Color {
 	const L = a[0] + (b[0] - a[0]) * amount;
 	const A = a[1] + (b[1] - a[1]) * amount;
 	const B = a[2] + (b[2] - a[2]) * amount;
+	return fromOklab(L, A, B, color[3]);
+}
+
+export function hueVariant(seed: Color, degrees: number, lightness: number, chroma: number): Color {
+	const [, a, b] = oklab(seed);
+	const hue = Math.atan2(b, a) + degrees * Math.PI / 180;
+	return fromOklab(lightness, chroma * Math.cos(hue), chroma * Math.sin(hue), 1);
+}
+
+function fromOklab(L: number, A: number, B: number, opacity: number): Color {
 	const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
 	const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
 	const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
 	return [srgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
 		srgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
-		srgb(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s), color[3]];
+		srgb(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s), opacity];
 }
 
 function luminance([r, g, b]: Color): number { return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b); }

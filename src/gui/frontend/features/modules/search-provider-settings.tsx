@@ -1,6 +1,9 @@
+import { ReorderButtons } from "@/forms/reorder-buttons.tsx";
 import { useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronRight, RotateCcw } from "lucide-react";
+import { ChevronRight, RotateCcw } from "lucide-react";
 import type { ModuleConfigChoice } from "./module-schema.ts";
+import { validSearchProviderGroups } from "../../../../harness/tools/web/search-providers/groups.ts";
+import { invalidSearchGroups } from "./module-draft.ts";
 import { ListItem } from "@/ui/motion/animated.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -34,24 +37,19 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 	const auxiliaryPath = `${providersPath}.auxiliary_providers`;
 	const primary = readOrder(valueAt(path), choices);
 	const auxiliary = readOrder(valueAt(auxiliaryPath), choices);
-	if (!primary || !auxiliary || !choices || new Set([...primary, ...auxiliary].map(({ value }) => value)).size !== choices.length
-		|| primary.length + auxiliary.length !== choices.length) {
-		return <Feedback message="搜索引擎分组无效，请恢复默认或编辑 JSONC" tone="error" />;
+	if (!primary || !auxiliary || !validSearchProviderGroups({
+		primary_providers: primary.map(c => c.value), auxiliary_providers: auxiliary.map(c => c.value),
+	})) {
+		return <Feedback message={invalidSearchGroups} tone="error" />;
 	}
 	const groups = [
 		{ path, label: "主搜索引擎", order: primary, otherPath: auxiliaryPath, other: auxiliary, target: "辅助" },
 		{ path: auxiliaryPath, label: "辅助搜索引擎", order: auxiliary, otherPath: path, other: primary, target: "主" },
 	];
 	return <div className="search-provider-settings">{groups.map((group) => {
-		const move = (provider: string, direction: -1 | 1) => {
-			const next = group.order.map((choice) => choice.value);
-			const index = next.indexOf(provider);
-			next.splice(index, 1);
-			next.splice(index + direction, 0, provider);
-			change(group.path, next);
-		};
+		const order = group.order.map((choice) => choice.value);
 		return <div key={group.path}>
-			<h3>{group.label}</h3>
+			<h4>{group.label}</h4>
 			<ul className="search-provider-list" aria-label={`${group.label}顺序`}>
 				{group.order.map(({ value: provider, label }, index) => {
 					const prefix = `${providersPath}.${provider}`;
@@ -72,13 +70,10 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 								</div>
 								<div className="search-provider-actions">
 									<Button variant="ghost" size="sm" aria-label={`设为${group.target}引擎 ${label}`} disabled={disabled} onClick={() => changeGroups({
-										[group.path]: group.order.filter((choice) => choice.value !== provider).map((choice) => choice.value),
+										[group.path]: order.toSpliced(index, 1),
 										[group.otherPath]: [...group.other.map((choice) => choice.value), provider],
 									})}>{`设为${group.target}引擎`}</Button>
-									<IconButton label={`上移 ${label}`} tooltip="上移" size="icon-sm" disabled={disabled || index === 0}
-										onClick={() => move(provider, -1)}><ArrowUp /></IconButton>
-									<IconButton label={`下移 ${label}`} tooltip="下移" size="icon-sm" disabled={disabled || index === group.order.length - 1}
-										onClick={() => move(provider, 1)}><ArrowDown /></IconButton>
+									<ReorderButtons label={label} items={order} index={index} disabled={disabled} change={(next) => change(group.path, next)} />
 									<Switch aria-label={label} checked={enabled === true} disabled={disabled} onCheckedChange={(checked) => change(enabledPath, checked)} />
 									<CollapsibleTrigger className="disclosure-trigger" asChild><Button variant="ghost" size="icon-sm" aria-label={`${open ? "收起" : "展开"} ${label}`}><ChevronRight className="disclosure-chevron" /></Button></CollapsibleTrigger>
 								</div>
@@ -94,7 +89,7 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 }
 
 function readOrder(value: unknown, choices: readonly ModuleConfigChoice[] | undefined): ModuleConfigChoice[] | undefined {
-	if (!choices || !Array.isArray(value) || new Set(value).size !== value.length) return undefined;
+	if (!choices || !Array.isArray(value)) return undefined;
 	const order = value.map((id: unknown) => choices.find((choice) => choice.value === id));
 	return order.every((choice): choice is ModuleConfigChoice => choice !== undefined) ? order : undefined;
 }

@@ -1,30 +1,40 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { moduleField } from "../../../helpers/module-settings.ts";
+import { writeConfigs } from "../../../../helpers/configs.ts";
+import { modelSnapshot } from "../../../helpers/model-snapshot.ts";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { selectSettingsCategory } from "../../../helpers/settings-steps.ts";
 
 const cacheLabel = "hf cache · " + "model-variant-".repeat(5) + "Q4";
-test.beforeEach(async ({ workspace: { agentDir } }) => {
-	const extensions = path.join(agentDir, "extensions");
-	await mkdir(extensions);
+test.beforeEach(async ({ page, workspace: { agentDir } }) => {
 	const models = [
 		{ id: "cached", label: cacheLabel, rank: 2 }, { id: "preset", label: "preset" },
 		{ id: "secondary", label: "hf cache", rank: 1 }, { id: "primary" },
 		{ id: "mini", name: "Mini", label: "recommended" }, { id: "other-mini", name: "Mini" },
 	].map((model) => ({ name: "Qwen", ...model, reasoning: false, input: ["text"], contextWindow: 128000,
 		maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }));
-	await writeFile(path.join(extensions, "catalog.ts"), `export default (pi) => pi.registerProvider("local", {
-		api: "openai-completions", baseUrl: "http://127.0.0.1", apiKey: "fixture", models: ${JSON.stringify(models)}
-	});`);
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "never",
-		defaultProvider: "local", defaultModel: "cached", enabledModels: ["local/cached", "local/preset", "local/mini"] }));
+	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { local: {
+		api: "openai-completions", baseUrl: "http://127.0.0.1", apiKey: "fixture", models: models.map(({ id, name }) => ({ id, name })),
+	} } }));
+	await modelSnapshot(page, snapshot => {
+		for (const item of snapshot.models ?? []) {
+			const model = models.find(m => item.provider === "local" && m.id === item.id);
+			if (model) Object.assign(item, { label: model.label, rank: model.rank });
+		}
+	});
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "local", default_model: "cached", enabled_models: ["local/cached", "local/preset", "local/mini"] },
+	});
 });
 
-test("搜索标题模型并用键盘选中", async ({ gui: { page } }) => {
+test("搜索标题模型并用键盘选中", async ({ gui: { page }, workspace: { agentDir } }) => {
+	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"model":null}');
 	if (test.info().project.name === "phone") await page.getByRole("button", { name: "菜单", exact: true }).click();
 	await page.getByRole("button", { name: "设置", exact: true }).click();
-	await selectSettingsCategory(page, "对话与输入");
-	const model = page.getByRole("combobox", { name: "标题模型", exact: true });
+	await selectSettingsCategory(page, "对话交互");
+	const model = page.getByRole("combobox", { name: moduleField("autoTitle", "model").title, exact: true });
 	await model.click();
 	const search = page.getByRole("textbox", { name: "搜索模型" });
 	await search.fill("local/mini");

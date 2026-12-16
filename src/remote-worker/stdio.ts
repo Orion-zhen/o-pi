@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import type { Request, ResponseFrame, Value, WorkspaceInfo } from "../harness/remote-workspaces/protocol.ts";
+import type { Request, ResponseFrame, Value, WorkspaceInfo } from "../harness/workspace/remote/protocol.ts";
 import { errorFrame, respond, type Reply } from "./reply.ts";
 
 export interface BoundWorkspace {

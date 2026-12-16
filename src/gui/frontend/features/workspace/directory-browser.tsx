@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { ArrowUp, Folder, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fade, ListItem } from "@/ui/motion/animated.tsx";
-import type { GlobalQuery, GuiDirectories, Query } from "../../../shared/protocol/queries.ts";
+import type { GlobalQuery, DirectoryListing, Query } from "../../../../protocol/queries.ts";
 import { useRemote } from "@/connection/use-remote.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
@@ -22,7 +22,7 @@ function DirectoryDialog({ gui, initial, selection, close }: Props) {
 	const [path, setPath] = useState(initial);
 	const [filter, setFilter] = useState("");
 	const [request, setRequest] = useState({ path: initial });
-	const [directory, setDirectory] = useState<GuiDirectories>();
+	const [directory, setDirectory] = useState<DirectoryListing>();
 	const selecting = selection.pending;
 	const load = useCallback(() => gui.globalQuery({ query: "directories", path: request.path }), [gui.globalQuery, request]);
 	const { result } = useRemote(load);

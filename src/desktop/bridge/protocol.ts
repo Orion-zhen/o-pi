@@ -1,7 +1,7 @@
 import { net, protocol } from "electron";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { fileResourceResponse } from "../../gui/host/workspace/file-resource.ts";
+import { fileResourceResponse } from "../../gui/backend/workspace/file-resource.ts";
 import type { BackendClient } from "../backend/client.ts";
 
 export const desktopEntryUrl = "opi://app/index.html";

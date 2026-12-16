@@ -1,108 +1,91 @@
-import { useId, useState } from "react";
-import { queueModes, type GuiSnapshot } from "../../../shared/protocol/state.ts";
-import type { Query } from "../../../shared/protocol/queries.ts";
-import type { GuiAction } from "../../../shared/protocol/actions.ts";
+import { useState } from "react";
+import sessionSchema from "../../../../../agent/schemas/session.schema.json" with { type: "json" };
+import { configAt } from "../../../../harness/config/values.ts";
+import { parseConfigDraft } from "@/forms/config-text.ts";
+import type { ModelInfo, SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
+import type { Query } from "../../../../protocol/queries.ts";
+import type { ClientAction } from "../../../../protocol/actions.ts";
 import type { Send } from "@/connection/connection.ts";
-import { Switch } from "@/ui/switch.tsx";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group.tsx";
-import { Label } from "@/ui/label.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
-import { SettingsNumber } from "@/forms/number.tsx";
+import { ConfigRow } from "@/features/modules/field-control.tsx";
+import { sessionGroups } from "@/features/modules/module-fields.ts";
+import { displayField, moduleConfigFields } from "@/features/modules/module-schema.ts";
 import { SourceEditor } from "@/forms/source-editor.tsx";
-import { SettingsRow, SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
-import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
+import { SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
+import { useSettingsDraft } from "@/forms/drafts.tsx";
 
-function configError(content: string): string {
-	try {
-		const value: unknown = JSON.parse(content);
-		return typeof value === "object" && value !== null && !Array.isArray(value) ? "" : "设置必须是 JSON 对象。";
-	} catch (error) { return error instanceof Error ? error.message : String(error); }
+const fields = moduleConfigFields(sessionSchema);
+const groups = sessionGroups.map(({ title, fields: items }) => ({
+	title, fields: items.map(field => ({ ...field, schema: displayField(fields, field.path) })),
+}));
+type Changes = Extract<ClientAction, { action: "settings" }>["changes"];
+type EditorState =
+	| { kind: "form"; changes: Changes }
+	| { kind: "loading" }
+	| { kind: "file"; view: "source" | "form"; original: string | null; content: string };
+
+const form: EditorState = { kind: "form", changes: {} };
+function sourceEditor(original: string | null): EditorState {
+	return { kind: "file", view: "source", original, content: original ?? "" };
 }
 
-type EditorState =
-	| { kind: "form"; value?: GuiSnapshot["settings"] }
-	| { kind: "loading" }
-	| { kind: "file"; view: "source" | "form"; original: string; content: string };
-
-export function AgentSettings({ settings: savedSettings, cacheWarmingModes, send, query, disabled }: {
-	settings: GuiSnapshot["settings"]; cacheWarmingModes: GuiSnapshot["cacheWarmingModes"];
-	send: Send<Extract<GuiAction, { action: "saveSettingsFile" | "settings" }>>; query: Query; disabled: boolean;
+export function AgentSettings({ settings, models, currentModel, send, query, disabled }: {
+	settings: SessionSnapshot["settings"]; models: ModelInfo[]; currentModel: ModelInfo | null;
+	send: Send<Extract<ClientAction, { action: "saveSettingsFile" | "settings" }>>; query: Query; disabled: boolean;
 }) {
-	const controlId = useId();
-	const [editor, setEditor] = useState<EditorState>({ kind: "form" });
-	const settings = editor.kind === "form" ? editor.value ?? savedSettings : savedSettings;
-	const formDirty = JSON.stringify(settings) !== JSON.stringify(savedSettings);
-	const sourceDirty = editor.kind === "file" && editor.content !== editor.original;
-	const sourceError = editor.kind === "file" && sourceDirty ? configError(editor.content) : "";
+	const [editor, setEditor] = useState<EditorState>(form);
+	const changes = editor.kind === "form" ? editor.changes : {};
+	const formDirty = Object.keys(changes).length > 0;
+	const sourceDirty = editor.kind === "file" && editor.content !== (editor.original ?? "");
+	const sourceError = sourceDirty ? parseConfigDraft(editor.content).error : "";
 	const loading = editor.kind === "loading";
-	const { saving } = useSettingsState();
 	const [error, setError] = useState("");
-	useSettingsDraft("agent", {
+	const locked = useSettingsDraft("agent", {
 		title: "会话行为", blocked: disabled,
 		plan: !formDirty && !sourceDirty ? { state: "clean" } : sourceError ? { state: "invalid" } : { state: "ready", save: async () => {
 			if (editor.kind === "file") await send({ action: "saveSettingsFile", original: editor.original, content: editor.content });
-			else await send({ action: "settings", ...settings });
-			setEditor(editor.kind === "file" && editor.view === "source" ? { ...editor, original: editor.content } : { kind: "form" });
+			else await send({ action: "settings", changes });
+			setEditor(editor.kind === "file" && editor.view === "source" ? sourceEditor(editor.content) : form);
 		} },
 		discard: () => {
-			setEditor(editor.kind === "file" && editor.view === "source" ? { ...editor, content: editor.original } : { kind: "form" });
+			setEditor(editor.kind === "file" && editor.view === "source" ? sourceEditor(editor.original) : form);
 			setError("");
 		},
 	});
-	const blocked = disabled || saving || sourceDirty || loading;
-	const change = (next: GuiSnapshot["settings"]) => {
-		setEditor(JSON.stringify(next) === JSON.stringify(savedSettings) ? { kind: "form" } : { kind: "form", value: next });
+	const blocked = locked || sourceDirty || loading;
+	const draft: Record<string, unknown> = changes;
+	const valueAt = (path: string) => Object.hasOwn(draft, path) ? draft[path] : configAt(settings, path);
+	const change = (path: keyof Changes, value: unknown) => {
+		const next = { ...changes, [path]: value };
+		if (value === configAt(settings, path)) delete next[path];
+		setEditor({ kind: "form", changes: next });
 		setError("");
 	};
 	const openConfig = async () => {
 		if (editor.kind === "file") { setEditor({ ...editor, view: "source" }); return; }
 		setEditor({ kind: "loading" }); setError("");
 		try {
-			const content = await query({ query: "settingsFile" });
-			setEditor({ kind: "file", view: "source", original: content, content });
+			setEditor(sourceEditor(await query({ query: "settingsFile" })));
 		} catch (error) {
-			setEditor({ kind: "form" });
+			setEditor(form);
 			setError(error instanceof Error ? error.message : String(error));
 		}
 	};
-	const toggles = (items: readonly (readonly ["compaction" | "retry" | "autoResize" | "blockImages", string])[]) =>
-		items.map(([key, label]) => <SettingsRow key={key} label={label} htmlFor={`${controlId}-${key}`}>
-			<Switch id={`${controlId}-${key}`} aria-label={label} checked={settings[key]} disabled={blocked}
-				onCheckedChange={(checked) => change({ ...settings, [key]: checked })} />
-		</SettingsRow>);
-	return <div className="settings-module">
-		{editor.kind === "file" && editor.view === "source" ? <SettingsSection title="会话行为" source actions={<SettingsSourceButton file="settings.json" source disabled={disabled || saving || !!sourceError}
-			onClick={() => setEditor(sourceDirty ? { ...editor, view: "form" } : { kind: "form" })} />}>
-			<SourceEditor file="settings.json" label="设置 JSON" value={editor.content} disabled={disabled || saving}
-				onChange={(content) => { setEditor({ ...editor, content }); setError(""); }} />
+	if (editor.kind === "file" && editor.view === "source") return <div className="settings-module">
+		<SettingsSection title="会话行为" source actions={<SettingsSourceButton file="session.jsonc" source disabled={locked || !!sourceError}
+			onClick={() => setEditor(sourceDirty ? { ...editor, view: "form" } : form)} />}>
+			<SourceEditor file="session.jsonc" label="设置 JSONC" value={editor.content} disabled={locked}
+				onChange={content => setEditor({ ...editor, content })} />
 			<Feedback message={sourceError} tone="error" />
-		</SettingsSection> : <>
-			<SettingsSection title="消息队列" actions={<SettingsSourceButton file="settings.json" disabled={loading || disabled || saving || formDirty} onClick={() => void openConfig()} />}>
-				<div className="settings-fields">{([["steering", "运行中消息"], ["followUp", "后续消息"]] as const).map(([key, label]) => <SettingsRow key={key} label={label} layout="choice">
-					<RadioGroup className="settings-radio-group" orientation="horizontal" aria-label={label} value={settings[key]} disabled={blocked}
-						onValueChange={(value) => change({ ...settings, [key]: value as typeof queueModes[number] })}>
-						{queueModes.map((mode) => <Label key={mode} className="settings-radio-option"><RadioGroupItem value={mode} />{mode === "one-at-a-time" ? "逐条发送" : "一起发送"}</Label>)}
-					</RadioGroup>
-				</SettingsRow>)}</div>
-			</SettingsSection>
-			<SettingsSection title="图片处理"><div className="settings-fields">{toggles([["autoResize", "自动缩放图片"], ["blockImages", "阻止图片发送"]])}</div></SettingsSection>
-			<SettingsSection title="会话维护">
-				<div className="settings-fields">
-				{toggles([["compaction", "自动压缩"]])}
-				{([["reserveTokens", "压缩触发阈值（剩余量）"], ["keepRecentTokens", "保留近期对话"]] as const).map(([key, label]) =>
-					<SettingsRow key={key} label={label}>
-						<SettingsNumber label={label} value={settings[key]} min={0} max={Number.MAX_SAFE_INTEGER} step={1} unit="token" disabled={blocked}
-							change={(value) => change({ ...settings, [key]: value })} />
-					</SettingsRow>)}
-				{toggles([["retry", "自动重试"]])}
-				<SettingsRow label="缓存保温" layout="choice">
-					<RadioGroup className="settings-radio-group" orientation="horizontal" aria-label="缓存保温" value={settings.cacheWarming} disabled={blocked}
-						onValueChange={(value) => change({ ...settings, cacheWarming: value as GuiSnapshot["settings"]["cacheWarming"] })}>
-						{cacheWarmingModes.map((mode) => <Label key={mode} className="settings-radio-option"><RadioGroupItem value={mode} />{mode}</Label>)}
-					</RadioGroup>
-				</SettingsRow></div>
-			</SettingsSection>
-		</>}
+		</SettingsSection>
+	</div>;
+	return <div className="settings-module">
+		{groups.map(({ title, fields: items }, index) => <SettingsSection key={title} title={title} actions={index === 0 &&
+			<SettingsSourceButton file="session.jsonc" disabled={loading || locked || formDirty} onClick={() => void openConfig()} />}>
+			<div className="settings-fields">{items.map(field => <ConfigRow key={field.path} field={field} schema={field.schema}
+				models={models} currentModel={currentModel} valueAt={valueAt} disabled={blocked} change={value => change(field.path, value)}
+				reset={field.schema.nullable ? { defaultValue: null, apply: () => change(field.path, null) } : undefined} />)}</div>
+		</SettingsSection>)}
 		<Feedback compact message={error} tone="error" />
 	</div>;
 }

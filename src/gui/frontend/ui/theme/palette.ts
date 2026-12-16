@@ -1,4 +1,4 @@
-import { alpha, composite, contrast, hex, mix, type Color } from "./color.ts";
+import { alpha, composite, contrast, hex, hueVariant, mix, type Color } from "./color.ts";
 import { GUI_BACKGROUNDS } from "../../../shared/theme.ts";
 
 export const DEFAULT_THEME_COLOR = "#007AFF";
@@ -44,6 +44,10 @@ export function generatePalette(mode: "light" | "dark", themeColor: string) {
 	const surfaces = [background, panel, composite(sidebar, background), hover, secondary, selected, ...(dark ? [active] : [])];
 	const primary = readable(seed, [background], dark);
 	const primaryForeground = onColor(primary);
+	const control = dark ? hex("#444446") : panel;
+	const chart = (color: Color) => readable(color, [panel, alpha(sidebar, 1), control], dark, 3);
+	const [r, g, b] = seed;
+	const chartSeed = Math.max(r, g, b) - Math.min(r, g, b) < 0.05 ? hex(DEFAULT_THEME_COLOR) : seed;
 	// 选中态上的主题色文字/图标需对 selected 底单独校正, 直接用 primary 对比度不足.
 	const selectedForeground = readable(seed, [selected], dark);
 	const userBackground = mix(panel, primary, dark ? 0.22 : 0.16);
@@ -68,7 +72,11 @@ export function generatePalette(mode: "light" | "dark", themeColor: string) {
 		surface: panel, "panel-base": panel,
 		"canvas-base": dark ? background : mix(background, alpha(sidebar, 1), 0.4),
 		"glass-base": alpha(sidebar, 1), "toolbar-base": alpha(toolbar, 1),
-		"control-base": dark ? hex("#444446") : panel,
+		"control-base": control,
+		"chart-1": chart(primary),
+		"chart-2": chart(hueVariant(chartSeed, -65, dark ? 0.81 : 0.62, 0.13)),
+		"chart-3": chart(hueVariant(chartSeed, 48, dark ? 0.74 : 0.54, 0.16)),
+		"chart-4": chart(hueVariant(chartSeed, 0, dark ? 0.74 : 0.64, 0.035)),
 		"soft-base": dark ? panel : hex("#F2F2F4"),
 		"muted-foreground": muted,
 		border: hex(dark ? "#FFFFFF16" : "#3C3C4330"), ring: primary,

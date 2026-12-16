@@ -1,9 +1,15 @@
-import type { GuiAction } from "../../../shared/protocol/actions.ts";
-import type { GuiEvent } from "../../../shared/protocol/events.ts";
+import type { PromptInput } from "../../../../protocol/session-actions.ts";
+import type { ClientEvent } from "../../../../protocol/events.ts";
 import { DisclosureMemory } from "@/ui/disclosure-memory.ts";
+import { editDraft } from "../../../../client/draft.ts";
 
-export type ImageAttachment = Readonly<Extract<GuiAction, { action: "prompt" }>["images"][number] & { id: number }>;
-export type TextAttachment = Readonly<Extract<GuiAction, { action: "prompt" }>["files"][number] & { id: number; size: number }>;
+export type ImageAttachment = Readonly<PromptInput["images"][number] & { id: number }>;
+export type TextAttachment = Readonly<PromptInput["files"][number] & { id: number; size: number }>;
+
+// 跨组件挂载保持唯一，局域网 HTTP 不依赖 randomUUID 安全上下文。
+let attachmentId = 0;
+export function nextAttachmentId() { return attachmentId++; }
+
 export interface Draft {
 	readonly text: string;
 	readonly images: readonly ImageAttachment[];
@@ -15,23 +21,24 @@ export interface SessionViewState {
 	path: string;
 	draft: Draft;
 	disclosures: DisclosureMemory;
+	listeners: Set<() => void>;
 	position: { top: number; follow: boolean } | undefined;
 }
 
 /** 只有显式打开创建记录。异步回调只能更新仍属于本次打开的记录。 */
 export class SessionViews {
 	private records = new Map<string, SessionViewState>();
-	private listeners = new Map<SessionViewState, Set<() => void>>();
 	subscribe(record: SessionViewState, listener: () => void): () => void {
-		let listeners = this.listeners.get(record);
-		if (!listeners) { listeners = new Set(); this.listeners.set(record, listeners); }
-		listeners.add(listener);
-		return () => { listeners.delete(listener); if (!listeners.size) this.listeners.delete(record); };
+		record.listeners.add(listener);
+		return () => { record.listeners.delete(listener); };
 	}
 	open(session: { id: string; path: string }, draftFrom?: string): SessionViewState {
 		let record = this.records.get(session.id);
 		if (!record) {
-			record = { ...session, draft: { text: "", images: [], files: [], behavior: "steer" }, disclosures: new DisclosureMemory(), position: undefined };
+			record = {
+				id: session.id, path: session.path, draft: { text: "", images: [], files: [], behavior: "steer" },
+				disclosures: new DisclosureMemory(), position: undefined, listeners: new Set(),
+			};
 			this.records.set(session.id, record);
 		}
 		const previous = draftFrom ? this.records.get(draftFrom) : undefined;
@@ -40,18 +47,22 @@ export class SessionViews {
 		return record;
 	}
 	get(id: string): SessionViewState | undefined { return this.records.get(id); }
-	writeText(id: string, text: string, mode: "replace" | "prepend" = "replace"): void {
+	writeDraft(id: string, text: string, mode: "replace" | "prepend" = "replace", images?: PromptInput["images"]): void {
 		const record = this.records.get(id);
-		if (record) this.update(record, (draft) => ({ ...draft,
-			text: mode === "prepend" ? [text, draft.text].filter((part) => part.trim()).join("\n\n") : text,
+		if (record) this.update(record, draft => ({
+			text: editDraft(draft.text, text, mode),
+			...(images && { images: [...images.map(image => ({ ...image, id: nextAttachmentId() })), ...draft.images] }),
 		}));
 	}
-	update(record: SessionViewState, change: (draft: Draft) => Draft): void {
-		if (this.records.get(record.id) !== record) return;
-		record.draft = change(record.draft);
-		for (const listener of this.listeners.get(record) ?? []) listener();
+	appendReference(record: SessionViewState, reference: string): void {
+		this.update(record, ({ text }) => ({ text: `${text}${text && !/\s$/.test(text) ? " " : ""}${reference}` }));
 	}
-	remove(event: Extract<GuiEvent, { type: "sessionsDeleted" }>): string[] {
+	update(record: SessionViewState, change: (draft: Draft) => Partial<Draft>): void {
+		if (this.records.get(record.id) !== record) return;
+		record.draft = { ...record.draft, ...change(record.draft) };
+		for (const listener of record.listeners) listener();
+	}
+	remove(event: Extract<ClientEvent, { type: "sessionsDeleted" }>): string[] {
 		const ids = new Set(event.ids);
 		const paths = new Set(event.paths);
 		for (const record of this.records.values()) {

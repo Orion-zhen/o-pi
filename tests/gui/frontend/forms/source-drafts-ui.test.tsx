@@ -1,12 +1,13 @@
 import { getApiProviders } from "@earendil-works/pi-ai/compat";
-import { readFileSync } from "node:fs";
+import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/config/loader.ts";
 import autoTitleSchema from "../../../../agent/schemas/auto-title.schema.json" with { type: "json" };
+import webToolsSchema from "../../../../agent/schemas/web-tools.schema.json" with { type: "json" };
 import { act, type ComponentProps, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { McpSettings } from "../../../../src/gui/frontend/features/mcp/mcp-settings.tsx";
 import { ModuleSettings } from "../../../../src/gui/frontend/features/modules/module-settings.tsx";
 import { ModelServicesSettings } from "../../../../src/gui/frontend/features/models/services/model-services-settings.tsx";
-import { modelsConfigSchema } from "../../../../src/harness/model-services/schema.ts";
+import { modelsConfigSchema } from "../../../../src/harness/models/config/schema.ts";
 import type { SourceEditor } from "../../../../src/gui/frontend/forms/source-editor.tsx";
 import { SettingsStateContext, useSettingsCoordinator } from "../../../../src/gui/frontend/forms/drafts.tsx";
 import { SettingsActions } from "../../../../src/gui/frontend/forms/settings-controls.tsx";
@@ -23,7 +24,7 @@ beforeEach(() => {
 	vi.stubGlobal("HTMLFormElement", window.HTMLFormElement);
 	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
 });
-const defaults = readFileSync(new URL("../../../../agent/defaults/auto-title.jsonc", import.meta.url), "utf8");
+const defaults = readDefaultJsoncConfigSync(CONFIG_DEFINITIONS.autoTitle);
 function View({ children }: { children: ReactNode }) {
 	const state = useSettingsCoordinator();
 	return <TooltipProvider><SettingsStateContext value={state}>{children}
@@ -48,7 +49,7 @@ it.each([null, ""])("模块文件内容为 %j 时，只为缺失文件初始化�
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View><ModuleSettings send={send} disabled={false} id="autoTitle" title="自动标题" models={[]} currentModel={null}
 		query={vi.fn().mockResolvedValue({ path: "auto-title.jsonc", content: original, defaults, schema: autoTitleSchema })} /></View>);
-	await click("JSONC");
+	await click("auto-title.jsonc");
 	expect(source()?.defaultValue).toBe(original === null ? "{}\n" : "");
 	await input('{"max_messages":3}');
 	await input("");
@@ -56,7 +57,29 @@ it.each([null, ""])("模块文件内容为 %j 时，只为缺失文件初始化�
 	expect(named("表单")?.disabled).toBe(true);
 	await input("{}");
 	await click("保存");
-	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "saveModuleConfig", id: "autoTitle", original: "", content: "{}" });
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "saveModuleConfig", id: "autoTitle", original, content: "{}" });
+});
+
+it("搜索分组遗漏引擎时仍能在表单恢复默认，源码中再次遗漏则不能保存", async () => {
+	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
+	const original = '{"websearch":{"primary_providers":[],"default_results":3}}';
+	const config = { path: "web-tools.jsonc", content: original, defaults: readDefaultJsoncConfigSync(CONFIG_DEFINITIONS.webTools), schema: webToolsSchema };
+	await render(<View><ModuleSettings send={send} disabled={false} id="webTools" title="网络" models={[]} currentModel={null}
+		query={vi.fn().mockResolvedValue(config)} /></View>);
+	expect(document.querySelector('[role="alert"]')?.textContent).toContain("搜索引擎分组无效");
+	const reset = document.querySelector<HTMLButtonElement>('[aria-label="重置搜索引擎分组"]');
+	expect(reset).toBeTruthy();
+	await act(async () => reset?.click());
+	expect(document.querySelector('[role="alert"]')).toBeNull();
+	await click("保存");
+	await click("web-tools.jsonc");
+	const content = source()?.defaultValue;
+	expect(JSON.parse(content ?? "")).toEqual({ websearch: { default_results: 3 } });
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "saveModuleConfig", id: "webTools", original, content });
+	await input(original);
+	expect(named("保存")?.disabled).toBe(true);
+	await click("表单");
+	expect(document.querySelector('[aria-label="重置搜索引擎分组"]')).toBeTruthy();
 });
 
 it.each([
@@ -68,11 +91,11 @@ it.each([
 		query={vi.fn().mockResolvedValue({ path: "mcp.json", content: original })} />
 		: <ModelServicesSettings send={send} disabled={false} session={null}
 			globalQuery={vi.fn().mockResolvedValue({ path: "models.json", content: original, schema: modelsConfigSchema, apis: [] })} />}</View>);
-	await click("JSON");
+	await click(`${kind}.json`);
 	expect(source()?.defaultValue).toBe(sourceText);
 	await click("表单");
 	expect(named("保存")?.disabled).toBe(true);
-	await click("JSON");
+	await click(`${kind}.json`);
 	await input(content);
 	await click("保存");
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: kind === "mcp" ? "saveMcpConfig" : "saveModelServices", original, content });
@@ -82,9 +105,9 @@ it.each([
 });
 
 it.each([
-	["module", "JSONC", "{}\n", "saveModuleConfig"],
-	["mcp", "JSON", '{"mcpServers":{"one":{"command":"node","enabled":false}}}', "saveMcpConfig"],
-	["models", "JSON", '{"providers":{"local":{"api":"openai-completions"}}}', "saveModelServices"],
+	["module", "auto-title.jsonc", "{}\n", "saveModuleConfig"],
+	["mcp", "mcp.json", '{"mcpServers":{"one":{"command":"node","enabled":false}}}', "saveMcpConfig"],
+	["models", "models.json", '{"providers":{"local":{"api":"openai-completions"}}}', "saveModelServices"],
 ] as const)("%s 源码跨视图、保存与放弃保留精确原文", async (kind, sourceButton, original, action) => {
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	const props = { send, disabled: false };

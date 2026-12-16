@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { GuiConnection } from "../../shared/protocol/connection.ts";
-import type { GuiEvent } from "../../shared/protocol/events.ts";
+import type { ClientEvent } from "../../../protocol/events.ts";
 import { connectGui, type ConnectionStatus } from "./connection.ts";
+import { download } from "@/ui/download.ts";
 import { showBrowserNotification } from "./notifications.ts";
 
-export function useConnection(receive: (event: GuiEvent) => void) {
+export function useConnection(receive: (event: ClientEvent) => void) {
 	const onReceive = useEffectEvent(receive);
 	const connection = useRef<GuiConnection | undefined>(undefined);
 	const [status, setStatus] = useState<ConnectionStatus>("connecting");
@@ -17,8 +18,7 @@ export function useConnection(receive: (event: GuiEvent) => void) {
 			if (status !== "connected") setNavigation(null);
 			setStatus(status);
 		}, (event) => {
-			if (event.type === "close") { client.close(); setNavigation(null); setStatus("closed"); }
-			else if (event.type === "navigationComplete") finishNavigation(event.id);
+			if (event.type === "navigationComplete") finishNavigation(event.id);
 			else if (event.type === "notification") showBrowserNotification(event.value, () => {
 				void client.send({ action: "openSession", id: event.value.sessionId }, null)
 					.catch((error: unknown) => onReceive({ type: "feedback", message: String(error), tone: "error" }));
@@ -44,11 +44,4 @@ export function useConnection(receive: (event: GuiEvent) => void) {
 	const query = useCallback<GuiConnection["query"]>(async (query, sessionId) => current().query(query, sessionId), [current]);
 	const reconnect = useCallback(() => setRevision((value) => value + 1), []);
 	return { status, navigating: navigation !== null, connected: status === "connected", send, query, reconnect };
-}
-
-function download(event: Extract<GuiEvent, { type: "download" }>): void {
-	const url = URL.createObjectURL(new Blob([event.content], { type: event.mimeType }));
-	const link = document.createElement("a");
-	link.href = url; link.download = event.name; link.click();
-	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

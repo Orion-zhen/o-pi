@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Hint } from "./tooltip.tsx";
 
 export interface ResizeBounds { value: number; min: number; max: number; scale?: number }
@@ -9,27 +9,18 @@ export function ResizeHandle({ label, axis = "x", value, measure, change, classN
 	change: (value: number | undefined, persist: boolean) => void; className?: string;
 }) {
 	const element = useRef<HTMLDivElement>(null);
-	const measureRef = useRef(measure);
-	measureRef.current = measure;
-	const changeRef = useRef(change);
-	changeRef.current = change;
 	const drag = useRef<{ start: number; bounds: ResizeBounds; original: number | undefined; latest: number | undefined }>(null);
 	const [bounds, setBounds] = useState<ResizeBounds>({ value: 0, min: 0, max: 0 });
 	const [dragging, setDragging] = useState(false);
+	const updateBounds = useEffectEvent(() => setBounds(measure()));
 	useLayoutEffect(() => {
 		const parent = element.current?.parentElement;
 		if (!parent) return;
-		const observer = new ResizeObserver(() => setBounds(measureRef.current()));
+		const observer = new ResizeObserver(updateBounds);
 		observer.observe(parent);
 		return () => observer.disconnect();
 	}, []);
-	useLayoutEffect(() => { setBounds(measureRef.current()); }, [value]);
-	useEffect(() => () => {
-		if (drag.current) {
-			delete document.body.dataset.guiResizing;
-			changeRef.current(drag.current.original, false);
-		}
-	}, []);
+	useLayoutEffect(() => updateBounds(), [value]);
 	const finish = (commit: boolean) => {
 		const current = drag.current;
 		if (!current) return;
@@ -39,6 +30,8 @@ export function ResizeHandle({ label, axis = "x", value, measure, change, classN
 		if (!commit) change(current.original, false);
 		else if (current.latest !== undefined) change(current.latest, true);
 	};
+	const cancel = useEffectEvent(() => finish(false));
+	useEffect(() => () => cancel(), []);
 	const clamp = (value: number, bounds: ResizeBounds) => Math.max(bounds.min, Math.min(bounds.max, value));
 	return <Hint content="拖动调整 · 双击重置" disabled={dragging} followPointer side={axis === "x" ? "right" : "bottom"}><div ref={element} role="separator" aria-label={label} aria-orientation={axis === "x" ? "vertical" : "horizontal"}
 		aria-valuemin={Math.round(bounds.min)} aria-valuemax={Math.round(bounds.max)} aria-valuenow={Math.round(bounds.value)}

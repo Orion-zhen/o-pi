@@ -1,12 +1,12 @@
 import { BookOpen, ChevronRight } from "lucide-react";
 import { ActivityIcon } from "../tools/tool-display.tsx";
-import type { SkillLoadDetails } from "../../../../../harness/skill-context/types.ts";
-import { skillLoaders, skillScopes } from "../../../../shared/messages/skill-facts.ts";
-import type { ToolDetails } from "../../../../shared/messages/tool-details.ts";
-import type { ToolOutput, ToolState } from "../../../../shared/messages/types.ts";
+import type { SkillLoadDetails } from "../../../../../harness/context/skills/types.ts";
+import { skillLoaders, skillMarkdown, skillScopes } from "../../../../../client/chat/skill-message.ts";
+import type { ToolDetails } from "../../../../../protocol/tool-details.ts";
+import type { ToolOutput, ToolState } from "../../../../../protocol/messages.ts";
 import { Content } from "./content.tsx";
 import { MarkdownText } from "@/ui/content/markdown.tsx";
-import { pretty, record } from "@/ui/content/format.ts";
+import { pretty } from "@/ui/content/format.ts";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { Disclosure } from "@/ui/disclosure.tsx";
 import { useDisclosureMemory } from "@/ui/disclosure-memory.ts";
@@ -19,7 +19,7 @@ type SkillCardProps = {
 	fullId?: string | undefined;
 };
 const states: Record<ToolState, string> = {
-	preparing: "生成参数", pending: "等待加载", running: "加载中", completed: "", failed: "加载失败", stopped: "已停止", unavailable: "无加载结果",
+	paused: "已暂停", preparing: "生成参数", pending: "等待加载", running: "加载中", completed: "", failed: "加载失败", stopped: "已停止", unavailable: "无加载结果",
 };
 
 export function SkillCard({ id, name, loadedBy, state, preview, fullId }: SkillCardProps) {
@@ -49,17 +49,13 @@ function SkillBody({ preview, fullId }: Pick<SkillCardProps, "preview" | "fullId
 	const resolved = loaded.value;
 	const details = resolved?.view === "skill" ? resolved.details : undefined;
 	const content = resolved?.content;
-	const text = typeof content === "string" ? content : Array.isArray(content)
-		? content.flatMap((block: unknown) => record(block) && block.type === "text" && typeof block.text === "string" ? [block.text] : []).join("\n") : "";
-	const boundary = details ? `<invoked_skill root="${details.root}"/>` : "";
-	const body = boundary && text.startsWith(boundary) ? text.slice(boundary.length).replace(/^\r?\n\r?\n/, "") : text;
 	return <div className="activity-body">
 		{details && <dl className="skill-metadata">
 			<div><dt>来源</dt><dd>{skillScopes[details.scope]}</dd></div>
 			<div><dt>根路径</dt><dd><code>{details.root}</code></dd></div>
 		</dl>}
 		{details?.deduplicated ? <p className="tool-note">已加载过，本次未重复注入正文。</p>
-			: <div className="message skill-body">{details ? <MarkdownText text={body} /> : <Content value={content} />}</div>}
+			: <div className="message skill-body">{details ? <MarkdownText text={skillMarkdown(content, details)} /> : <Content value={content} />}</div>}
 		{resolved && <Disclosure className="tool-raw" summary="原始数据与内容哈希" lazy><pre>{pretty({ content, details: resolved.details })}</pre></Disclosure>}
 	</div>;
 }

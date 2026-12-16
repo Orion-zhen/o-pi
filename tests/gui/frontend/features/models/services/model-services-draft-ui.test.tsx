@@ -1,54 +1,15 @@
-import { getApiProviders } from "@earendil-works/pi-ai/compat";
-import { act, type ComponentProps } from "react";
-import type { SourceEditor } from "../../../../../../src/gui/frontend/forms/source-editor.tsx";
-import { beforeEach, expect, it, vi } from "vitest";
-import { parseModelsDocument } from "../../../../../../src/harness/model-services/document.ts";
-import { modelsConfigSchema } from "../../../../../../src/harness/model-services/schema.ts";
-import type { Query } from "../../../../../../src/gui/shared/protocol/queries.ts";
-import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
-import { ModelServicesSettings } from "../../../../../../src/gui/frontend/features/models/services/model-services-settings.tsx";
-import { SettingsStateContext, useSettingsCoordinator } from "../../../../../../src/gui/frontend/forms/drafts.tsx";
-import { SettingsActions } from "../../../../../../src/gui/frontend/forms/settings-controls.tsx";
+import { act } from "react";
+import { expect, it, vi } from "vitest";
+import { parseModelsDocument } from "../../../../../../src/harness/models/config/document.ts";
 import type { ConfigCommand } from "../../../../../../src/gui/frontend/connection/connection.ts";
-import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 import type { CatalogSession } from "../../../../../../src/gui/frontend/features/models/services/use-service-catalog.ts";
-import type { ModelServiceCatalog } from "../../../../../../src/gui/shared/config/model-services.ts";
+import type { ModelServiceCatalog } from "../../../../../../src/protocol/config/model-services.ts";
 import { deferred } from "../../../../../helpers/async.ts";
-
-vi.mock("../../../../../../src/gui/frontend/forms/source-editor.tsx", () => ({
-	SourceEditor: ({ label, value, disabled, onChange }: ComponentProps<typeof SourceEditor>) =>
-		<textarea aria-label={label} value={value} disabled={disabled} onInput={(event) => onChange(event.currentTarget.value)} />,
-}));
-
-const render = useReactFixture();
-beforeEach(() => {
-	vi.stubGlobal("HTMLFormElement", window.HTMLFormElement);
-	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
-	vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0));
-	vi.stubGlobal("cancelAnimationFrame", clearTimeout);
-});
-const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
-const named = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((entry) => entry.textContent === text);
-const click = async (element: HTMLButtonElement | undefined | null) => {
-	expect(element).toBeTruthy();
-	await act(async () => element?.click());
-};
-const sessionQuery: Query = async () => { throw new Error("无会话不应查询候选"); };
-function View({ query, send, catalogQuery = sessionQuery, sessionId, revision = 0, ready = !!sessionId }: {
-	query: Query<{ query: "modelServices" }>; send: ConfigCommand; catalogQuery?: CatalogSession["query"]; sessionId?: string; revision?: number; ready?: boolean;
-}) {
-	const state = useSettingsCoordinator();
-	return <TooltipProvider><SettingsStateContext.Provider value={state}>
-		<ModelServicesSettings globalQuery={query} send={send} disabled={false}
-			session={sessionId ? { query: catalogQuery, snapshot: { sessionId, modelServicesRevision: revision, canSubmit: ready } } : null} />
-		<SettingsActions count={state.dirtyPages.size} saving={state.saving} blocked={state.blocked} disabled={false}
-			error={state.error} status={state.status} save={state.save} discard={state.discard} />
-	</SettingsStateContext.Provider></TooltipProvider>;
-}
+import { button, click, named, render, serviceQuery, View } from "./model-services-fixture.tsx";
 
 it("手写配置中的模型 ID 重复时只能编辑源码，不能保存", async () => {
 	const content = JSON.stringify({ providers: { local: { models: [{ id: "m" }, { id: "m" }] } } });
-	const query = vi.fn<Query<{ query: "modelServices" }>>().mockResolvedValue({ path: "models.json", content, schema: modelsConfigSchema, apis: getApiProviders().map(({ api }) => api) });
+	const query = serviceQuery(content);
 	const send = vi.fn<ConfigCommand>();
 	await render(<View query={query} send={send} />);
 	expect(document.querySelector<HTMLTextAreaElement>("textarea")?.defaultValue).toBe(content);
@@ -60,58 +21,34 @@ it("手写配置中的模型 ID 重复时只能编辑源码，不能保存", asy
 	expect(send).not.toHaveBeenCalled();
 });
 
-it("页面只保留大标题，添加服务与源码按钮位于标题行", async () => {
-	const query = vi.fn<Query<{ query: "modelServices" }>>().mockResolvedValue({
-		path: "models.json", content: '{"providers":{}}', schema: modelsConfigSchema, apis: getApiProviders().map(({ api }) => api),
-	});
-	await render(<View query={query} send={vi.fn<ConfigCommand>()} />);
-	const heading = document.querySelector(".settings-section-heading");
-	expect(heading?.querySelector("h2")?.textContent).toBe("模型服务");
-	expect([...document.querySelectorAll("h2, h3")].filter((heading) => !heading.closest('[aria-hidden="true"]'))).toHaveLength(1);
-	expect(heading?.contains(named("添加服务") ?? null)).toBe(true);
-	expect(heading?.contains(named("JSON") ?? null)).toBe(true);
-	expect(document.body.textContent).not.toContain("/reload");
+it("空配置可开始添加服务，切换到源码不会写入未添加的服务", async () => {
+	const content = '{"providers":{}}';
+	await render(<View query={serviceQuery(content)} send={vi.fn<ConfigCommand>()} />);
 	await click(named("添加服务"));
 	expect(document.querySelector('input[aria-label="服务 ID"]')).not.toBeNull();
-	await click(named("JSON"));
-	expect(heading?.contains(named("表单") ?? null)).toBe(true);
-	expect(document.querySelector('textarea[aria-label="模型服务 JSON"]')).not.toBeNull();
+	await click(named("models.json"));
+	expect(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="模型服务 JSON"]')?.defaultValue).toBe(content);
+	expect(named("保存")?.disabled).toBe(true);
 });
 
-it("服务级配置位于候选模型操作和模型配置上方", async () => {
+it("保存和放弃修改保留模型展开位置，放弃恢复最近保存的思考能力", async () => {
 	const content = JSON.stringify({ providers: { local: { api: "openai-completions", models: [{ id: "m" }] } } });
-	const query = vi.fn<Query<{ query: "modelServices" }>>().mockResolvedValue({ path: "models.json", content, schema: modelsConfigSchema, apis: getApiProviders().map(({ api }) => api) });
-	await render(<View query={query} send={vi.fn<ConfigCommand>().mockResolvedValue(undefined)} />);
+	await render(<View query={serviceQuery(content)} send={vi.fn<ConfigCommand>().mockResolvedValue(undefined)} />);
 	await click(button("编辑服务 local"));
-	const controls = [...document.querySelectorAll("button")];
-	const sections = [named("协议与思考"), named("请求设置"), named("重新获取"), button("编辑模型 m")];
-	for (const section of sections) expect(section).toBeTruthy();
-	const positions = sections.map((section) => controls.findIndex((control) => control === section));
-	expect(positions).toEqual([...positions].sort((a, b) => a - b));
-	const heading = named("重新获取")?.closest("header");
-	expect(heading?.querySelector("h4")?.textContent).toBe("模型");
-	expect(heading?.querySelector('[role="status"]')?.textContent).toBe("1 个模型");
-	expect(heading?.contains(named("添加模型") ?? null)).toBe(true);
-	const provider = button("编辑服务 local");
-	const model = button("编辑模型 m");
-	await click(model);
+	await click(button("编辑模型 m"));
 	await click(named("采样参数"));
-	const sampling = named("采样参数");
 	await click(button("思考能力"));
 	await click(named("保存"));
-	for (const control of [provider, model, sampling]) expect(control?.getAttribute("aria-expanded")).toBe("true");
-	expect(button("编辑模型 m")).toBe(model);
+	expect(named("采样参数")?.getAttribute("aria-expanded")).toBe("true");
 	await click(button("思考能力"));
 	await click(named("放弃"));
-	for (const control of [provider, model, sampling]) expect(control?.getAttribute("aria-expanded")).toBe("true");
-	expect(button("编辑模型 m")).toBe(model);
-	expect(named("采样参数")).toBe(sampling);
+	expect(named("采样参数")?.getAttribute("aria-expanded")).toBe("true");
 	expect(button("思考能力")?.getAttribute("aria-checked")).toBe("true");
 });
 
 it.each([undefined, false, true])("开关改回保存值 %s 后不再保存，默认值不显示重置按钮", async (authHeader) => {
 	const content = JSON.stringify({ providers: { local: { api: "openai-completions", baseUrl: "http://localhost/v1", authHeader } } });
-	const query = vi.fn<Query<{ query: "modelServices" }>>().mockResolvedValue({ path: "models.json", content, schema: modelsConfigSchema, apis: getApiProviders().map(({ api }) => api) });
+	const query = serviceQuery(content);
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View query={query} send={send} />);
 	await click(button("编辑服务 local"));
@@ -123,20 +60,19 @@ it.each([undefined, false, true])("开关改回保存值 %s 后不再保存，�
 	expect(!!button("重置强制 Bearer 认证")).toBe(authHeader !== true);
 	await click(button("强制 Bearer 认证"));
 	expect(named("保存")?.disabled).toBe(true);
-	await click(named("保存"));
 	expect(send).not.toHaveBeenCalled();
-	await click(named("JSON"));
+	await click(named("models.json"));
 	expect(document.querySelector<HTMLTextAreaElement>("textarea")?.defaultValue).toBe(content);
 	expect(named("保存")?.disabled).toBe(true);
 });
 
 it("一个字段改回原值不会清除其他字段的待保存修改", async () => {
 	const content = '{\n// 保留注释\n"providers":{"local":{"api":"openai-completions"}}\n}';
-	const query = vi.fn<Query<{ query: "modelServices" }>>().mockResolvedValue({ path: "models.json", content, schema: modelsConfigSchema, apis: getApiProviders().map(({ api }) => api) });
+	const query = serviceQuery(content);
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View query={query} send={send} />);
 	await click(button("编辑服务 local"));
-	await click(named("协议与思考"));
+	await click(named("协议兼容"));
 	await click(button("服务端存储"));
 	await click(named("请求设置"));
 	await click(button("强制 Bearer 认证"));
@@ -157,7 +93,7 @@ it("一个字段改回原值不会清除其他字段的待保存修改", async (
 
 it("改回默认值不同于已保存值时隐藏重置按钮，但仍需保存", async () => {
 	const content = JSON.stringify({ providers: { local: { api: "openai-completions", authHeader: true } } });
-	const query = vi.fn<Query<{ query: "modelServices" }>>().mockResolvedValue({ path: "models.json", content, schema: modelsConfigSchema, apis: getApiProviders().map(({ api }) => api) });
+	const query = serviceQuery(content);
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	await render(<View query={query} send={send} />);
 	await click(button("编辑服务 local"));
@@ -168,7 +104,6 @@ it("改回默认值不同于已保存值时隐藏重置按钮，但仍需保存"
 	await click(named("保存"));
 	expect(send).toHaveBeenCalledOnce();
 	const action = send.mock.calls[0]?.[0];
-	expect(action?.action).toBe("saveModelServices");
 	if (action?.action !== "saveModelServices") throw new Error("未保存模型服务");
 	expect(action.original).toBe(content);
 	expect(JSON.parse(action.content).providers.local.authHeader).toBeUndefined();
@@ -181,11 +116,11 @@ function connectionFixture() {
 		api: "openai-completions", baseUrl: "http://localhost/v1", apiKey: "local", models: [{ id: "m" }],
 	} } });
 	const value: ModelServiceCatalog = {
-		candidates: [{ id: "m", contextWindow: 8192 }, { id: "remote" }], changes: "none",
+		candidates: [{ id: "m", contextWindow: 8192 }, { id: "remote" }], reloadRequired: false,
 		connection: { status: "connected", httpStatus: 200, checkedAt: Date.now(), latencyMs: 12 },
 	};
 	return {
-		query: vi.fn<Query<{ query: "modelServices" }>>().mockResolvedValue({ path: "models.json", content, schema: modelsConfigSchema, apis: getApiProviders().map(({ api }) => api) }),
+		query: serviceQuery(content),
 		catalogQuery: vi.fn<CatalogSession["query"]>().mockResolvedValue(value), send: vi.fn<ConfigCommand>().mockResolvedValue(undefined), value,
 	};
 }
@@ -218,27 +153,36 @@ it("收起的服务自动检测但不修改草稿，点击 badge 重测不会展
 	expect(badge()?.textContent).toBe("已连接");
 });
 
-it("连接修改后显示待保存，保存后显示待重载，重载后自动更新状态", async () => {
+it("连接草稿只在点击后检测，保存后显示待重载，重载后自动更新状态", async () => {
 	const fixture = connectionFixture();
 	await render(<View {...fixture} sessionId="first" />);
 	await click(button("编辑服务 local"));
 	await click(named("请求设置"));
 	await click(button("强制 Bearer 认证"));
 	expect(badge()?.textContent).toBe("待保存");
-	expect(badge()?.getAttribute("aria-disabled")).toBe("true");
-	expect(named("重新获取")?.disabled).toBe(true);
-	await click(badge());
+	expect(badge()?.getAttribute("aria-disabled")).toBe("false");
 	expect(fixture.catalogQuery).toHaveBeenCalledOnce();
-	fixture.catalogQuery.mockResolvedValueOnce({ ...fixture.value, changes: "connection" });
+	await click(named("获取模型"));
+	const draft = fixture.catalogQuery.mock.calls[1]?.[0].draft;
+	expect(draft).toMatchObject({ authHeader: true });
+	expect(draft).not.toHaveProperty("models");
+	expect(badge()?.textContent).toBe("已连接");
+	expect(document.querySelector(".service-form")?.textContent).toContain("1 个可添加的候选模型");
+	expect(fixture.send).not.toHaveBeenCalled();
+	fixture.catalogQuery.mockResolvedValueOnce({ ...fixture.value, reloadRequired: true });
 	await click(named("保存"));
-	expect(badge()?.textContent).toBe("待重载");
-	expect(fixture.catalogQuery).toHaveBeenCalledTimes(2);
+	expect(badge()?.textContent).toBe("已连接");
+	expect(document.querySelector(".service-form > .service-tag")?.textContent).toBe("待重载");
+	await click(named("添加模型"));
+	await act(async () => document.querySelector<HTMLInputElement>('[aria-label="模型 ID"]')?.click());
+	expect(document.querySelector('[role="option"]')?.textContent).toBe("remote");
+	expect(fixture.catalogQuery).toHaveBeenCalledTimes(3);
 	await render(<View {...fixture} sessionId="first" revision={1} ready={false} />);
-	expect(fixture.catalogQuery).toHaveBeenCalledTimes(2);
+	expect(fixture.catalogQuery).toHaveBeenCalledTimes(3);
 	expect(badge()?.getAttribute("aria-disabled")).toBe("true");
 	await render(<View {...fixture} sessionId="first" revision={1} ready />);
 	expect(badge()?.textContent).toBe("已连接");
-	expect(fixture.catalogQuery).toHaveBeenCalledTimes(3);
+	expect(fixture.catalogQuery).toHaveBeenCalledTimes(4);
 });
 
 it("会话未就绪或正在检测时，两个重试入口都禁用，就绪变化不重复检测", async () => {
@@ -249,7 +193,7 @@ it("会话未就绪或正在检测时，两个重试入口都禁用，就绪变�
 	await click(button("编辑服务 local"));
 	const expectRetryDisabled = (disabled: boolean) => {
 		expect(badge()?.getAttribute("aria-disabled")).toBe(String(disabled));
-		expect(named("重新获取")?.disabled).toBe(disabled);
+		expect((named("获取模型") ?? named("重新获取"))?.disabled).toBe(disabled);
 	};
 	expectRetryDisabled(true);
 	await click(badge());
@@ -271,7 +215,7 @@ it("会话未就绪或正在检测时，两个重试入口都禁用，就绪变�
 
 it("仅模型配置待重载时保留连接状态，表单单独提示重载", async () => {
 	const fixture = connectionFixture();
-	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, changes: "models" });
+	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, reloadRequired: true });
 	await render(<View {...fixture} sessionId="first" />);
 	expect(badge()?.textContent).toBe("已连接");
 	await click(button("编辑服务 local"));
@@ -279,16 +223,35 @@ it("仅模型配置待重载时保留连接状态，表单单独提示重载", a
 });
 
 it.each([
-	["unavailable", "connection", "待重载", "请先保存并重载新服务"],
-	["unconfigured", "none", "未配置认证", "请先配置认证"],
-] as const)("%s 检测结果与 %s 配置差异分别决定提示", async (status, changes, label, message) => {
+	["unavailable", "未检测", "未找到服务配置"],
+	["unconfigured", "未配置认证", "请先配置认证"],
+] as const)("%s 检测结果决定提示", async (status, label, message) => {
 	const fixture = connectionFixture();
-	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, candidates: [], changes, connection: { status } });
+	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, candidates: [], connection: { status } });
 	await render(<View {...fixture} sessionId="first" />);
 	expect(badge()?.textContent).toBe(label);
 	await click(button("编辑服务 local"));
 	expect(document.querySelector(".service-form")?.textContent).toContain(message);
 	expect(document.querySelector(".service-form > .service-tag")).toBeNull();
+});
+
+it("待重载提示独立于草稿检测，添加全部候选后不再提示选择", async () => {
+	const fixture = connectionFixture();
+	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, reloadRequired: true });
+	await render(<View {...fixture} sessionId="first" />);
+	await click(button("编辑服务 local"));
+	await click(named("请求设置"));
+	await click(button("强制 Bearer 认证"));
+	const reload = () => document.querySelector(".service-form > .service-tag")?.textContent;
+	expect(reload()).toBe("待重载");
+	await click(named("获取模型"));
+	expect(reload()).toBe("待重载");
+	await click(named("添加模型"));
+	await act(async () => document.querySelector<HTMLInputElement>('[aria-label="模型 ID"]')?.click());
+	await click(document.querySelector('[role="option"]'));
+	await act(async () => document.querySelector(".service-add")?.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+	expect(document.querySelector(".service-models")?.textContent).toContain("候选模型已全部添加");
+	expect(fixture.catalogQuery).toHaveBeenCalledTimes(2);
 });
 
 it("查询失败显示安全文案，手动重试恢复连接状态", async () => {
@@ -377,7 +340,7 @@ it.each([
 	[undefined, "API 未设置"],
 ])("表单展示 %s 服务，保留通用设置并隐藏 OpenAI 专属控件", async (api, title) => {
 	const content = JSON.stringify({ providers: { native: { api, models: [{ id: "m", reasoning: true }] } } });
-	const query = vi.fn<Query<{ query: "modelServices" }>>().mockResolvedValue({ path: "models.json", content, schema: modelsConfigSchema, apis: getApiProviders().map(({ api }) => api) });
+	const query = serviceQuery(content);
 	const send = vi.fn<ConfigCommand>();
 	await render(<View query={query} send={send} />);
 	expect(button("编辑服务 native")?.textContent).toContain(String(title));
@@ -389,7 +352,7 @@ it.each([
 	expect(document.querySelector('input[aria-label="重试次数"]')).toBeNull();
 	await click(button("编辑模型 m"));
 	expect(document.querySelector('[role="combobox"][aria-label="思考格式"]')).toBeNull();
-	expect(named("协议与思考")).toBeUndefined();
+	expect(named("协议兼容")).toBeUndefined();
 	await click(named("思考等级映射"));
 	expect(document.querySelector<HTMLInputElement>('input[aria-label="opi high 对应的服务商值"]')?.placeholder).toBe("使用 SDK 默认映射");
 	expect(document.querySelector<HTMLInputElement>('input[aria-label="最大输出 Token"]')?.placeholder).toBe("继承 SDK 输出预算");

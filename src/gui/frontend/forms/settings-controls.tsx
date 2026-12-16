@@ -3,6 +3,7 @@ import { AnimatePresence } from "motion/react";
 import { RotateCcw } from "lucide-react";
 import { Code, List } from "lucide";
 import { MorphIcon } from "morphicons/react";
+import { RadioOptions } from "@/ui/radio-group.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -35,12 +36,19 @@ export function SettingsDisclosure({ title, children }: { title: string; childre
 export function SettingsSourceButton({ file, source = false, disabled, onClick }: {
 	file: string; source?: boolean; disabled?: boolean; onClick: (() => void) | undefined;
 }) {
-	return <Hint content={source ? "表单编辑" : "编辑配置文件"}>
+	return <Hint content={source ? "表单编辑" : file}>
 		<Button variant="ghost" size="sm" disabled={disabled || onClick === undefined} onClick={onClick}>
 			<MorphIcon icon={source ? List : Code} spring="smooth" size="1em" />
-			{source ? "表单" : file.endsWith(".jsonc") ? "JSONC" : "JSON"}
+			{source ? "表单" : <code className="settings-filename">{file.split(/[\\/]/).at(-1)}</code>}
 		</Button>
 	</Hint>;
+}
+
+export function SettingsChoice<T extends string>({ label, value, options, change, disabled }: {
+	label: string; value: string; options: readonly (T | { value: T; label: string })[]; change: (value: T) => void; disabled: boolean;
+}) {
+	return <RadioOptions className="settings-radio-group" optionClassName="settings-radio-option"
+		label={label} value={value} options={options} disabled={disabled} change={change} />;
 }
 
 export function SettingsRow({ label, labelStatus, htmlFor, children, reset, disabled, description, layout = "inline" }: {

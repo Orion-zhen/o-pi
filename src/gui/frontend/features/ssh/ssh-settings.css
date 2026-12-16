@@ -9,7 +9,6 @@
 .ssh-host-heading:hover { background: var(--accent); }
 .ssh-host-heading > [data-slot="button"]:is(:hover, :active) { background: transparent; }
 .ssh-host-summary { display: flex; flex: 1; align-items: center; gap: var(--space-2); min-inline-size: 0; padding: var(--space-2); border-radius: var(--radius-sm); text-align: start; cursor: pointer; }
-.ssh-host-summary:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .ssh-host-summary > svg { inline-size: 1em; block-size: 1em; flex: none; color: var(--muted-foreground); }
 .ssh-host-summary > strong { font-weight: 600; overflow-wrap: anywhere; }
 .ssh-host-summary > code { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-small); }

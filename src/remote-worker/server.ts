@@ -1,25 +1,26 @@
 import { realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { resolveWorkspacePath } from "../harness/filesystem/kernel/workspace-path.ts";
-import { directoryExists } from "../harness/filesystem/platform/node/native-filesystem.ts";
+import { resolveWorkspacePath } from "../harness/workspace/filesystem/kernel/workspace-path.ts";
+import { directoryExists } from "../harness/workspace/filesystem/platform/node/native-filesystem.ts";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { isFullyQualifiedPath } from "../harness/filesystem/kernel/access-policy.ts";
-import { captureGitRevision } from "../harness/telemetry/revision.ts";
-import { resolvePythonVirtualEnvironment } from "../harness/shell-tools/runtime/environment.ts";
-import { worktreeGit } from "../harness/git-worktree/command.ts";
-import { findLspExecutable } from "../harness/lsp/executable.ts";
-import { projectPromptTemplates } from "../harness/prompt-resources/discovery.ts";
-import { resolveAgentCwd } from "../harness/subagent/cwd.ts";
-import { workspacePromptFiles } from "../harness/system-prompt/project-context.ts";
-import { projectSkillHeaders, readProjectSkill } from "../harness/skill-context/project-headers.ts";
-import { readProjectToolDefaults, saveProjectToolDefaults } from "../harness/tool-defaults/project.ts";
+import { isFullyQualifiedPath } from "../harness/platform/storage/paths.ts";
+import { captureGitRevision } from "../harness/observability/telemetry/revision.ts";
+import { findPowerShell } from "../harness/platform/process/shell-config.ts";
+import { resolvePythonVirtualEnvironment } from "../harness/tools/shell/runtime/environment.ts";
+import { worktreeGit } from "../harness/workspace/git-worktree.ts";
+import { findLspExecutable } from "../harness/workspace/lsp/executable.ts";
+import { projectPromptTemplates } from "../harness/context/templates/discovery.ts";
+import { resolveAgentCwd } from "../harness/tools/subagent/cwd.ts";
+import { workspacePromptFiles } from "../harness/context/system-prompt/project-context.ts";
+import { projectSkillHeaders, readProjectSkill } from "../harness/context/skills/project-headers.ts";
+import { readProjectToolDefaults, saveProjectToolDefaults } from "../harness/tools/defaults/project.ts";
 import { workspaceMcp } from "./mcp.ts";
 import { workspaceFiles } from "./file-service.ts";
-import { shellEnvironmentVariables, modelShellEnvironment, resolveBashExecutable } from "./environment.ts";
-import { createModelShell, executeBash } from "./command.ts";
+import { shellEnvironmentVariables, modelShellEnvironment } from "./environment.ts";
+import { createWorkerShell } from "./command.ts";
 import type { BoundWorkspace } from "./stdio.ts";
-import { listDirectory, regularFileStat, readAttachment, readVersionedFile } from "./files.ts";
+import { listDirectory, regularFileStat, readVersionedFile } from "./files.ts";
 import { sendProjectConfig } from "./project-config.ts";
 import { hasRemoteTrustResources } from "./trust.ts";
 
@@ -37,11 +38,10 @@ function resolveWorkspaceDirectories(input: string) {
 
 export function openWorkspace(input: string): BoundWorkspace {
 	const { root, homeDirectory } = resolveWorkspaceDirectories(input);
-	const bashPath = process.platform === "win32" ? undefined : resolveBashExecutable();
+	const shell = createWorkerShell(root);
 	const workspacePath = (name: string) => resolveWorkspacePath(root, name, path, realpath);
 	const files = workspaceFiles(root);
 	const mcp = workspaceMcp(root);
-	const modelShell = createModelShell(bashPath);
 
 	const handle: BoundWorkspace["handle"] = async (request, signal, reply) => {
 		const { output, json, record } = reply;
@@ -61,7 +61,7 @@ export function openWorkspace(input: string): BoundWorkspace {
 				if (!Array.isArray(tools) || !tools.every(name => typeof name === "string")) throw new Error("Invalid tool selection");
 				return json(await saveProjectToolDefaults(root, tools, signal));
 			}
-			case "project-prompt": return records(workspacePromptFiles(root, request[1]));
+			case "prompt-files": return records(workspacePromptFiles(root, request[1]));
 			case "skill-headers": return records(projectSkillHeaders(root));
 			case "prompt-templates": return records(projectPromptTemplates(root, request[1]));
 			case "agent-cwd": return resolveAgentCwd(root, request[1]);
@@ -74,13 +74,12 @@ export function openWorkspace(input: string): BoundWorkspace {
 				await output(Buffer.from(text));
 				return code;
 			}
-			case "bash": return executeBash(bashPath, request[1], root, signal, output);
+			case "bash": return shell.manual(request[1], request[2], signal, output);
 			case "model-shell": {
 				const call = request[1];
 				if (call?.shell !== "bash" && call?.shell !== "powershell") throw new Error("Unknown model shell");
-				return modelShell(call, signal, reply);
+				return shell.model(call, signal, reply);
 			}
-			case "read-attachment": return readAttachment(root, homeDirectory, request[1], output, signal);
 			case "workspace-is-directory": return directoryExists(root, signal);
 			case "list": return records(listDirectory(request[1]));
 			case "realpath": return realpathSync.native(request[1]);
@@ -102,5 +101,5 @@ export function openWorkspace(input: string): BoundWorkspace {
 		}
 	};
 
-	return { info: { platform: process.platform, homeDirectory, root, temporaryDirectory: tmpdir() }, handle, dispose: files.dispose };
+	return { info: { platform: process.platform, homeDirectory, root, temporaryDirectory: tmpdir(), hasPowerShell: !!findPowerShell() }, handle, dispose: files.dispose };
 }

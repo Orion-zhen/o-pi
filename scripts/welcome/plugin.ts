@@ -9,12 +9,15 @@ export function welcomeSvg(): Plugin {
 	return {
 		name: "welcome-svg",
 		enforce: "pre",
-		async load(id) {
-			const compile = id === `${character}?welcome` ? welcomeCharacter : id === `${reveal}?welcome` ? welcomeReveal : undefined;
-			if (!compile) return;
-			const file = id.slice(0, -"?welcome".length);
-			this.addWatchFile(file);
-			return { code: `export default ${JSON.stringify(compile(await readFile(file, "utf8")))};`, map: null };
+		load: {
+			filter: { id: /\.svg\?welcome$/ },
+			async handler(id) {
+				const file = id.slice(0, -"?welcome".length);
+				const compile = file === character ? welcomeCharacter : file === reveal ? welcomeReveal : undefined;
+				if (!compile) return;
+				this.addWatchFile(file);
+				return { code: `export default ${JSON.stringify(compile(await readFile(file, "utf8")))};`, map: null };
+			},
 		},
 	};
 }

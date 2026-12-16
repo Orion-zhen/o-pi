@@ -1,7 +1,8 @@
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { writeConfigs } from "../../../../../helpers/configs.ts";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../../helpers/fixture.ts";
-import { startModelServer } from "../../../../../cli/model-server.ts";
+import { startModelServer } from "../../../../../helpers/model-server.ts";
 
 let model: Awaited<ReturnType<typeof startModelServer>>;
 const fixture = (name: string) => readFile(new URL(`../../../../../fixtures/heic/${name}.heic`, import.meta.url));
@@ -11,10 +12,11 @@ test.beforeEach(async ({ workspace: { agentDir, cwd } }) => {
 		? { text: "HEIC verified" } : { tool: "read", args: { path: "photo.heic" } });
 	await copyFile("tests/fixtures/heic/split.heic", path.join(cwd, "photo.heic"));
 	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProjectTrust: "never", defaultProvider: "heic-test", defaultModel: "test",
-		compaction: { enabled: false }, retry: { enabled: false }, images: { autoResize: false },
-	}));
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "heic-test", default_model: "test", retry: { enabled: false } },
+		session: { compaction: { enabled: false }, images: { auto_resize: false } },
+	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { "heic-test": {
 		api: "openai-completions", baseUrl: model.url, apiKey: "fixture",
 		models: [{ id: "test", input: ["text", "image"], contextWindow: 128000, maxTokens: 4096 }],
@@ -23,14 +25,6 @@ test.beforeEach(async ({ workspace: { agentDir, cwd } }) => {
 test.afterEach(async () => { await model.close(); });
 
 test.describe("HEIC 附件与命令", () => {
-	test.beforeEach(async ({ workspace: { agentDir } }) => {
-		const directory = path.join(agentDir, "extensions");
-		await mkdir(directory, { recursive: true });
-		await writeFile(path.join(directory, "attachment-command.ts"), `export default (pi) => {
-			pi.registerCommand("attachment-command", { description: "附件命令测试", handler: async (args, ctx) => ctx.ui.setEditorText(args) });
-		};`);
-	});
-
 	test("多图附件阻止命令执行，移除后命令和输入历史保持原文", async ({ gui: { page } }) => {
 		const editor = page.locator(".message-editor");
 		const attach = async () => {
@@ -50,10 +44,9 @@ test.describe("HEIC 附件与命令", () => {
 		await expect(page.locator(".message.assistant").last()).toContainText("HEIC verified");
 		const requestCount = model.requests.length;
 		await attach();
-		await rejectAttachment("/export jsonl", "发送");
-		const download = page.waitForEvent("download", { timeout: 15_000 });
+		await rejectAttachment("/skill", "发送");
 		await page.getByRole("button", { name: "发送", exact: true }).click();
-		expect((await download).suggestedFilename()).toMatch(/\.jsonl$/);
+		await expect(page.locator(".notices")).toContainText("Disclosed skills:");
 
 		await attach();
 		await rejectAttachment("!printf heic-shell", "执行命令");
@@ -65,9 +58,9 @@ test.describe("HEIC 附件与命令", () => {
 		await expect(editor).toHaveValue("!printf heic-shell");
 
 		await attach();
-		await rejectAttachment("/attachment-command 原样参数", "发送");
+		await rejectAttachment("/approval-check echo 原样参数", "发送");
 		await page.getByRole("button", { name: "发送", exact: true }).click();
-		await expect(editor).toHaveValue("原样参数");
+		await expect(editor).toHaveValue("");
 		expect(model.requests).toHaveLength(requestCount);
 	});
 });
@@ -89,7 +82,7 @@ test("文件选择、粘贴和拖入 HEIC 均预览为 PNG，附件及 read 图�
 
 	await editor.evaluate((element, bytes) => {
 		const data = new DataTransfer();
-		data.items.add(new File([new Uint8Array(bytes)], "renamed.bin", { type: "image/heic" }));
+		data.items.add(new File([new Uint8Array(bytes)], "image", { type: "application/octet-stream" }));
 		element.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
 	}, [...await fixture("rotated")]);
 	await expect(previews).toHaveCount(2);

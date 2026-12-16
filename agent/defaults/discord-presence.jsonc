@@ -2,8 +2,8 @@
 	"$schema": "../schemas/discord-presence.schema.json",
 	"enabled": true,
 	"application_id": "1540224977184358430",
-	"update_interval_ms": 5000,
-	"retry_interval_ms": 30000,
+	"update_interval_seconds": 5,
+	"retry_interval_seconds": 30,
 	"profile": "standard",
 	"profiles": {
 		"minimal": {

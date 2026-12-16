@@ -1,9 +1,9 @@
-import { configureModel } from "../../../../helpers/model-fixture.ts";
+import { configureModel } from "../../../../../helpers/model-fixture.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Locator } from "@playwright/test";
 import { test, expect } from "../../../../helpers/fixture.ts";
-import { startModelServer } from "../../../../../cli/model-server.ts";
+import { startModelServer } from "../../../../../helpers/model-server.ts";
 
 async function expectSuccessIcon(card: Locator) {
 	const color = await card.evaluate((element) => {
@@ -51,7 +51,13 @@ test("完成一轮后手动加载技能，刷新和下一轮都不改变卡片�
 	await send("开始下一轮任务");
 	await expect(page.locator(".reply-answer")).toContainText(["技能验证完成", "技能验证完成"]);
 	await expect.poll(order).toEqual(["user", "reply", "skill", "user", "reply"]);
-	await expect(page.locator(".assistant-reply .skill-activity")).toHaveCount(2);
+	for (const reply of await page.locator(".assistant-reply").all()) {
+		await reply.getByRole("button", { name: /^本轮过程/ }).click();
+		await reply.getByRole("button", { name: /^思考与工具/ }).click();
+		const skill = reply.locator(".skill-activity");
+		await expect(skill).toHaveCount(1);
+		await expect(skill).toContainText("gui-model");
+	}
 	await page.reload();
 	await expect.poll(order).toEqual(["user", "reply", "skill", "user", "reply"]);
 	await expect(page.locator(".assistant-reply .skill-message")).toHaveCount(0);
@@ -76,10 +82,10 @@ test("技能卡片、按需正文、会话树与按需查询", async ({ gui: { p
 
 	await send("验证模型主动加载技能");
 	await expect(page.locator(".reply-answer")).toContainText("技能验证完成");
-	const process = page.locator(".assistant-reply > .reply-process");
-	await expect(process).toHaveAttribute("data-state", "closed");
-	await process.locator(":scope > .disclosure-trigger").click();
-	const activity = process.locator(".reply-activity");
+	const process = page.getByRole("button", { name: /^本轮过程/ });
+	await expect(process).toHaveAttribute("aria-expanded", "false");
+	await process.click();
+	const activity = page.locator(".reply-activity");
 	await activity.locator(":scope > .disclosure-trigger").click();
 	const skill = activity.locator(".skill-activity");
 	await expect(skill.locator(".activity-state svg")).toBeVisible();

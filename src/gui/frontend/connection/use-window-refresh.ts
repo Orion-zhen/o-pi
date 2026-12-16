@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent } from "react";
 
 /** 合并窗口焦点和页面可见性事件，不在后台轮询。 */
 export function useWindowRefresh(connected: boolean, refresh: () => void) {
+	useEffect(() => { if (connected) void refresh(); }, [connected, refresh]);
 	const onRefresh = useEffectEvent(refresh);
 	useEffect(() => {
 		if (!connected) return;

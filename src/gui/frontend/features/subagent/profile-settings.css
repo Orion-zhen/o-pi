@@ -1,0 +1,17 @@
+.profile-row + .profile-row { border-block-start: thin solid var(--divider); }
+.profile-heading, .profile-summary { display: flex; align-items: center; min-inline-size: 0; gap: var(--space-2); }
+.profile-heading { position: relative; flex-wrap: wrap; padding-block: var(--space-2); container-type: inline-size; }
+.profile-summary { flex: 1 1 12ch; padding-block: var(--space-2); text-align: start; border-radius: var(--radius-sm); cursor: pointer; }
+.profile-summary > svg { flex: none; inline-size: 1em; block-size: 1em; color: var(--muted-foreground); }
+.profile-summary > strong { flex-shrink: 0; max-inline-size: calc(100% - 1em - 2 * var(--space-2)); font-weight: 600; overflow-wrap: anywhere; }
+@container (max-width: 26em) {
+	.profile-summary[aria-expanded="true"] { flex-basis: 5em; }
+	.profile-summary[aria-expanded="true"] > span { display: none; }
+}
+.profile-summary > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.profile-summary:disabled { opacity: 0.55; cursor: default; text-decoration: line-through; }
+.profile-source-action { display: flex; min-inline-size: 0; max-inline-size: 100%; }
+.profile-source-action > button { max-inline-size: 100%; block-size: auto; }
+.profile-row .preference-label { position: relative; }
+.profile-row .preference-label > label { flex-shrink: 0; }
+.profile-source { display: flex; flex-direction: column; gap: var(--space-2); padding-block-end: var(--space-3); }

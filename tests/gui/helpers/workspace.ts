@@ -1,3 +1,4 @@
+import { writeConfigs } from "../../helpers/configs.ts";
 import { test as base } from "@playwright/test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -12,7 +13,10 @@ export const test = base.extend<{ workspace: Workspace }>({
 		try {
 			await mkdir(cwd);
 			await mkdir(path.join(agentDir, "configs"), { recursive: true });
-			await writeFile(path.join(agentDir, "settings.json"), '{"defaultProjectTrust":"never"}');
+			await writeConfigs(agentDir, {
+				resources: { default_project_trust: "never" },
+				session: {},
+			});
 			await writeFile(path.join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
 			const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
 				entry[1] !== undefined && /^(PATH|DISPLAY|XAUTHORITY|LD_LIBRARY_PATH|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|SYSTEMROOT|ProgramFiles|WINDIR|TEMP|TMP)$/i.test(entry[0])));

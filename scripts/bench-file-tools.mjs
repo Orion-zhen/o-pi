@@ -10,5 +10,5 @@ const samples = measureJsonWorker(worker, [], { warmups, runs });
 console.log(`file-tools benchmark (${runs} measured runs, ${warmups} warmups; process-cold/filesystem-warm)`);
 console.table([
 	row("file-tools Bun import + register", samples.map((sample) => sample.registrationMs)),
-	row("first ls after register", samples.map((sample) => sample.firstToolMs)),
+	row("first find after register", samples.map((sample) => sample.firstToolMs)),
 ]);

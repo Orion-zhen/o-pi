@@ -1,42 +1,23 @@
-import * as React from "react"
-import { cn } from "./class-names.ts"
-import { CircleIcon } from "lucide-react"
-import { RadioGroup as RadioGroupPrimitive } from "radix-ui"
+import { CircleIcon } from "lucide-react";
+import { Label, RadioGroup } from "radix-ui";
+import type { ReactNode } from "react";
 
-function RadioGroup({
-  className,
-  ...props
-}: React.ComponentProps<typeof RadioGroupPrimitive.Root>) {
-  return (
-    <RadioGroupPrimitive.Root
-      data-slot="radio-group"
-      className={cn("grid gap-3", className)}
-      {...props}
-    />
-  )
+export function RadioOptions<T extends string>({ label, value, options, change, disabled, className, optionClassName }: {
+	label: string; value: string; options: readonly (T | { value: T; label: ReactNode })[];
+	change: (value: T) => void; disabled: boolean; className?: string; optionClassName?: string;
+}) {
+	return <RadioGroup.Root className={className} orientation="horizontal" aria-label={label} value={value}
+		onValueChange={(next) => change(next as T)} disabled={disabled}>
+		{options.map((option) => {
+			const { value, label } = typeof option === "string" ? { value: option, label: option } : option;
+			return <Label.Root key={value} className={`flex cursor-pointer items-center gap-2 text-sm leading-none font-normal select-none ${optionClassName ?? ""}`}>
+				<RadioGroup.Item value={value} className="aspect-square size-4 shrink-0 rounded-full border border-input text-primary shadow-xs transition-[color,box-shadow] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30">
+					<RadioGroup.Indicator className="relative flex items-center justify-center">
+						<CircleIcon className="absolute size-2 fill-primary" />
+					</RadioGroup.Indicator>
+				</RadioGroup.Item>
+				{label}
+			</Label.Root>;
+		})}
+	</RadioGroup.Root>;
 }
-
-function RadioGroupItem({
-  className,
-  ...props
-}: React.ComponentProps<typeof RadioGroupPrimitive.Item>) {
-  return (
-    <RadioGroupPrimitive.Item
-      data-slot="radio-group-item"
-      className={cn(
-        "aspect-square size-4 shrink-0 rounded-full border border-input text-primary shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:bg-input/30 dark:aria-invalid:ring-destructive/40",
-        className
-      )}
-      {...props}
-    >
-      <RadioGroupPrimitive.Indicator
-        data-slot="radio-group-indicator"
-        className="relative flex items-center justify-center"
-      >
-        <CircleIcon className="absolute top-1/2 left-1/2 size-2 -translate-x-1/2 -translate-y-1/2 fill-primary" />
-      </RadioGroupPrimitive.Indicator>
-    </RadioGroupPrimitive.Item>
-  )
-}
-
-export { RadioGroup, RadioGroupItem }

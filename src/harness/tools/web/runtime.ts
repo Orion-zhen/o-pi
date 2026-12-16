@@ -1,0 +1,94 @@
+import type { Dispatcher } from "undici";
+
+import type {
+	WebFetchCapability,
+	WebSearchCapability,
+	WebCapabilityOptions,
+} from "./core/runtime-types.ts";
+import { loadWebToolsConfig } from "./config.ts";
+import type { WebToolsConfig } from "./config-types.ts";
+import type { WebToolsRuntime } from "./core/types.ts";
+import { createNetworkDispatcher, networkConfigSignature, resolveWebProxy } from "./network/dispatcher.ts";
+import type { PrivateNetworkGrant } from "./network/private-network-grant.ts";
+
+/** 按需初始化两条能力链，统一等待调用结束并释放共享 dispatcher。 */
+export function createWebToolsRuntime(): WebToolsRuntime {
+	const dispatchers = new Map<string, Dispatcher>();
+	const activeCalls = new Set<Promise<unknown>>();
+	let closePromise: Promise<void> | undefined;
+	const sharedOptions: WebCapabilityOptions = {
+		bindFetch(network, grant) {
+			return async (url, init) => {
+				const approved = grant?.origin === url.origin ? grant : undefined;
+				const proxy = await resolveWebProxy(url, network.proxy, init.signal);
+				if (proxy.enabled && approved?.scope === "loopback") throw new Error("Proxy access blocked by direct loopback grant.");
+				const undici = await loadUndici();
+				init.signal.throwIfAborted();
+				const route = { ...network, proxy };
+				const key = dispatcherKey(route, approved);
+				let dispatcher = dispatchers.get(key);
+				if (!dispatcher) {
+					dispatcher = createNetworkDispatcher(route, undici, approved && { pinnedAddressSet: approved });
+					dispatchers.set(key, dispatcher);
+				}
+				return undici.fetch(url, { ...init, dispatcher });
+			};
+		},
+		loadConfig: loadWebToolsConfig,
+	};
+	let searchRuntime: Promise<WebSearchCapability> | undefined;
+	let fetchRuntime: Promise<WebFetchCapability> | undefined;
+
+	function trackCall<T>(operation: () => Promise<T>): Promise<T> {
+		if (closePromise) throw new Error("web-tools runtime is closed");
+		const pending = operation();
+		activeCalls.add(pending);
+		return pending.finally(() => activeCalls.delete(pending));
+	}
+
+	return {
+		search(params, context) {
+			return trackCall(async () => {
+				searchRuntime ??= import("./search/websearch-runtime.ts").then((module) => module.createWebSearchRuntime(sharedOptions));
+				return (await searchRuntime).search(params, context);
+			});
+		},
+		fetch(params, context) {
+			return trackCall(async () => {
+				fetchRuntime ??= import("./fetch/webfetch-runtime.ts").then((module) => module.createWebFetchRuntime(sharedOptions));
+				return (await fetchRuntime).fetch(params, context);
+			});
+		},
+		close() {
+			return closePromise ??= closeRuntime();
+		},
+	};
+
+	async function closeRuntime(): Promise<void> {
+		await Promise.allSettled(activeCalls);
+		const [search, fetch] = await Promise.all([settled(searchRuntime), settled(fetchRuntime)]);
+		await Promise.all([search?.close(), fetch?.close()]);
+		searchRuntime = undefined;
+		fetchRuntime = undefined;
+		await Promise.all([...dispatchers.values()].map((dispatcher) => dispatcher.close()));
+		dispatchers.clear();
+	}
+}
+
+async function settled<T>(pending: Promise<T> | undefined): Promise<T | undefined> {
+	return pending?.catch(() => undefined);
+}
+
+function dispatcherKey(network: WebToolsConfig["network"], grant?: PrivateNetworkGrant): string {
+	const networkKey = networkConfigSignature(network);
+	if (grant === undefined) return networkKey;
+	return `${networkKey}\0${grant.scope}\0${grant.origin}\0${grant.addresses.map((item) => `${item.family}:${item.address}`).join(",")}`;
+}
+
+let undiciModule: Promise<typeof import("undici")> | undefined;
+
+function loadUndici(): Promise<typeof import("undici")> {
+	// Bun 的内置 undici 替代实现缺少 DNS interceptor，必须加载完整依赖。
+	undiciModule ??= import("undici/index.js");
+	return undiciModule;
+}

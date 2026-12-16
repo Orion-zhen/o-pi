@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
-import { materialRegions, type GuiMaterials, type GuiPreferences, type MaterialRegion, type MaterialSurface } from "../../../shared/config/preferences.ts";
+import { materialRegions, type GuiMaterials, type GuiPreferences, type MaterialRegion, type MaterialSurface } from "../../../../protocol/config/preferences.ts";
 import { previewMaterials } from "@/ui/theme/materials.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Switch } from "@/ui/switch.tsx";
-import { Input } from "@/ui/input.tsx";
+import { SettingsNumber } from "@/forms/number.tsx";
 import { SettingsDisclosure, SettingsRow, SettingsSection } from "@/forms/settings-controls.tsx";
 import "./material-settings.css";
 
@@ -35,7 +35,7 @@ export function MaterialSettings({ value, defaults, theme, disabled, change, res
 }) {
 	const prefersDark = useSyncExternalStore(theme === "system" ? subscribeTheme : noSubscription, systemDark);
 	const dark = theme === "dark" || (theme === "system" && prefersDark);
-	const opacityKey = dark ? "darkOpacity" : "opacity";
+	const opacityKey = dark ? "dark_opacity" : "opacity";
 	const parameters = [
 		{ key: opacityKey, label: "不透明度", unit: "%", max: 100 },
 		{ key: "blur", label: "模糊", unit: "px", max: 64 },
@@ -46,7 +46,7 @@ export function MaterialSettings({ value, defaults, theme, disabled, change, res
 	const active = focused ?? hovered;
 	const blocked = disabled || !value.enabled;
 	useLayoutEffect(() => previewMaterials(value), [value]);
-	return <SettingsSection title="磨砂与透明">
+	return <SettingsSection title="界面材质">
 		<div className="settings-fields">
 		<SettingsRow label="磨砂材质" disabled={disabled} reset={{ value: value.enabled, defaultValue: defaults.enabled, apply: () => change(["materials", "enabled"], undefined) }}>
 			<Switch aria-label="磨砂材质" checked={value.enabled} disabled={disabled} onCheckedChange={(checked) => change(["materials", "enabled"], checked)} />
@@ -55,7 +55,7 @@ export function MaterialSettings({ value, defaults, theme, disabled, change, res
 			<Switch aria-label="桌面背景透明" checked={value.desktop} disabled={blocked} onCheckedChange={(checked) => change(["materials", "desktop"], checked)} />
 		</SettingsRow>
 		</div>
-		<SettingsDisclosure title="分区域调整"><div className="material-detail-layout">
+		<SettingsDisclosure title="分区调整"><div className="material-detail-layout">
 		<MaterialPreview active={active} />
 		<div className="material-editor"><table className="material-table" aria-label="材质区域设置">
 			<thead><tr><th scope="col">区域</th>{parameters.map(({ label }) => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -69,7 +69,7 @@ export function MaterialSettings({ value, defaults, theme, disabled, change, res
 								onClick={() => reset(region, parameters.map(({ key }) => key))}><RotateCcw /></IconButton>}
 					</div></th>
 					{parameters.map(({ key, label, unit, max }) => <td key={key} data-label={label}>
-						<MaterialNumber label={`${regions[region].label}${label}`} value={value[region][key]} unit={unit} max={max} disabled={blocked}
+						<SettingsNumber min={0} sliderStep={0.1} label={`${regions[region].label}${label}`} value={value[region][key]} unit={unit} max={max} disabled={blocked}
 							change={(next) => change(["materials", region, key], next === defaults[region][key] ? undefined : next)} />
 					</td>)}
 				</tr>)}
@@ -93,19 +93,5 @@ function MaterialPreview({ active }: { active: MaterialRegion | undefined }) {
 			{active === "floating" && surface("floating", <div className="material-preview-lines"><i /><i /></div>)}
 			{(active === "dialog" || active === "overlay") && <>{surface("overlay")}{surface("dialog", <div className="material-preview-lines"><i /><i /></div>)}</>}
 		</div>
-	</div>;
-}
-
-function MaterialNumber({ label, value, unit, max, disabled, change }: {
-	label: string; value: number; unit: string; max: number; disabled: boolean; change: (value: number) => void;
-}) {
-	const [text, setText] = useState(String(value));
-	useEffect(() => setText(String(value)), [value]);
-	return <div className="material-number">
-		<input type="range" aria-label={`${label}滑块`} min={0} max={max} step={0.1} value={value} disabled={disabled} onChange={(event) => change(Number(event.target.value))} />
-		<Input type="number" aria-label={label} min={0} max={max} step="any" required value={text} disabled={disabled}
-			onChange={(event) => { setText(event.target.value); if (event.target.validity.valid) change(Number(event.target.value)); }}
-			onBlur={() => setText(String(value))} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-		<span>{unit}</span>
 	</div>;
 }

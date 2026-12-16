@@ -1,9 +1,9 @@
-import { configureModel } from "../../../../helpers/model-fixture.ts";
+import { configureModel } from "../../../../../helpers/model-fixture.ts";
 import type { Locator } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../../helpers/fixture.ts";
-import { startModelServer, type ModelRequest, type ModelResponse } from "../../../../../cli/model-server.ts";
+import { startModelServer, type ModelRequest, type ModelResponse } from "../../../../../helpers/model-server.ts";
 
 let model: Awaited<ReturnType<typeof startModelServer>>;
 let respond: (request: ModelRequest) => Promise<ModelResponse>;
@@ -37,21 +37,19 @@ for (const text of ["", "先检查文件。"])
 		const initial = await shape.getAttribute("d");
 		await expect.poll(() => shape.getAttribute("d")).not.toBe(initial);
 		tool.resolve({ tool: "read", args: { path: "example.txt" }, text });
-		await expect(page.locator('.tool-activity[data-state="completed"]')).toBeVisible();
+		await expect(page.getByRole("button", { name: /^读取.*完成/ })).toBeVisible();
 		await expect.poll(() => model.requests.some((request) => request.messages?.some((message) => message.role === "tool"))).toBe(true);
 		if (text) {
-			const process = page.locator('.assistant-reply > .reply-process');
-			const summary = process.locator(':scope > .disclosure-trigger .reply-status-label');
-			const nested = process.locator('.reply-activity .reply-status-label');
+			const process = page.getByRole("button", { name: /^本轮过程/ });
+			const summary = process.locator(".reply-status-label");
+			const nested = page.locator(".reply-activity .reply-status-label");
 			await expect.poll(() => animationStates(nested)).toEqual(["running"]);
-			await process.locator(':scope > .disclosure-trigger').click();
-			await expect(process).toHaveAttribute("data-state", "closed");
+			await process.click();
+			await expect(process).toHaveAttribute("aria-expanded", "false");
 			await expect.poll(() => animationStates(nested)).toEqual(["paused"]);
 			await expect.poll(() => animationStates(summary)).toEqual(["running"]);
-			await process.locator(':scope > .disclosure-trigger').click();
-			await process.locator(':scope > [data-slot="collapsible-content"] > .collapse-content').evaluate(async (element) => {
-				await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
-			});
+			await process.click();
+			await expect(nested).toBeVisible();
 			await nested.scrollIntoViewIfNeeded();
 			await expect(nested).toBeInViewport();
 			await expect.poll(() => animationStates(nested)).toEqual(["running"]);
@@ -136,6 +134,23 @@ test("页面隐藏时暂停，重新显示后恢复过程动画", async ({ gui: 
 	} finally { answer.resolve({ text: "检查完成" }); }
 });
 
+test("暂停等候模型生成完整调用，继续时才读取文件", async ({ gui: { page }, workspace: { cwd } }) => {
+	const call = Promise.withResolvers<ModelResponse>();
+	respond = async request => request.messages.some(message => message.role === "tool") ? { text: "总结完成" } : call.promise;
+	await page.getByRole("textbox", { name: "消息", exact: true }).fill("读取 example.txt 后总结");
+	await page.getByRole("button", { name: "发送", exact: true }).click();
+	await expect.poll(() => model.requests.length).toBe(1);
+	await page.getByRole("button", { name: "暂停", exact: true }).click();
+	await expect(page.getByText(/暂停中，等待当前操作完成/)).toBeVisible();
+	call.resolve({ tool: "read", args: { path: "example.txt" } });
+	await expect(page.locator('.assistant-reply[data-state="paused"]')).toBeVisible();
+	await writeFile(path.join(cwd, "example.txt"), "暂停期间更新");
+	await page.getByRole("button", { name: "继续", exact: true }).click();
+	await expect(page.locator('.assistant-reply[data-state="completed"]')).toContainText("总结完成");
+	expect(model.requests).toHaveLength(2);
+	expect(JSON.stringify(model.requests[1]?.messages)).toContain("暂停期间更新");
+});
+
 test("停止请求后移除活动标记", async ({ gui: { page } }) => {
 	const answer = Promise.withResolvers<ModelResponse>();
 	respond = () => answer.promise;
@@ -143,6 +158,8 @@ test("停止请求后移除活动标记", async ({ gui: { page } }) => {
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	const indicator = page.getByRole("status", { name: "正在处理", exact: true });
 	await expect(indicator).toBeVisible();
+	await page.getByRole("button", { name: "暂停", exact: true }).click();
+	await expect(page.getByText(/暂停中，等待当前操作完成/)).toBeVisible();
 	await page.getByRole("button", { name: "停止", exact: true }).click();
 	await expect(indicator).toHaveCount(0);
 	await expect(page.locator('.assistant-reply[data-state="stopped"]')).toContainText("已停止");

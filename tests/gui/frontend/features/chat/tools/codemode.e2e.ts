@@ -1,41 +1,53 @@
-import { configureModel } from "../../../../helpers/model-fixture.ts";
-import { mkdir, writeFile } from "node:fs/promises";
+import { configureModel } from "../../../../../helpers/model-fixture.ts";
+import { writeMcpFixture } from "../../../../../helpers/mcp-fixture.ts";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../../helpers/fixture.ts";
-import { startModelServer } from "../../../../../cli/model-server.ts";
+import { startModelServer } from "../../../../../helpers/model-server.ts";
 
 test.describe("codemode", () => {
 	let model: Awaited<ReturnType<typeof startModelServer>>;
 	test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
-		model = await startModelServer((request) => request.messages?.some((message) => message.role === "tool")
-			? { text: "嵌套验证完成" }
-			: JSON.stringify(request.messages).includes("验证变更")
-				? { tool: "codemode", args: { code: 'await tools.read({path:"sample.ts"}); await tools.edit({path:"sample.ts",edits:[{old:"value = 1",new:"value = 2"}]}); await tools.write({path:"created.ts",content:"export const created = 3;\\n"}); await tools.write({path:"sample.ts",content:"export const replaced = 4;\\n"}); await tools.script_probe({});' } }
-			: { tool: "codemode", args: { code: 'const r = await tools.find({query:"sample"}); try { await tools.read({path:"missing.ts"}); } catch {} await tools.script_probe({}); text(r.matches[0].path);' } });
-		await mkdir(path.join(agentDir, "extensions"), { recursive: true });
-		await writeFile(path.join(agentDir, "extensions", "probe.ts"), `export default (pi) => {
-			for (const [name, exposure] of [["script_probe", "codemode"], ["deferred_probe", "deferred"]]) pi.registerTool({
-				name, label: name, exposure, description: "Wait for a background operation.", parameters: { type: "object", properties: {} },
-				async execute() { await new Promise(resolve => setTimeout(resolve, 2500)); return { content: [{ type: "text", text: "ready" }] }; }
-			});
-		}`);
+		model = await startModelServer((request) => {
+			if (request.messages.some(message => message.role === "tool")) return { text: "嵌套验证完成" };
+			const input = JSON.stringify(request.messages);
+			if (input.includes("读取脚本参考")) {
+				const description = request.tools?.find(tool => tool.function.name === "codemode")?.function.description;
+				const path = description?.match(/opi:\/\/docs\/[^\s]+\.md/)?.[0];
+				return { tool: "codemode", args: { code: `text((await tools.read({path:${JSON.stringify(path)}})).slice(0, 100))` } };
+			}
+			return input.includes("验证变更")
+				? { tool: "codemode", args: { code: 'await tools.read({path:"sample.ts"}); await tools.edit({path:"sample.ts",edits:[{old:"value = 1",new:"value = 2"}]}); await tools.write({path:"created.ts",content:"export const created = 3;\\n"}); await tools.write({path:"sample.ts",content:"export const replaced = 4;\\n"}); await tools.mcp__fixture__probe({});' } }
+				: { tool: "codemode", args: { code: 'const r = await tools.find({query:"sample"}); try { await tools.read({path:"missing.ts"}); } catch {} await tools.mcp__fixture__probe({}); text(r.matches[0].path);' } };
+		});
+		const script = await writeMcpFixture(cwd, { delayMs: 2500 });
+		await writeFile(path.join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: {
+			fixture: { command: process.execPath, args: [script], exposure: "codemode" },
+		} }));
 		await writeFile(path.join(cwd, "sample.ts"), "export const value = 1;\n");
 		await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
 		await configureModel(agentDir, model.url, "fixture", { reasoning: false, settings: {
-			defaultTools: ["read", "find", "write", "edit", "skill", "subagent", "codemode", "script_probe", "deferred_probe"], codemode: { mode: "on" },
+			default_tools: ["read", "find", "write", "edit", "skill", "subagent", "codemode"],
 		} });
 	});
 	test.afterEach(async () => { await model?.close(); });
+
+	test("按模型收到的路径读取随包脚本参考", async ({ gui: { page } }) => {
+		const editor = page.getByRole("textbox", { name: "消息", exact: true });
+		await editor.fill("读取脚本参考");
+		await editor.press("ControlOrMeta+Enter");
+		await expect(page.locator(".reply-answer")).toContainText("嵌套验证完成");
+		expect(model.requests.at(-1)?.messages.find(message => message.role === "tool")?.content).toContain("# Codemode");
+	});
 
 	test("write 和 edit 在执行中及刷新后展示真实 diff，不增加模型输出", async ({ gui: { page } }) => {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("验证变更");
 		await editor.press("ControlOrMeta+Enter");
 		const tool = page.locator(".codemode-activity");
-		await expect(tool.getByRole("button", { name: /^script_probe/ })).toBeVisible();
+		await expect(tool.getByRole("button", { name: /probe/ })).toBeVisible();
 		const edit = tool.locator(".nested-tool-call").filter({ has: page.getByRole("button", { name: /^修改/ }) });
 		const writes = tool.locator(".nested-tool-call").filter({ has: page.getByRole("button", { name: /^写入/ }) });
-		await expect(edit).toHaveAttribute("data-state", "completed");
 		await expect(writes).toHaveCount(2);
 		await edit.locator(".activity-summary").click();
 		await expect(edit.locator(".diff-block")).toContainText("value = 2");
@@ -58,17 +70,20 @@ test.describe("codemode", () => {
 	test("可用工具计数、层级选择与实时调用在刷新后保持一致", async ({ gui: { page } }, info) => {
 		const counter = page.locator(".tool-count");
 		const count = counter.locator(".animated-number-target");
-		await expect(counter).toHaveAccessibleName(/^工具：可用 \d+ 个，codemode 模式$/);
+		await expect(counter).toHaveAccessibleName(/^工具：可用 \d+ 个，codemode 模式，MCP 已启用$/);
 		await counter.click();
 		const panel = page.getByRole("dialog");
+		const toolRow = panel.locator(".list-row").filter({ has: page.getByRole("checkbox", { name: "codemode", exact: true }) });
+		await toolRow.getByRole("button", { name: "展开 codemode 的描述" }).click();
+		await expect(toolRow.locator(".tool-description-full")).toBeVisible();
+		await toolRow.getByRole("button", { name: "收起 codemode 的描述" }).click();
+		await expect(toolRow.locator(".tool-description-full")).toBeHidden();
 		await expect(panel.getByRole("checkbox", { name: "tool_search", exact: true })).toHaveCount(0);
 		await expect(panel.getByRole("checkbox", { name: "subagent", exact: true })).toBeEnabled();
-		for (const name of ["script_probe", "deferred_probe"]) {
-			const checkbox = panel.getByRole("checkbox", { name, exact: true });
-			await expect(checkbox).toBeChecked();
-			await expect(checkbox).toBeDisabled();
-		}
-		const codemodeCount = await panel.locator('[role="checkbox"][aria-checked="true"]:not([aria-label="codemode"])').count();
+		await panel.getByRole("button", { name: "展开 fixture", exact: true }).click();
+		const probe = panel.getByRole("checkbox", { name: "mcp__fixture__probe", exact: true });
+		await expect(probe).toBeChecked();
+		const codemodeCount = await panel.locator('.list-row > [role="checkbox"][aria-checked="true"]:not([aria-label="codemode"])').count();
 		await expect(count).toHaveText(String(codemodeCount));
 		await panel.getByRole("checkbox", { name: "skill", exact: true }).click();
 		await expect(count).toHaveText(String(codemodeCount - 1));
@@ -79,44 +94,36 @@ test.describe("codemode", () => {
 		await expect(count).toHaveText(String(codemodeCount - 1));
 		await panel.getByRole("checkbox", { name: "codemode", exact: true }).click();
 		await expect(panel.getByRole("checkbox", { name: "codemode", exact: true })).not.toBeChecked();
-		const normalCount = await panel.locator('[role="checkbox"][aria-checked="true"]').count();
-		await expect(count).toHaveText(String(normalCount));
-		await expect(counter).toHaveAttribute("aria-label", /^工具：可用 \d+ 个$/);
-		await expect(panel.locator(".tool-selection-children")).toHaveCount(0);
-		await expect(panel.getByRole("checkbox", { name: "find", exact: true })).not.toBeChecked();
-		await panel.getByRole("checkbox", { name: "find", exact: true }).click();
-		await expect(panel.getByRole("checkbox", { name: "find", exact: true })).toBeChecked();
-		await expect(count).toHaveText(String(normalCount + 1));
-		for (const name of ["script_probe", "deferred_probe"]) {
-			await expect(panel.getByRole("checkbox", { name, exact: true })).toBeChecked();
-			await panel.getByRole("checkbox", { name, exact: true }).click();
-			await expect(panel.getByRole("checkbox", { name, exact: true })).not.toBeChecked();
-		}
 		await expect(panel.getByRole("checkbox", { name: "tool_search", exact: true })).toBeChecked();
 		await expect(panel.getByRole("checkbox", { name: "tool_search", exact: true })).toBeDisabled();
+		const normalCount = await panel.locator(':scope .tool-selection > .list-row > [role="checkbox"][aria-checked="true"]').count();
 		await expect(count).toHaveText(String(normalCount));
+		await expect(counter).toHaveAttribute("aria-label", /^工具：可用 \d+ 个，MCP 已启用$/);
+		await expect(panel.locator(".tool-selection > .tool-selection-children")).toHaveCount(0);
+		await expect(panel.getByRole("checkbox", { name: "find", exact: true })).not.toBeChecked();
+		await panel.getByRole("checkbox", { name: "find", exact: true }).click();
+		await expect(count).toHaveText(String(normalCount + 1));
+		await probe.click();
+		await expect(probe).not.toBeChecked();
+		await probe.click();
+		await expect(probe).toBeChecked();
 		await panel.getByRole("checkbox", { name: "codemode", exact: true }).click();
 		await expect(panel.getByRole("checkbox", { name: "codemode", exact: true })).toBeChecked();
 		await expect(count).toHaveText(String(codemodeCount));
-		for (const name of ["script_probe", "deferred_probe"]) {
-			const checkbox = panel.locator(".tool-selection-children").getByRole("checkbox", { name, exact: true });
-			await expect(checkbox).toBeChecked();
-			await expect(checkbox).toBeDisabled();
-		}
 		await page.screenshot({ path: info.outputPath("tool-selection.png") });
 		await page.getByRole("button", { name: "关闭面板", exact: true }).click();
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("查找 sample 文件");
 		await editor.press("ControlOrMeta+Enter");
 		const tool = page.locator(".codemode-activity");
-		await expect(tool.getByRole("button", { name: /^script_probe/ })).toBeVisible();
+		await expect(tool.getByRole("button", { name: /probe/ })).toBeVisible();
 		await expect(tool.getByRole("button", { name: /^查找.*完成/ })).toBeVisible();
 		await expect(tool.getByRole("button", { name: /^读取.*执行失败/ })).toBeVisible();
 		await expect(tool.locator('.tool-parameters > .disclosure-trigger').first()).toHaveAttribute("aria-expanded", "false");
 		await page.screenshot({ path: info.outputPath("codemode-running.png") });
 		await expect(page.locator(".reply-answer")).toContainText("嵌套验证完成");
 		const request = model.requests.find((request) => Array.isArray(request.messages));
-		expect(request?.tools?.map((tool) => tool.function.name).sort()).toEqual(["codemode", "skill"]);
+		expect(request?.tools?.map((tool) => tool.function.name).sort()).toEqual(["codemode", "skill", "subagent"]);
 		const description = request?.tools?.find((tool) => tool.function.name === "codemode")?.function.description;
 		expect(description).toContain("api(");
 		expect(JSON.stringify(request?.messages)).toContain("find(args:");
@@ -129,7 +136,7 @@ test.describe("codemode", () => {
 		await expect(page.locator(".reply-answer")).toContainText("嵌套验证完成");
 		await page.locator(".assistant-reply .reply-activity > .disclosure-trigger").click();
 		await tool.locator(':scope > [data-slot="collapsible"] > .activity-summary').click();
-		await expect(tool).toHaveAttribute("data-state", "completed");
+		await expect(tool).toContainText("脚本完成");
 		await expect(tool.locator(".nested-tool-call")).toHaveCount(3);
 		await expect(tool.getByRole("button", { name: /^查找/ })).toContainText("sample");
 		await tool.locator(".codemode-output > .disclosure-trigger").click();
@@ -141,7 +148,7 @@ test.describe("codemode", () => {
 		await expect(tool.locator(".nested-tool-call")).toHaveCount(3);
 		await editor.fill("普通模式继续");
 		await editor.press("ControlOrMeta+Enter");
-		await expect.poll(() => model.requests.findLast((request) => Array.isArray(request.messages))?.tools?.length).toBe(normalCount);
+		await expect.poll(() => model.requests.findLast((request) => Array.isArray(request.messages))?.tools?.length).toBe(normalCount + 1);
 		expect(model.requests.findLast((request) => Array.isArray(request.messages))?.tools?.map((tool) => tool.function.name)).toContain("tool_search");
 		expect(model.requests.findLast((request) => Array.isArray(request.messages))?.tools).toHaveLength(Number(await count.textContent()));
 	});

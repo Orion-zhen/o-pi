@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ChevronUp, Pencil, Plus } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { Button } from "@/ui/button.tsx";
-import { Textarea } from "@/ui/textarea.tsx";
+import { Textarea } from "@/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 
 export function SettingsListField({ label, value, disabled, change }: {

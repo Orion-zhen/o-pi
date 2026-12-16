@@ -1,5 +1,6 @@
+import { ReorderButtons } from "@/forms/reorder-buttons.tsx";
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -32,12 +33,6 @@ export function FontPicker(props: Props) {
 function FontChainEditor({ kind, value, disabled, local, onChange }: Props) {
 	const [editing, setEditing] = useState<string>();
 	useEffect(() => { if (editing && !value.includes(editing)) setEditing(undefined); }, [value, editing]);
-	const move = (font: string, index: number, direction: -1 | 1) => {
-		const next = [...value];
-		next.splice(index, 1);
-		next.splice(index + direction, 0, font);
-		onChange(next);
-	};
 	return <>
 		<header><strong>{kind === "ui" ? "界面字体" : "代码字体"}</strong></header>
 		<div className="font-local-controls">
@@ -49,9 +44,9 @@ function FontChainEditor({ kind, value, disabled, local, onChange }: Props) {
 		<Feedback compact message={local.error} tone="error" />
 		<ol className="font-chain" aria-label="字体优先顺序">
 			{value.map((font, index) => <li key={font}>
-				{editing === font ? <FontInput kind={kind} fonts={local.fonts} selected={value.filter((_, position) => position !== index)}
+				{editing === font ? <FontInput kind={kind} fonts={local.fonts} selected={value.toSpliced(index, 1)}
 					disabled={disabled} initial={font} cancel={() => setEditing(undefined)} commit={(next) => {
-						if (next !== font) onChange(value.map((item, position) => position === index ? next : item));
+						if (next !== font) onChange(value.with(index, next));
 						setEditing(undefined);
 					}} /> : <>
 					<span className="font-chain-index" aria-hidden="true">{index + 1}</span>
@@ -60,9 +55,8 @@ function FontChainEditor({ kind, value, disabled, local, onChange }: Props) {
 						{local.fonts && local.fonts.length > 0 && !genericFamilies.has(font.toLowerCase()) && !local.fonts.some((family) => family.toLowerCase() === font.toLowerCase())
 							&& <small>本机列表未找到</small>}
 					</button>
-					<IconButton size="icon-sm" label={`上移 ${font}`} tooltip="上移" disabled={disabled || index === 0} onClick={() => move(font, index, -1)}><ArrowUp /></IconButton>
-					<IconButton size="icon-sm" label={`下移 ${font}`} tooltip="下移" disabled={disabled || index === value.length - 1} onClick={() => move(font, index, 1)}><ArrowDown /></IconButton>
-					<IconButton size="icon-sm" label={`删除 ${font}`} tooltip="删除字体" disabled={disabled} onClick={() => onChange(value.filter((_, position) => position !== index))}><X /></IconButton>
+					<ReorderButtons label={font} items={value} index={index} disabled={disabled} change={onChange} />
+					<IconButton size="icon-sm" label={`删除 ${font}`} tooltip="删除字体" disabled={disabled} onClick={() => onChange(value.toSpliced(index, 1))}><X /></IconButton>
 				</>}
 			</li>)}
 		</ol>

@@ -1,7 +1,7 @@
 import { test, expect } from "../../../helpers/fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { storeSession } from "../../../helpers/session-fixture.ts";
+import { storeSession } from "../../../../helpers/session-fixture.ts";
 import { clickRowAction } from "../../../helpers/row-actions.ts";
 
 let file: string;
@@ -33,7 +33,7 @@ test("反复新建复用空白页，草稿不入列表，首次发送才显示",
 	await page.getByRole("textbox", { name: "会话名称", exact: true }).fill("首次提交");
 	await page.getByRole("textbox", { name: "会话名称", exact: true }).press("Enter");
 	await editor.fill("!printf first-message");
-	await editor.press("ControlOrMeta+Enter");
+	await page.getByRole("textbox", { name: "执行命令", exact: true }).press("ControlOrMeta+Enter");
 	await open();
 	await expect(history.getByRole("button", { name: "首次提交", exact: true })).toBeVisible();
 	await expect(history.locator(".history-session-row")).toHaveCount(2);

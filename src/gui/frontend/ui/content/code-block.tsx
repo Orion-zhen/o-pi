@@ -2,9 +2,9 @@ import { memo } from "react";
 import { CodeToolbar } from "./code-toolbar.tsx";
 import { SyntaxHighlighter } from "./code-highlight.ts";
 
-export const CodeBlock = memo(function CodeBlock({ text, label = "代码", language = "text", startLine, diff = false, highlight = true }: {
+export const CodeBlock = memo(function CodeBlock({ text, label, language = "text", startLine, diff = false, highlight = true }: {
 	text: string;
-	label?: string;
+	label: string;
 	language?: string;
 	startLine?: number;
 	diff?: boolean;

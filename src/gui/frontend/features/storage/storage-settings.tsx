@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { RefreshCw } from "lucide-react";
-import type { GlobalQuery, Query } from "../../../shared/protocol/queries.ts";
-import type { StorageGroup } from "../../../shared/storage.ts";
-import type { GuiAction } from "../../../shared/protocol/actions.ts";
+import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
+import type { StorageGroup } from "../../../../protocol/storage.ts";
+import type { ClientAction } from "../../../../protocol/actions.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Crossfade } from "@/ui/motion/animated.tsx";
@@ -16,7 +16,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 interface ManagedStorageGroup extends StorageGroup { clear(ids: string[]): Promise<void> }
 
 export function StorageSettings({ query, send, connected, active }: {
-	query: Query<GlobalQuery>; send: (action: Extract<GuiAction, { action: "removeStorage" }>) => Promise<void>; connected: boolean; active: boolean;
+	query: Query<GlobalQuery>; send: (action: Extract<ClientAction, { action: "removeStorage" }>) => Promise<void>; connected: boolean; active: boolean;
 }) {
 	const [groups, setGroups] = useState<ManagedStorageGroup[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -63,7 +63,7 @@ export function StorageSettings({ query, send, connected, active }: {
 		<SettingsHeading title="存储管理">
 			<Button variant="outline" size="sm" disabled={disabled} aria-busy={refreshing} onClick={() => { setStatus(""); setActionError(""); setRevision((value) => value + 1); }}>
 				<RefreshCw aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
-				<Crossfade value={refreshing ? "loading" : "idle"}>{refreshing ? "刷新中…" : "刷新"}</Crossfade>
+				<Crossfade value={refreshing ? "刷新中…" : "刷新"} />
 			</Button>
 		</SettingsHeading>
 		<Feedback message={!connected ? "连接已断开，恢复后重新统计" : ""} />

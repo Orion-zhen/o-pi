@@ -1,11 +1,12 @@
 import { test, expect } from "@playwright/test";
-import type { GuiEntry, GuiMessage } from "../../../../../../src/gui/shared/messages/types.ts";
-import { liveSnapshot, replayTranscript } from "../../../../helpers/transcript-live-fixture.ts";
-import { assistant } from "../../../../helpers/transcript-fixtures.ts";
+import type { HistoryEntry, ChatMessage } from "../../../../../../src/protocol/messages.ts";
+import { sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
+import { replayTranscript } from "../../../../helpers/transcript-live-fixture.ts";
+import { assistant, call, result, source, text, user } from "../../../../../helpers/transcript-fixtures.ts";
 
 function scrollSnapshot(turns: number) {
-	const entries: GuiEntry[] = [];
-	const append = (message: GuiMessage & { timestamp: number }) => entries.push({
+	const entries: HistoryEntry[] = [];
+	const append = (message: ChatMessage & { timestamp: number }) => entries.push({
 		id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
 		type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined,
 	});
@@ -14,9 +15,54 @@ function scrollSnapshot(turns: number) {
 		append({ ...assistant([{ type: "text", text: `回复-${index}\n\n` + "检查状态与组件边界。\n\n".repeat(4) }], "stop"), timestamp: index * 2 + 2 });
 	}
 	append({ role: "user", content: "继续输出", timestamp: turns * 2 + 1 });
-	return { ...liveSnapshot(), entries, contextEntryIds: entries.map((entry) => entry.id), leafId: entries.at(-1)?.id ?? null,
+	return { ...sessionSnapshot(), streaming: true, running: true, canChangeSession: false,
+		entries, contextEntryIds: entries.map((entry) => entry.id), leafId: entries.at(-1)?.id ?? null,
 		streamingMessage: { ...assistant([{ type: "text", text: "新内容" }], "pending"), timestamp: turns * 2 + 2 } };
 }
+
+test("从会话树定位到中断的工具时展开过程并聚焦对应消息", async ({ page }, info) => {
+	test.skip(info.project.name !== "desktop");
+	const { messages } = source({ messages: [user, assistant([text("先检查入口"), call]), result,
+		assistant([{ ...call, id: "read-2", arguments: { path: "config.ts" } }], "aborted")] });
+	const entries = messages.map((message, index): HistoryEntry => ({
+		type: "message", id: `entry-${index}`, parentId: index ? `entry-${index - 1}` : null, label: undefined,
+		timestamp: new Date(index).toISOString(), messages: [message],
+	}));
+	const channel = await replayTranscript(page, { ...sessionSnapshot(), entries, leafId: "entry-3", contextEntryIds: entries.map(entry => entry.id) });
+	try {
+		const reader = page.locator(".transcript");
+		await expect(reader.getByRole("button", { name: /^本轮过程/ })).toHaveAttribute("aria-expanded", "false");
+		await page.getByRole("button", { name: "定位消息 entry-3" }).press("Enter");
+		await expect(reader.getByRole("button", { name: /^读取.*config\.ts/ })).toBeInViewport();
+		await expect(reader.locator(".transcript-row").last()).toBeFocused();
+	} finally { channel.close(); }
+});
+
+test("停止并发工具后立即重新展开过程，工具组收起且仍能用键盘展开", async ({ page }) => {
+	const snapshot = scrollSnapshot(0);
+	const message = assistant([text("检查项目文件"), call, { ...call, id: "read-2", arguments: { path: "config.ts" } }], "pending");
+	const channel = await replayTranscript(page, { ...snapshot, streamingMessage: message });
+	try {
+		const reader = page.locator(".transcript");
+		const process = reader.getByRole("button", { name: /^本轮过程/ });
+		const activity = reader.getByRole("button", { name: /^思考与工具/ });
+		const last = reader.getByRole("button", { name: /^读取.*config\.ts/ });
+		await expect(last).toBeVisible();
+		const stopped: HistoryEntry = {
+			type: "message", id: "stop", parentId: snapshot.leafId, label: undefined,
+			timestamp: new Date(message.timestamp).toISOString(), messages: [{ ...message, stopReason: "aborted" }],
+		};
+		channel.accept({ type: "snapshot", value: { ...sessionSnapshot(), entries: [...snapshot.entries, stopped],
+			leafId: stopped.id, contextEntryIds: [...snapshot.contextEntryIds, stopped.id] } });
+		await expect(process).toHaveAttribute("aria-expanded", "false");
+		await process.press("Enter");
+		await expect(activity).toHaveAttribute("aria-expanded", "false");
+		await expect(last).toBeHidden();
+		await activity.press("Enter");
+		await expect(last).toBeVisible();
+		await expect(activity).toBeFocused();
+	} finally { channel.close(); }
+});
 
 test("中断返回最新后保留位置，恢复后跟随流式内容", async ({ page }) => {
 	const snapshot = scrollSnapshot(20);
@@ -65,7 +111,7 @@ test("追加新轮次时保持置底，展开过程后暂停跟随", async ({ pa
 		for (const message of [
 			{ ...snapshot.streamingMessage, stopReason: "stop" },
 			{ role: "user", content: "追加一轮", timestamp: turns * 2 + 3 },
-		] satisfies GuiMessage[]) entries.push({
+		] satisfies ChatMessage[]) entries.push({
 			id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
 			type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined,
 		});

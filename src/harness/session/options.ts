@@ -1,0 +1,59 @@
+import type { TitlePresentation } from "./auto-title/session.ts";
+import type { WorkspaceModels } from "../models/workspace-models.ts";
+import type { Agent } from "@earendil-works/pi-agent-core";
+import type { ImageContent } from "@earendil-works/pi-ai";
+import type { SessionManager } from "./history/manager.ts";
+import type { CacheWarmer } from "../models/requests/cache-warmer.ts";
+import type { WorkspaceSettings } from "./settings/workspace.ts";
+import type { HarnessWorkspace } from "./workspace.ts";
+import type { Attention } from "../integrations/attention.ts";
+import type { SessionUI } from "./tools/context.ts";
+import type { SessionApprovalStore } from "../tools/approval/rules/store.ts";
+import type { ApprovalPresenter } from "../tools/approval/session.ts";
+import type { ObserveSubagent } from "../tools/subagent/types.ts";
+import type { ParentApproval } from "../tools/subagent/process/channel.ts";
+import type { InitialSelection } from "../models/selection/session.ts";
+import type { TelemetryService } from "../observability/telemetry/service.ts";
+import type { AgentInstructions } from "../context/resources/agent-profile.ts";
+import type { WorkspaceResources } from "../context/resources/catalog.ts";
+import type { SessionStartEvent } from "./events.ts";
+
+export type SessionHost = {
+	kind: "interactive";
+	ui: SessionUI;
+	title: TitlePresentation;
+	observeSubagent: ObserveSubagent;
+	approval: ApprovalPresenter;
+	store: SessionApprovalStore;
+	resourceWarnings(warnings: string[]): void;
+	attention(value: Attention): void;
+} | {
+	kind: "subagent";
+	ui: SessionUI;
+	tools: string[];
+	parentApproval: ParentApproval;
+	profile?: AgentInstructions | undefined;
+	selection: InitialSelection;
+};
+
+export interface SessionConfig {
+	host: SessionHost;
+	signal: AbortSignal;
+	workspace: HarnessWorkspace;
+	telemetry: TelemetryService;
+	mcp: import("./tools/mcp.ts").McpPresentation;
+	resources: WorkspaceResources;
+	loadResources(): void;
+	agent: Agent;
+	settingsManager: WorkspaceSettings;
+	modelRuntime: WorkspaceModels;
+	cacheWarmer: CacheWarmer;
+	sessionManager: SessionManager;
+	initialActiveToolNames: string[];
+	sessionStartEvent: SessionStartEvent;
+}
+
+export interface PromptOptions {
+	images?: ImageContent[];
+	streamingBehavior?: "steer" | "followUp";
+}

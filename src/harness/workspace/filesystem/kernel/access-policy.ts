@@ -1,0 +1,93 @@
+import type path from "node:path";
+
+export interface PathIdentity {
+	readonly displayPath: string;
+	readonly absolutePath: string;
+	readonly workspacePath?: string;
+}
+
+export type AccessCheckPhase = "lexical" | "canonical" | "parent";
+
+/** 预编译路径规则，并在所有规则之间复用规范化后的路径身份。 */
+export class CompiledPathRuleMatcher {
+	private readonly rules: readonly CompiledRule[];
+
+	constructor(rules: readonly string[], homeDirectory: string, private readonly paths: typeof path.posix) {
+		this.rules = rules.map((rule) => compileRule(rule, homeDirectory, paths)).filter(rule => rule.path.length > 0);
+	}
+
+	match(identity: PathIdentity): string | undefined {
+		if (this.rules.length === 0) return undefined;
+		const display = normalizePath(identity.displayPath, this.paths);
+		const absolute = normalizePath(identity.absolutePath, this.paths);
+		for (const rule of this.rules) {
+			if (matchCandidate(absolute, rule) || (!rule.absolute && matchCandidate(display, rule))) return rule.source;
+		}
+		return undefined;
+	}
+}
+
+interface CompiledRule {
+	readonly source: string;
+	readonly path: string;
+	readonly absolute: boolean;
+	readonly directory: boolean;
+}
+
+function compileRule(rule: string, homeDirectory: string, paths: typeof path.posix): CompiledRule {
+	const expanded = expandHomePath(rule, homeDirectory, paths);
+	const directory = /[\\/]$/u.test(expanded);
+	const absolute = paths.isAbsolute(expanded);
+	const normalized = normalizePath(expanded, paths).replace(/\/+$/u, "");
+	return {
+		source: rule,
+		path: absolute ? normalized : normalized.replace(/^\/+/, ""),
+		absolute,
+		directory,
+	};
+}
+
+function matchCandidate(candidate: string, { path, directory }: CompiledRule): boolean {
+	if (candidate === path) return true;
+	if (directory && candidate.startsWith(`${path}/`)) return true;
+	if (candidate.endsWith(`/${path}`)) return true;
+	return directory && candidate.includes(`/${path}/`);
+}
+
+export function hasPathSeparator(value: string, paths: typeof path.posix): boolean {
+	return paths.sep === "/" ? value.includes("/") : /[/\\]/u.test(value);
+}
+
+export function expandHomePath(value: string, homeDirectory: string, paths: typeof path.posix): string {
+	if (value === "~") return homeDirectory;
+	if (value.startsWith("~/") || paths.sep === "\\" && value.startsWith("~\\")) return paths.join(homeDirectory, value.slice(2));
+	return value;
+}
+
+export function resolveNativeInputPath(cwd: string, inputPath: string, homeDirectory: string, paths: typeof path.posix): string {
+	return paths.resolve(cwd, expandHomePath(inputPath, homeDirectory, paths));
+}
+
+/** 仅将 scheme://name/ 归一为挂载根，不改写后代路径。 */
+export function normalizeMountRoot(locator: string): string {
+	return locator.replace(/^([a-z][a-z0-9+.-]*:\/\/[^/]+)\/$/iu, "$1");
+}
+
+export function isValidMountSegment(segment: string): boolean {
+	return segment !== "" && segment !== "." && segment !== ".." && !/[\\\0?#%]/u.test(segment);
+}
+
+export function normalizeLogicalPath(value: string, paths: typeof path.posix): string {
+	return value === "" ? "." : value.split(paths.sep).join("/");
+}
+
+/** 返回根内用 / 分隔的相对路径；根本身对应 "."。 */
+export function relativePathWithin(root: string, candidate: string, paths: typeof path.posix): string | undefined {
+	const relative = paths.relative(root, candidate);
+	if (relative === ".." || relative.startsWith(`..${paths.sep}`) || paths.isAbsolute(relative)) return undefined;
+	return normalizeLogicalPath(relative, paths);
+}
+
+function normalizePath(value: string, paths: typeof path.posix): string {
+	return paths.normalize(value).split(paths.sep).join("/");
+}

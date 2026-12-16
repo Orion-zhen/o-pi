@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { ModelRequest, ModelResponse } from "../../../../../cli/model-server.ts";
+import type { ModelRequest, ModelResponse } from "../../../../../helpers/model-server.ts";
 
 export async function prepareRichTools(agentDir: string) {
 	const server = createServer((request, response) => {

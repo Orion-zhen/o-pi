@@ -75,7 +75,7 @@ it("根组件卸载后独立面板保留摘要，折叠详情并可复制异常�
 	expect(panel?.parentElement).toBe(document.body);
 	expect(panel?.dataset.fatal).toBe("true");
 	expect(panel?.textContent).toContain("整页渲染失败");
-	expect(panel?.querySelector(".diagnostic-message")?.textContent).toBe("消息投影失败");
+	expect(panel?.querySelector('[role="alert"]')?.textContent).toBe("消息投影失败");
 	expect(panel?.querySelector("details")?.hasAttribute("open")).toBe(false);
 	expect(panel?.querySelector("pre")?.textContent).toContain('"deliveryId": 7');
 	panel?.querySelector("button")?.click();
@@ -113,7 +113,7 @@ it("刷新会话列表不会覆盖诊断中的当前会话", async () => {
 		if (!receive) throw new Error("缺少连接订阅");
 		receive({ kind: "frame", id: 8, events: [{ type: "selected", session: { id: "selected-session", cwd: "/workspace", path: "/selected.jsonl" } }] });
 		await Promise.resolve();
-		await connection.send({ action: "sessions", all: false }, null);
+		await connection.send({ action: "sessions" }, null);
 		reportDiagnostic("script", "application", new Error("刷新后的异常"));
 		expect(report).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "selected-session", lastAction: "sessions", deliveryId: 8 }));
 	} finally { connection.close(); }

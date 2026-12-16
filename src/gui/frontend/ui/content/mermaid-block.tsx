@@ -1,9 +1,8 @@
 import { CodeXml, GraphStar } from "lucide-react";
 import { resize } from "motion";
 import { motion } from "motion/react";
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ImagePreviewButton } from "../media/image-preview.tsx";
-import { AnimatedBackground } from "../motion/animated-background.tsx";
 import { fade, settle } from "../motion/transitions.ts";
 import { ToggleGroup, ToggleGroupItem } from "../toggle-group.tsx";
 import { CodeToolbar } from "./code-toolbar.tsx";
@@ -15,7 +14,6 @@ type Rendered = { text: string; appearance: MermaidAppearance } & ({ url: string
 export const MermaidBlock = memo(function MermaidBlock({ text, streaming }: { text: string; streaming: boolean }) {
 	const container = useRef<HTMLDivElement>(null);
 	const content = useRef<HTMLDivElement>(null);
-	const highlightId = useId();
 	const [height, setHeight] = useState<number | "auto">("auto");
 	useEffect(() => {
 		if (content.current) return resize(content.current, (_, { height }) => setHeight(height));
@@ -41,14 +39,12 @@ export const MermaidBlock = memo(function MermaidBlock({ text, streaming }: { te
 	const showSource = source || streaming || !url;
 	return <div ref={container} className="code-block mermaid-block" aria-busy={pending}>
 		<CodeToolbar text={text} label="Mermaid">
-			<ToggleGroup type="single" className="mermaid-view-toggle" aria-label="Mermaid 视图" value={showSource ? "source" : "graph"}
+			<ToggleGroup animated type="single" className="mermaid-view-toggle" aria-label="Mermaid 视图" value={showSource ? "source" : "graph"}
 				onValueChange={(value) => { if (value) setSource(value === "source"); }}>
-				<ToggleGroupItem value="graph" className="animated-background-target" aria-label="查看 Mermaid 图表" disabled={!url || streaming}>
-					<AnimatedBackground active={!showSource} layoutId={highlightId} />
+				<ToggleGroupItem value="graph" aria-label="查看 Mermaid 图表" disabled={!url || streaming}>
 					<GraphStar aria-hidden="true" />图表
 				</ToggleGroupItem>
-				<ToggleGroupItem value="source" className="animated-background-target" aria-label="查看 Mermaid 源码">
-					<AnimatedBackground active={showSource} layoutId={highlightId} />
+				<ToggleGroupItem value="source" aria-label="查看 Mermaid 源码">
 					<CodeXml aria-hidden="true" />源码
 				</ToggleGroupItem>
 			</ToggleGroup>

@@ -1,8 +1,9 @@
+import { editJsonc } from "../../../../../../src/gui/frontend/forms/config-text.ts";
 import { expect, it } from "vitest";
-import { editModelsDocument, parseServiceDraft, serviceDraftChanged } from "../../../../../../src/gui/frontend/features/models/services/service-draft.ts";
-import { emptyModelsDocument } from "../../../../../../src/harness/model-services/document.ts";
-import { modelsConfigSchema } from "../../../../../../src/harness/model-services/schema.ts";
-import { createModelsValidator } from "../../../../../../src/harness/model-services/validation.ts";
+import { parseServiceDraft, serviceDraftChanged } from "../../../../../../src/gui/frontend/features/models/services/service-draft.ts";
+import { emptyModelsDocument } from "../../../../../../src/harness/models/config/document.ts";
+import { modelsConfigSchema } from "../../../../../../src/harness/models/config/schema.ts";
+import { createModelsValidator } from "../../../../../../src/harness/models/config/validation.ts";
 
 const validate = createModelsValidator(modelsConfigSchema);
 const changed = (before: string, after: string) => serviceDraftChanged(
@@ -10,7 +11,7 @@ const changed = (before: string, after: string) => serviceDraftChanged(
 );
 const provider = { api: "openai-completions", baseUrl: "http://localhost/v1", models: [{ id: "m" }] };
 const document = (local: Record<string, unknown>) => JSON.stringify({ providers: { local } });
-const edit = (content: string, path: (string | number)[], value: unknown) => editModelsDocument(content, ["providers", "local", ...path], value);
+const edit = (content: string, path: (string | number)[], value: unknown) => editJsonc(content, ["providers", "local", ...path], value);
 
 it("模型输出上限未填完时保留修改，改回继承值无需保存", () => {
 	const original = document({ ...provider, models: [{ id: "m", maxTokens: 8192 }], modelOverrides: { m: {} } });
@@ -45,15 +46,15 @@ it("思考映射改回协议默认值无需保存，但新增等级和禁用已�
 it("内置模型的上下文由 SDK 决定，不能把用户填的 128000 忽略为默认值", () => {
 	const original = JSON.stringify({ providers: { anthropic: { modelOverrides: { "claude-sonnet-4-6": {} } } } });
 	const path = ["providers", "anthropic", "modelOverrides", "claude-sonnet-4-6", "contextWindow"];
-	const edited = editModelsDocument(original, path, 128000);
+	const edited = editJsonc(original, path, 128000);
 	expect(changed(original, edited)).toBe(true);
-	expect(changed(original, editModelsDocument(edited, path, undefined))).toBe(false);
+	expect(changed(original, editJsonc(edited, path, undefined))).toBe(false);
 });
 
 it("新增服务或模型后再删除，空容器不算修改", () => {
-	const added = editModelsDocument(emptyModelsDocument, ["providers", "local"], provider);
+	const added = editJsonc(emptyModelsDocument, ["providers", "local"], provider);
 	expect(changed(emptyModelsDocument, added)).toBe(true);
-	expect(changed(emptyModelsDocument, editModelsDocument(added, ["providers", "local"], undefined))).toBe(false);
+	expect(changed(emptyModelsDocument, editJsonc(added, ["providers", "local"], undefined))).toBe(false);
 	const original = document({ api: "openai-completions", baseUrl: "http://localhost/v1" });
 	const model = edit(original, ["models", 0], { id: "m" });
 	expect(changed(original, model)).toBe(true);

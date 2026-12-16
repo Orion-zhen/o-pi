@@ -1,7 +1,9 @@
+import { writeConfigs } from "../../../helpers/configs.ts";
 import { test, expect } from "../../helpers/fixture.ts";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { startModelServer } from "../../../cli/model-server.ts";
+import { pathToFileURL } from "node:url";
+import { startModelServer } from "../../../helpers/model-server.ts";
 import { createCanvas } from "@napi-rs/canvas";
 import { exerciseComposerRunning, exerciseSuggestions } from "../features/chat/composer/composer-steps.ts";
 import { prepareRichTools } from "../features/chat/tools/rich-tools-server.ts";
@@ -12,15 +14,6 @@ let model: Awaited<ReturnType<typeof startModelServer>>;
 let richTools: Awaited<ReturnType<typeof prepareRichTools>>;
 test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
 	await writeFile(path.join(cwd, "input.ts"), "export const answer = 42;\n");
-	await mkdir(path.join(agentDir, "extensions"));
-	await writeFile(path.join(agentDir, "extensions", "gui-note.ts"), `
-export default function (pi) {
-	pi.registerCommand("gui-note", { description: "Record a note", getArgumentCompletions: () => [{value: "todo", label: "todo"}], async handler(_args, ctx) {
-		const note = await ctx.ui.input("备注");
-		if (note) ctx.ui.notify(note);
-	} });
-}
-`);
 	richTools = await prepareRichTools(agentDir);
 	model = await startModelServer((request) => {
 		const rich = richTools.respond(request);
@@ -32,12 +25,13 @@ export default function (pi) {
 		const count = request.messages.filter((message) => message.role === "tool").length;
 		if (count === 0) return { thinking: "先确认输入文件", text: "我先检查输入文件", tool: "read", args: { path: "input.ts" } };
 		if (count === 1) return { thinking: "输入已确认，写入结果", text: "接下来写入验证结果", tool: "write", args: { path: "output.txt", content: "GUI tools OK\n" } };
-		return { text: "GUI 验证完成" };
+		return { text: "GUI 验证完成", usage: { prompt_tokens: 120, completion_tokens: 8, total_tokens: 128 } };
 	});
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProjectTrust: "never", defaultProvider: "gui-test", defaultModel: "test", defaultTools: ["+bash"],
-		enabledModels: ["gui-test/second", "gui-test/test"], compaction: { enabled: false }, retry: { enabled: false },
-	}));
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "gui-test", default_model: "test", enabled_models: ["gui-test/second", "gui-test/test"], retry: { enabled: false } },
+		session: { compaction: { enabled: false } },
+	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { "gui-test": {
 		api: "openai-completions", baseUrl: model.url, apiKey: "private-test-token",
 		models: ["test", "second", "third"].map((id) => ({
@@ -82,8 +76,8 @@ test.describe("浏览器交互", () => {
 				await editor.fill("验证悬停颜色");
 				await editor.press("ControlOrMeta+Enter");
 				await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
-				await page.locator(".assistant-reply > .reply-process > .disclosure-trigger").click();
-				await page.locator(".reply-activity:has(.activity-summary) > .disclosure-trigger").first().click();
+				await page.getByRole("button", { name: /^本轮过程/ }).click();
+				await page.getByRole("button", { name: /^思考与工具.*工具调用/ }).first().click();
 			}
 			const activity = page.locator(".activity-summary").first();
 			await expect.poll(async () => {
@@ -117,13 +111,22 @@ test.describe("浏览器交互", () => {
 		}
 	});
 
-	test("真实工具、扩展交互、导出和刷新恢复", async ({ gui: { page }, workspace: { cwd } }) => {
+	test("真实工具、技能命令、导出和刷新恢复", async ({ gui: { page }, workspace: { cwd } }) => {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await exerciseSuggestions(page);
+		const usage = page.getByRole("button", { name: /^上下文占用/ });
+		const details = page.getByRole("dialog", { name: "上下文详情" });
+		await usage.click();
+		await expect(details).toContainText("累计 tokens");
+		await expect(details).not.toContainText("费用");
+		await page.keyboard.press("Escape");
 		await editor.fill("验证真实工具");
 		await editor.press("ControlOrMeta+Enter");
 		await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
 		expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("GUI tools OK\n");
+		await usage.click();
+		await expect(details).toContainText("估算费用$0.0000");
+		await page.keyboard.press("Escape");
 		const process = page.getByRole("button", { name: /^本轮过程/ });
 		await expect(process).toHaveAttribute("aria-expanded", "false");
 		await process.click();
@@ -137,20 +140,20 @@ test.describe("浏览器交互", () => {
 		await page.reload();
 		await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
 		await expect(process).toHaveAttribute("aria-expanded", "false");
-		await editor.fill("/gui-note");
+		await page.locator(".session-heading button.session-name").click();
+		const name = page.getByRole("textbox", { name: "会话名称", exact: true });
+		await name.fill("标准交互验证");
+		await name.press("Enter");
+		await expect(page.getByText("标准交互验证", { exact: true }).first()).toBeVisible();
+		await editor.fill("/skill");
 		await editor.press("ControlOrMeta+Enter");
-		const dialog = page.getByRole("dialog", { name: "备注" });
-		await dialog.getByLabel("输入内容").fill("标准交互验证");
-		await dialog.getByRole("button", { name: "提交", exact: true }).click();
-		await expect(page.locator(".notices")).toContainText("标准交互验证");
+		await expect(page.locator(".notices")).toContainText("Disclosed skills:");
 		await expect(page.locator(".notices .disclosure-trigger")).toHaveAttribute("data-state", "open");
 		await page.getByRole("button", { name: "清除通知" }).click();
 		await expect(page.locator(".notices")).toHaveCount(0);
-		await editor.fill("/gui-note");
+		await editor.fill("/skill");
 		await editor.press("ControlOrMeta+Enter");
-		await dialog.getByLabel("输入内容").fill("时间线通知");
-		await dialog.getByRole("button", { name: "提交", exact: true }).click();
-		await expect(page.locator(".notices")).toContainText("时间线通知");
+		await expect(page.locator(".notices")).toContainText("Disclosed skills:");
 		await editor.fill("验证时间线");
 		await editor.press("ControlOrMeta+Enter");
 		await expect(page.locator(".notices .disclosure-trigger")).toHaveAttribute("data-state", "closed");
@@ -159,12 +162,18 @@ test.describe("浏览器交互", () => {
 		expect(timeline.join(",")).toContain("reply,notice,user");
 		const exported = path.join(cwd, "export.html");
 		const download = page.waitForEvent("download");
-		await editor.fill("/export");
-		await editor.press("ControlOrMeta+Enter");
+		await page.getByRole("button", { name: "会话操作", exact: true }).click();
+		await page.getByRole("menuitem", { name: "导出 HTML", exact: true }).click();
 		await (await download).saveAs(exported);
-		expect(await readFile(exported, "utf8")).toContain("session-data");
-		const data = await page.evaluate((html) => new DOMParser().parseFromString(html, "text/html").getElementById("session-data")?.textContent, await readFile(exported, "utf8"));
-		expect(Buffer.from(data ?? "", "base64").toString("utf8")).toContain("GUI 验证完成");
+		await page.context().setOffline(true);
+		await page.goto(pathToFileURL(exported).href);
+		await expect(page).toHaveTitle("标准交互验证");
+		await expect(page.locator(".reply-answer").first()).toContainText("GUI 验证完成");
+		await expect(page.locator(".composer, .message-actions")).toHaveCount(0);
+		await process.first().click();
+		await activities.last().locator(":scope > .disclosure-trigger").click();
+		await page.locator(".activity-summary").filter({ hasText: "output.txt" }).click();
+		await expect(page.locator(".activity-body")).toContainText("GUI tools OK");
 		expect(await page.evaluate(() => typeof (globalThis as Record<string, unknown>)["require"])).toBe("undefined");
 	});
 

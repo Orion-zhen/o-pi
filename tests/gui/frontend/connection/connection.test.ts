@@ -47,6 +47,8 @@ it("关注状态通过当前 WebSocket 按序发送，重连重新上报，关�
 			{ kind: "attention", value: { focused: false, destination: "web:browser" } },
 			{ kind: "attention", value: { focused: true, destination: "web:browser" } },
 		]);
+		await connection.send({ action: "observe", visible: true, report: "sessionStats" }, null);
+		expect(first.sent.at(-1)).toEqual({ kind: "observe", visible: true, report: "sessionStats" });
 		document.visibilityState = "hidden";
 		document.dispatchEvent(new Event("visibilitychange"));
 		expect(first.sent.at(-1)).toMatchObject({ value: { focused: false } });

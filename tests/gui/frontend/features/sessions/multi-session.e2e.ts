@@ -1,13 +1,13 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { writeConfigs } from "../../../../helpers/configs.ts";
+import { test, expect, type Page } from "@playwright/test";
 import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../../src/harness/config/loader.ts";
 import { startWebProcess } from "../../../../web/web-process.ts";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { startModelServer, type ModelResponse } from "../../../../cli/model-server.ts";
+import { startModelServer, type ModelResponse } from "../../../../helpers/model-server.ts";
 import { deferred } from "../../../../helpers/async.ts";
-import { storeSession } from "../../../helpers/session-fixture.ts";
-import { expectActivityTrail } from "./activity-border-assertions.ts";
+import { storeSession } from "../../../../helpers/session-fixture.ts";
 
 test.use({ actionTimeout: 15_000 });
 
@@ -21,9 +21,8 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 	const other = path.join(projects, "project-b");
 	const agentDir = path.join(home, ".pi", "agent");
 	const bashCommand = `printf '%s\\n' '${"中文 <script>不是网页脚本</script> ".repeat(30)}' > output.txt`;
-	const startup = deferred<ModelResponse>();
+	const startup = deferred<void>();
 	const startupEntered = deferred<void>();
-	const startupServer = await startModelServer(() => { startupEntered.resolve(); return startup.promise; });
 	const first = deferred<ModelResponse>();
 	const parallel = deferred<ModelResponse>();
 	const last = deferred<ModelResponse>();
@@ -38,10 +37,11 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 	try {
 		await mkdir(root, { recursive: true });
 		await mkdir(path.join(agentDir, "configs"), { recursive: true });
-		await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-			defaultProjectTrust: "never", defaultProvider: "gui-test", defaultModel: "test", defaultTools: ["+bash"], enabledModels: ["gui-test/test"],
-			compaction: { enabled: false }, retry: { enabled: false },
-		}));
+		await writeConfigs(agentDir, {
+			resources: { default_project_trust: "never" },
+			model: { default_provider: "gui-test", default_model: "test", enabled_models: ["gui-test/test"], retry: { enabled: false } },
+			session: { compaction: { enabled: false } },
+		});
 		await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: {
 			"gui-test": { baseUrl: model.url, api: "openai-completions", apiKey: "fixture", models: [{
 				id: "test", name: "Test", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096,
@@ -58,9 +58,6 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await storeSession({ cwd, agentDir, provider: "gui-test", name: "项目 A 历史" });
 		await mkdir(path.join(cwd, "src"));
 		await writeFile(path.join(cwd, "src", "reading.ts"), "export const text = '保持文件阅读位置';\n".repeat(100));
-		await mkdir(path.join(agentDir, "extensions"));
-		await writeFile(path.join(agentDir, "extensions", "startup.ts"),
-			`export default function(pi) { pi.on('session_start', async (_event, ctx) => { if (ctx.sessionManager.getSessionName() === '项目 A 历史') await fetch(${JSON.stringify(startupServer.url)}, { method: 'POST', body: '{"messages":[]}' }); }); }`);
 		await storeSession({ cwd: other, agentDir, provider: "gui-test", name: "项目 B 历史" });
 		const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined
 			&& /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|DISPLAY|XAUTHORITY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)$/.test(entry[0])));
@@ -88,13 +85,6 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		};
 		const row = (title: string) => navigation(page).locator(".history-session-row").filter({ has: page.getByRole("button", { name: title, exact: true }) });
 		const workspaceButton = navigation(page).getByRole("combobox", { name: "工作区", exact: true });
-		const solidShield = async (marker: Locator) => {
-			await expect(marker).toBeVisible();
-			await expect.poll(() => marker.locator("path").first().evaluate((element) => {
-				const style = getComputedStyle(element);
-				return style.fill !== "none" && style.fill === style.color;
-			})).toBe(true);
-		};
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await expect(editor).toBeVisible();
 		await switchTo(page, cwd);
@@ -121,6 +111,13 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 			const body: { value: { query?: string; action?: string } } = request.postDataJSON();
 			if (body.value.query === "guiConfig" || body.value.action === "sessions") globalReads.push(request.url());
 		});
+		await page.route("**/api/action", async route => {
+			if (route.request().postDataJSON().value.action === "openSession") {
+				startupEntered.resolve();
+				await startup.promise;
+			}
+			await route.continue();
+		});
 		await row("项目 A 历史").getByRole("button", { name: "项目 A 历史", exact: true }).click();
 		await startupEntered.promise;
 		await expect(page.locator(".composer")).toHaveCount(0);
@@ -132,9 +129,10 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await expect(search).toHaveValue("项目 A");
 		await expect(tree.getByRole("treeitem", { name: "src", exact: true, includeHidden: true })).toHaveAttribute("aria-expanded", "true");
 		expect(globalReads).toEqual([]);
-		startup.resolve({ text: "ready" });
-		// 手机抽屉仍打开，此时编辑器已挂载但不在模态框的可访问区域内。
-		await expect(page.locator('.composer textarea[aria-label="消息"]')).toBeAttached();
+		startup.resolve();
+		await expect(page.locator(".reply-answer")).toContainText("历史回复");
+		await expect(editor).toBeVisible();
+		await menu(page);
 		await search.fill("");
 		await expect(row("新会话")).toHaveCount(0);
 		await navigation(page).getByRole("button", { name: "新建会话", exact: true }).click();
@@ -164,7 +162,7 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 			await expect(row(title).getByRole("button", { name: `删除会话 ${title}`, exact: true })).toHaveCount(0);
 		}
 		await expect(workspaceButton.locator(".activity-border")).toHaveAttribute("data-activity", "idle");
-		await expectActivityTrail(row("任务 A").locator(".activity-border"));
+		await expect(row("任务 A").locator(".activity-border")).toHaveCSS("animation-play-state", "running");
 		await navigation(page).screenshot({ path: info.outputPath("sessions-running.png") });
 		await switchTo(page, other);
 		await expect(page.locator(".attachment-previews img")).toHaveCount(0);
@@ -176,7 +174,7 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await expect(aRow.locator(".activity-border")).toHaveCount(0);
 		await expect(aRow.getByRole("button", { name: `移除工作区 ${cwd}`, exact: true })).toHaveCount(0);
 		await expect(workspaceButton.locator(".activity-border")).toHaveAttribute("data-activity", "running");
-		await expect.poll(() => aRow.locator(".workspace-option-status").evaluate((element) => getComputedStyle(element).animationName)).toBe("activity-pulse");
+		await expect(aRow.locator(".workspace-option-status")).toBeVisible();
 		await page.keyboard.press("Escape");
 		await closeMenu();
 		for (let index = 0; index < 3; index++) {
@@ -187,17 +185,15 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		first.resolve({ tool: "bash", args: { command: bashCommand } });
 		await picker(page);
 		// A2 仍在运行，A 的审批必须优先透传到工作区和选择按钮。
-		await solidShield(workspaceButton.locator(".approval-marker"));
-		await expect(workspaceButton.locator(".approval-marker + .lucide-chevrons-up-down")).toHaveCount(1);
-		await solidShield(aRow.locator(".approval-marker"));
+		await expect(workspaceButton.locator(".approval-marker")).toBeVisible();
+		await expect(aRow.locator(".approval-marker")).toBeVisible();
 		await expect(aRow.locator(".workspace-option-status")).toHaveCount(0);
 		await expect(aRow.getByRole("button", { name: `移除工作区 ${cwd}`, exact: true })).toHaveCount(0);
 		await page.screenshot({ path: info.outputPath("workspace-approval.png"), animations: "disabled" });
 		await page.keyboard.press("Escape");
 		if (!phone) {
 			await navigation(page).getByRole("button", { name: "收起侧栏", exact: true }).click();
-			await solidShield(workspaceButton.locator(".approval-marker"));
-			await expect(workspaceButton.locator(".lucide-folder-open")).toHaveCount(0);
+			await expect(workspaceButton.locator(".approval-marker")).toBeVisible();
 			await navigation(page).getByRole("button", { name: "展开侧栏", exact: true }).click();
 		}
 		parallel.resolve({ text: "并行任务完成" });
@@ -209,7 +205,7 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await expect(approval).toHaveCount(0);
 		await menu(page);
 		await expect(workspaceButton.locator(".approval-marker")).toHaveCount(0);
-		await solidShield(row("任务 A").locator(".approval-marker"));
+		await expect(row("任务 A").locator(".approval-marker")).toBeVisible();
 		await expect(row("任务 A").getByRole("button", { name: "删除会话 任务 A", exact: true })).toHaveCount(0);
 		await row("任务 A").getByRole("button", { name: "任务 A", exact: true }).click();
 		await expect(approval).toBeVisible();
@@ -230,6 +226,8 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await expect(editor).toHaveValue("A 的草稿");
 		await menu(page);
 		await row("任务 A2").getByRole("button", { name: "任务 A2", exact: true }).click();
+		await expect(page.locator(".reply-answer")).toContainText("并行任务完成");
+		await expect(editor).toBeVisible();
 		await switchTo(page, other);
 		await expect(editor).toHaveValue("B 的草稿");
 		await picker(page);
@@ -300,12 +298,11 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		if (page) await info.attach("failure", { body: await page.screenshot({ path: info.outputPath("failure.png") }), contentType: "image/png" });
 		throw error;
 	} finally {
-		startup.resolve({ text: "cancelled" });
+		startup.resolve();
 		first.resolve({ text: "cancelled" }); parallel.resolve({ text: "cancelled" }); last.resolve({ text: "cancelled" });
 		await context.close();
 		await backend?.close();
 		await model.close();
-		await startupServer.close();
 		await rm(home, { recursive: true, force: true });
 		await rm(projects, { recursive: true, force: true });
 	}

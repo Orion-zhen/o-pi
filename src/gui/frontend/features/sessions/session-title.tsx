@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef } from "react";
 import { animate, motion, useMotionValue } from "motion/react";
-import type { GuiSessionActivity } from "../../../shared/protocol/state.ts";
+import type { SessionActivity } from "../../../../protocol/session-snapshot.ts";
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const characters = (text: string) => Array.from(segmenter.segment(text), ({ segment }) => segment);
 
-export function SessionTitle({ title, state }: { title: string; state: GuiSessionActivity["titleGeneration"] | null }) {
+export function SessionTitle({ title, state }: { title: string; state: SessionActivity["titleGeneration"] | null }) {
 	const previous = useRef(title);
 	const display = useMotionValue(title);
 	useLayoutEffect(() => {

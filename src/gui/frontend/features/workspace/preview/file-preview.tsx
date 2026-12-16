@@ -1,4 +1,5 @@
-import { lazy, Suspense, useId, useState } from "react";
+import { fileResourceUrl } from "../../../../shared/file-resource.ts";
+import { lazy, Suspense, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { FileDiff as FileDiffIcon, FileText, X } from "lucide-react";
@@ -6,15 +7,14 @@ import { AlignLeft, WrapText } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { nativeFileEvents } from "../native-file.ts";
 import { ReferenceFileButton } from "../reference-file-button.tsx";
-import type { FilePreview as Preview } from "../../../../shared/workspace.ts";
+import type { FilePreview as Preview } from "../../../../../protocol/workspace.ts";
 import type { Remote } from "@/connection/use-remote.ts";
 import { SourceCode } from "@/ui/content/source-code.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group.tsx";
-import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { ImageViewer } from "@/ui/media/image-viewer.tsx";
-import { isHeicMimeType } from "../../../../../harness/media/heic.ts";
+import { isHeicMimeType } from "../../../../../harness/platform/media/heic/types.ts";
 import "./file-preview.css";
 
 const PdfPreview = lazy(() => import("./pdf-preview.tsx"));
@@ -28,22 +28,22 @@ function FileDocument({ preview, diff, wrap }: { preview: Preview; diff: boolean
 	const content = preview.content;
 	if (content.kind === "deleted") return <p className="file-hint">文件已删除。</p>;
 	if (content.kind === "unavailable") return <p className="file-hint">{content.reason}</p>;
+	if (content.kind === "text") return <div className="code-block file-code"><SourceCode path={preview.path} text={content.text} wrap={wrap} label="文件内容" /></div>;
+	const url = fileResourceUrl(content);
 	if (content.kind === "image") return isHeicMimeType(content.mime)
 		? <Suspense fallback={<p className="file-hint" role="status">正在加载 HEIC 查看器…</p>}>
-			<HeicPreview key={content.url} url={content.url} alt={preview.path} size={content.size} />
+			<HeicPreview key={url} url={url} alt={preview.path} size={content.size} />
 		</Suspense>
-		: <ImageViewer key={content.url} url={content.url} alt={preview.path} size={content.size} />;
-	if (content.kind === "pdf") return <Suspense fallback={<p className="file-hint" role="status">正在加载 PDF 阅读器…</p>}>
-		<PdfPreview url={content.url} size={content.size} />
+		: <ImageViewer key={url} url={url} alt={preview.path} size={content.size} />;
+	return <Suspense fallback={<p className="file-hint" role="status">正在加载 PDF 阅读器…</p>}>
+		<PdfPreview url={url} size={content.size} />
 	</Suspense>;
-	return <div className="code-block file-code"><SourceCode path={preview.path} text={content.text} wrap={wrap} label="文件内容" /></div>;
 }
 
 export function FilePreviewPanel({ cwd, setError, preview: selection, referenceFile, close }: {
 	cwd: string; setError: (message: string) => void;
 	preview: { path: string; result: Remote<Preview> }; referenceFile: (path: string) => boolean; close: () => void;
 }) {
-	const modeHighlightId = useId();
 	const [mode, setMode] = useState<"content" | "diff">("diff");
 	const [wrap, setWrap] = useState(true);
 	const result = selection.result;
@@ -54,14 +54,12 @@ export function FilePreviewPanel({ cwd, setError, preview: selection, referenceF
 	return <div className="file-preview" data-wrap={wrap} data-media={media}>
 		<div className="file-preview-heading">
 			<strong className="file-preview-path" {...(preview && preview.content.kind !== "deleted" ? nativeFileEvents(cwd, selection.path, true, setError) : {})}>{name}</strong>
-			{preview && preview.diffs.length > 0 && <ToggleGroup type="single" size="sm" className="file-preview-modes" aria-label="文件视图" value={diff ? "diff" : "content"}
+			{preview && preview.diffs.length > 0 && <ToggleGroup animated type="single" size="sm" className="file-preview-modes" aria-label="文件视图" value={diff ? "diff" : "content"}
 				onValueChange={(value) => { if (value === "content" || value === "diff") setMode(value); }}>
-				<ToggleGroupItem value="content" className="animated-background-target">
-					<AnimatedBackground active={!diff} layoutId={modeHighlightId} />
+				<ToggleGroupItem value="content">
 					<FileText aria-hidden="true" />内容
 				</ToggleGroupItem>
-				<ToggleGroupItem value="diff" className="animated-background-target">
-					<AnimatedBackground active={diff} layoutId={modeHighlightId} />
+				<ToggleGroupItem value="diff">
 					<FileDiffIcon aria-hidden="true" />差异
 				</ToggleGroupItem>
 			</ToggleGroup>}

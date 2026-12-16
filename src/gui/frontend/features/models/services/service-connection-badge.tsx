@@ -1,18 +1,16 @@
 import { LoaderCircle } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { StatusDot } from "@/ui/icon-shapes.ts";
-import type { ModelServiceConnection } from "../../../../shared/config/model-services.ts";
-import { serviceConnectionTimeoutMs } from "../../../../../harness/model-services/service-connection.ts";
+import type { ServiceConnectionState } from "./use-service-catalog.ts";
+import { serviceConnectionTimeoutMs } from "../../../../../harness/models/discovery/service-connection.ts";
 import { Hint } from "@/ui/tooltip.tsx";
 
-export type ServiceConnectionState = ModelServiceConnection | { status: "unchecked" | "checking" | "unsaved" | "reload-required" | "check-failed" };
 const states: Record<ServiceConnectionState["status"], { label: string; tone: string; detail: string }> = {
-	unchecked: { label: "未检测", tone: "muted", detail: "选择有效会话后检测已生效的配置。" },
-	checking: { label: "检测中", tone: "muted", detail: "正在按当前会话的 API 协议读取模型列表。" },
-	unsaved: { label: "待保存", tone: "muted", detail: "连接配置已修改，请先保存并重载当前会话。" },
-	"reload-required": { label: "待重载", tone: "muted", detail: "请重载当前会话，再检测新连接配置。" },
-	unavailable: { label: "未检测", tone: "muted", detail: "当前会话尚无可检测的服务地址。" },
-	unconfigured: { label: "未配置认证", tone: "muted", detail: "请先配置当前会话的服务认证。" },
+	unchecked: { label: "未检测", tone: "muted", detail: "选择有效会话后检测已保存的配置。" },
+	checking: { label: "检测中", tone: "muted", detail: "正在读取模型列表。" },
+	unsaved: { label: "待保存", tone: "muted", detail: "连接配置尚未保存，可直接检测。" },
+	unavailable: { label: "未检测", tone: "muted", detail: "未找到服务配置。" },
+	unconfigured: { label: "未配置认证", tone: "muted", detail: "请先配置服务认证。" },
 	catalog: { label: "SDK 目录", tone: "muted", detail: "候选来自 Pi SDK 模型目录，不代表已验证服务连接。" },
 	connected: { label: "已连接", tone: "success", detail: "已成功读取模型列表。" },
 	"auth-failed": { label: "认证失败", tone: "error", detail: "无法解析认证，或服务拒绝了当前凭据。" },

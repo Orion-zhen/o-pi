@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { guiSnapshot } from "../../../helpers/snapshot-fixture.ts";
+import { sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../../helpers/transcript-live-fixture.ts";
-import { usageReport } from "./report-fixtures.ts";
+import { usageReport } from "../../../../helpers/report-fixtures.ts";
 
 test("档位紧随服务商标题，窄屏长档位左对齐换行", async ({ page }) => {
-	const channel = await replayTranscript(page, guiSnapshot());
+	const channel = await replayTranscript(page, sessionSnapshot());
 	try {
 		await expect(page.getByRole("button", { name: "测试会话", exact: true })).toBeVisible();
 		const providers = usageReport.providers.map(provider => provider.id === "anthropic" && provider.kind === "plan"

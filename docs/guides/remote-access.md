@@ -16,13 +16,13 @@ Web 服务免登录，连接者可以操作后端电脑的文件和进程。推�
 
 ## Desktop Web
 
-在 Desktop 的“设置 → 连接与集成 → 桌面 Web 访问”中启用，填写监听地址和端口，保存后重启 Desktop。
+在 Desktop 的“设置 → 桌面应用 → 桌面 Web 访问”中启用，填写监听地址和端口，保存后重启 Desktop。
 
 也可以在用户 `gui.jsonc` 中配置：
 
 ```json
 {
-  "desktopWeb": {
+  "desktop_web": {
     "enabled": true,
     "host": "127.0.0.1",
     "port": 19198

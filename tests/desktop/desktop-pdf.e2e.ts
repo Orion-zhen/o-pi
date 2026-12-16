@@ -1,7 +1,8 @@
+import { writeConfigs } from "../helpers/configs.ts";
 import { copyFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "./desktop-fixture.ts";
-import { startModelServer } from "../cli/model-server.ts";
+import { startModelServer } from "../helpers/model-server.ts";
 
 let model: Awaited<ReturnType<typeof startModelServer>>;
 
@@ -9,12 +10,13 @@ test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
 	model = await startModelServer((request) => request.messages.some((message) => message.role === "tool")
 		? { text: "已读取 PDF 的两页内容" }
 		: { tool: "read", args: { path: "document.pdf" } });
-	await copyFile("tests/harness/file-tools/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
+	await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
 	await writeFile(path.join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
-	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({
-		defaultProjectTrust: "never", defaultProvider: "pdf-test", defaultModel: "test",
-		compaction: { enabled: false }, retry: { enabled: false },
-	}));
+	await writeConfigs(agentDir, {
+		resources: { default_project_trust: "never" },
+		model: { default_provider: "pdf-test", default_model: "test", retry: { enabled: false } },
+		session: { compaction: { enabled: false } },
+	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { "pdf-test": {
 		api: "openai-completions", baseUrl: model.url, apiKey: "fixture",
 		models: [{ id: "test", name: "PDF Test", reasoning: false, input: ["text", "image"],
