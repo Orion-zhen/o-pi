@@ -25,12 +25,14 @@ describe("聊天文件链接", () => {
 	it("Windows 链接区分工作区路径和其他盘符", () => {
 		const resolve = fileLinkResolver("C:\\work", "C:\\Users\\me");
 		expect(resolve("c:\\work\\src\\main.ts:42")).toBe("src/main.ts");
+		expect(resolve("D:/tmp/test.png")).toBe("D:/tmp/test.png");
 		expect(resolve("file:///D:/tmp/test.png")).toBe("D:/tmp/test.png");
 	});
 
 	it.each(["ssh://dev/workspace", "wsl://Ubuntu/workspace"])("远程工作区 %s 只允许打开工作区内的文件", cwd => {
-		const doc = render("[源码](/workspace/src/main.ts) [外部](/tmp/diagram.png) [上级](../secret.txt)", cwd);
+		const doc = render("[源码](/workspace/src/main.ts) [外部](/tmp/diagram.png) [上级](../secret.txt) ![图片](sandbox:/tmp/demo.png)", cwd);
 		expect([...doc.querySelectorAll("a")].map(link => link.getAttribute("href"))).toEqual(["./src/main.ts"]);
+		expect(doc.querySelector("img")).toBeNull();
 	});
 
 	it("引用式链接和中文空格路径保留标签并正确编码", () => {
@@ -47,8 +49,21 @@ describe("聊天文件链接", () => {
 		expect(doc.querySelector("p")?.textContent).toContain("![外部](https://example.com/example.png)");
 	});
 
+	it("忽略绝对路径前的自定义协议，图片和文件链接共用路径解析规则", () => {
+		const doc = render("![末班鲸](sandbox:/tmp/comfyui-images/whale.png) [源码](artifact:/workspace/src/main.ts:42)");
+		expect(doc.querySelector("img")?.getAttribute("src")).toBe("/tmp/comfyui-images/whale.png");
+		expect(doc.querySelector("a")?.getAttribute("href")).toBe("./src/main.ts");
+	});
+
+	it("不把已有协议和非本机盘符当作路径前缀", () => {
+		const resolve = fileLinkResolver("/workspace", "/home/me");
+		for (const href of ["https:/tmp/demo.png", "javascript:/tmp/demo.png", "data:/tmp/demo.png", "D:/tmp/demo.png"]) {
+			expect(resolve(href)).toBeUndefined();
+		}
+	});
+
 	it("不支持的链接和图片原样显示为纯文本", () => {
-		const text = '查看 [**文件**](sandbox:/tmp/示例.txt) 和 ![动图](sandbox:/tmp/demo.gif "动画对比")。';
+		const text = '查看 [**文件**](sandbox:示例.txt) 和 ![动图](sandbox://server/demo.gif "动画对比")。';
 		const doc = render(text);
 		expect(doc.querySelector("p")?.textContent).toBe(text);
 		expect(doc.querySelector("a, img, strong")).toBeNull();

@@ -85,6 +85,7 @@ pre:has(> code) { white-space: pre; overflow-wrap: normal; overflow-x: auto; pad
 .pruned-text-active { text-decoration: line-through; }
 .reply-process-content { min-width: 0; margin: var(--space-1) 0 var(--space-2) 0.5em; padding-inline-start: var(--space-4); border-inline-start: 1px solid var(--divider); }
 .reply-content, .reply-sections, .reply-section { min-width: 0; }
+.reply-section > [data-slot="collapsible-content"] > .collapse-content > .collapse-inner { overflow-clip-margin: 3px; }
 .reply-body { margin-block: var(--space-3) var(--space-6); }
 .reply-body[data-first="false"] { margin-block-start: 0; }
 .reply-body[data-first="false"] > .message { padding-block-start: 0; }

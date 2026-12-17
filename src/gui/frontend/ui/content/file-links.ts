@@ -8,6 +8,7 @@ export const FileLinksContext = createContext<{
 } | null>(null);
 
 const drive = /^[a-z]:\//i;
+const reservedScheme = /^(?:[a-z]|https?|wss?|ftp|mailto|tel|ssh|wsl|javascript|data|blob):$/i;
 
 export function fileLinkHref(path: string) {
 	const encoded = path.split("/").map(encodeURIComponent).join("/");
@@ -28,7 +29,12 @@ function linkTarget(href: string, windows: boolean) {
 		} else {
 			target = target.replace(/[?#].*$/s, "");
 			const fileLine = /^[^/\\:]+\.[^/\\:]+:\d+(?::\d+)?$/.test(target);
-			if (/^[a-z][a-z\d+.-]*:/i.test(target) && !fileLine && !(windows && /^[a-z]:[/\\]/i.test(target))) return;
+			const scheme = /^[a-z][a-z\d+.-]*:/i.exec(target)?.[0];
+			if (scheme && !fileLine && !(windows && /^[a-z]:[/\\]/i.test(target))) {
+				if (reservedScheme.test(scheme)) return;
+				target = target.slice(scheme.length);
+				if (!target.startsWith("/")) return;
+			}
 		}
 		target = decodeURIComponent(target.replace(/:\d+(?::\d+)?$/, ""));
 	} catch { return; }
