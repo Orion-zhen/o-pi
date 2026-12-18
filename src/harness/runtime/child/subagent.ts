@@ -42,6 +42,9 @@ async function runTask(task: ChildTask, approve: ParentApproval, remote: RemoteW
 		session.subscribe(event => {
 			const frame = childEvent(event);
 			if (frame) send(frame);
+			if (frame?.type === "message_start" || event.type === "turn_end" || event.type === "compaction_end") {
+				send({ type: "context", context: session.recovery.getContextUsage() ?? null });
+			}
 		});
 		if (task.checkpointId) {
 			await session.resume(task.checkpointId);

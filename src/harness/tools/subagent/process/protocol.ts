@@ -1,4 +1,5 @@
 import type { Usage } from "@earendil-works/pi-ai";
+import type { ContextUsage } from "../../../context/budget.ts";
 import type { AgentSessionEvent } from "../../../session/events.ts";
 import type { RemoteTarget } from "../../../workspace/remote/connections/target.ts";
 import type { ProcessRunInput } from "../types.ts";
@@ -23,7 +24,7 @@ function delta(event: Extract<AgentSessionEvent, { type: "message_update" }>) {
 }
 
 export type ChildFrame = ChildEvent | { type: "paused"; checkpointId?: string };
-export type ChildEvent = TranscriptEvent | {
+export type ChildEvent = TranscriptEvent | { type: "context"; context: ContextUsage | null } | {
 	type: "message_update";
 	usage: Usage;
 	assistantMessageEvent: NonNullable<ReturnType<typeof delta>>;

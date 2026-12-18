@@ -1,6 +1,6 @@
 import { lit, map, num, obj, opt, str, union, unknown, type Static } from "@earendil-works/pi-schema";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { LiveTool } from "./session-snapshot.ts";
+import type { LiveTool, SessionSnapshot } from "./session-snapshot.ts";
 import type { AgentFile } from "../harness/context/resources/agent-profile.ts";
 import type { ShellApprovalDetails } from "./dialogs.ts";
 import type { FilePreview, WorkspaceEntry, WorkspaceGit } from "./workspace.ts";
@@ -77,7 +77,7 @@ export interface ClientQueryResults {
 	guiConfig: GuiConfigDocument;
 	image: string;
 	toolOutput: ToolResultView;
-	subagentTranscript: { messages: ChatMessage[]; streamingMessage: AssistantMessage | null; liveTools: LiveTool[]; live: boolean };
+	subagentTranscript: { messages: ChatMessage[]; streamingMessage: AssistantMessage | null; liveTools: LiveTool[]; live: boolean; context: SessionSnapshot["context"] };
 	approvalDetails: ShellApprovalDetails;
 	directories: DirectoryListing;
 	files: { label: string; value: string }[];

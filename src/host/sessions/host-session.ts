@@ -278,7 +278,7 @@ export class HostSession {
 		return this.hold<ClientQueryResults[SessionQuery["query"]]>(client, loaded => {
 			const { payloads, subagents } = loaded;
 			switch (query.query) {
-				case "subagentTranscript": return subagents.read(query.runId, query.offset);
+				case "subagentTranscript": return subagents.read(query.runId, query.offset, this.interactive?.runtime.session.modelRuntime);
 				case "image": return payloads.image(query.id);
 				case "toolOutput": return payloads.toolOutput(query.id);
 				default: return requireInteractive(loaded).query(query);

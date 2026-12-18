@@ -1,3 +1,5 @@
+import { contextUsage } from "../../harness/context/budget.ts";
+import type { WorkspaceModels } from "../../harness/models/workspace-models.ts";
 import { SessionManager } from "../../harness/session/history/manager.ts";
 import { readCheckpoint } from "../../harness/session/turn/pause.ts";
 import path from "node:path";
@@ -19,10 +21,12 @@ type Page = ClientQueryResults["subagentTranscript"];
 class LiveTranscript {
 	readonly messages: ChatMessage[] = [];
 	private partial: AssistantMessage | null = null;
+	private context: Page["context"] = null;
 	private tools: LiveTools;
 	constructor(private payloads: AttachmentStore) { this.tools = new LiveTools(payloads); }
 	accept(event: ChildEvent) {
 		switch (event.type) {
+			case "context": this.context = event.context; break;
 			case "message_start": this.partial = event.message.role === "assistant" ? event.message : null; break;
 			case "message_end": {
 				this.partial = null;
@@ -53,13 +57,13 @@ class LiveTranscript {
 	}
 	close() { this.tools.settle(); }
 	page(offset: number): Page {
-		return { messages: this.messages.slice(offset), streamingMessage: structuredClone(this.partial), liveTools: this.tools.project(), live: true };
+		return { context: this.context, messages: this.messages.slice(offset), streamingMessage: structuredClone(this.partial), liveTools: this.tools.project(), live: true };
 	}
 }
 
 export class SubagentRuns {
 	private live = new Map<string, LiveTranscript>();
-	private history = new Map<string, ChatMessage[]>();
+	private history = new Map<string, Page>();
 	constructor(private sessionStorageKey: () => string, private payloads: AttachmentStore) {}
 	observe: ObserveSubagent = (id, checkpointId) => {
 		const payloads = this.payloads.child();
@@ -77,7 +81,7 @@ export class SubagentRuns {
 		this.live.set(id, run);
 		return { event: e => run.accept(e), close: () => { run.close(); this.live.delete(id); } };
 	};
-	read(id: string, offset: number): Page {
+	read(id: string, offset: number, models?: WorkspaceModels): Page {
 		const run = this.live.get(id);
 		if (run) return run.page(offset);
 		const file = subagentSessionFile(this.sessionStorageKey(), id);
@@ -85,13 +89,16 @@ export class SubagentRuns {
 			this.history.delete(id);
 			throw new Error("没有已保存的子会话记录。");
 		}
-		let messages = this.history.get(id);
-		if (!messages) {
-			const manager = SessionManager.open(file, path.dirname(file));
-			messages = projectBranchMessages(manager.getBranch(), this.payloads.child());
-			this.history.set(id, messages);
-		}
+		const cached = this.history.get(id);
+		if (cached) return cached;
+		const projection = SessionManager.open(file, path.dirname(file)).buildSessionProjection();
+		const { model } = projection;
+		const capacity = model && models?.getModel(model.provider, model.modelId)?.contextWindow;
+		const context = capacity ? contextUsage(projection, capacity) : null;
 		// 历史是最终权威记录，不沿用可能在取消时中断的流式消息序号。
-		return { messages, streamingMessage: null, liveTools: [], live: false };
+		const messages = projectBranchMessages(projection.branch, this.payloads.child());
+		const page = { context, messages, streamingMessage: null, liveTools: [], live: false };
+		this.history.set(id, page);
+		return page;
 	}
 }

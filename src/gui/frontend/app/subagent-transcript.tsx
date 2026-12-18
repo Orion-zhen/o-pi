@@ -7,6 +7,7 @@ import { PayloadQueryContext } from "@/connection/query-context.ts";
 import { DisclosureMemory, DisclosureMemoryContext } from "@/ui/disclosure-memory.ts";
 import { Button } from "@/ui/button.tsx";
 import { subagentResponseModel } from "../../../harness/tools/subagent/profiles/model.ts";
+import { ContextUsage } from "@/features/chat/composer/context-usage.tsx";
 import { SubagentModel } from "@/features/chat/tools/subagent-progress.tsx";
 import { idleTranscript } from "../../../client/chat/items.ts";
 import { Transcript } from "@/features/chat/transcript/transcript.tsx";
@@ -42,11 +43,17 @@ export function SubagentTranscript({ runId, agent, query, close }: { runId: stri
 	const last = page?.messages.findLast(message => message.role === "assistant");
 	const previous = last && subagentResponseModel(last);
 	const model = page?.streamingMessage ? subagentResponseModel(page.streamingMessage, previous) : previous;
-	return <section className="subagent-reader" aria-labelledby={title} onKeyDown={e => { if (e.key === "Escape") close(); }}>
-		<header className="subagent-reader-bar subagent-identity"><div className="subagent-name">
-			<Hint content="返回主会话" side="bottom"><Button variant="ghost" size="icon-sm" aria-label="返回主会话" ref={back} onClick={close}><ChevronLeft aria-hidden="true" /></Button></Hint>
-			<h2 id={title}>{agent}</h2></div>
-			<SubagentModel model={model?.model} thinkingLevel={model?.thinkingLevel} /></header>
+	return <section className="subagent-reader" aria-labelledby={title} onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
+		<header className="subagent-reader-bar">
+			<div className="subagent-identity">
+				<div className="subagent-name">
+					<Hint content="返回主会话" side="bottom"><Button variant="ghost" size="icon-sm" aria-label="返回主会话" ref={back} onClick={close}><ChevronLeft aria-hidden="true" /></Button></Hint>
+					<h2 id={title}>{agent}</h2>
+				</div>
+				<SubagentModel model={model?.model} thinkingLevel={model?.thinkingLevel} />
+			</div>
+			{page && <ContextUsage snapshot={page} />}
+		</header>
 		<div className="subagent-reader-scroll" ref={scroll.scroll} onScroll={scroll.onScroll} onClickCapture={scroll.onClickCapture} onWheel={scroll.onWheel}
 			onTouchStart={scroll.onTouchStart} onKeyDown={scroll.onKeyDown} onPointerDown={scroll.onPointerDown}>
 			<div ref={scroll.content} className="relative"><PayloadQueryContext value={query}><DisclosureMemoryContext value={memory}>

@@ -16,7 +16,7 @@ test.beforeEach(async ({ workspace: { agentDir, cwd } }) => {
 			if (!calls) return { tool: "read", args: { path: "sample.ts" } };
 			if (calls === 1) return { tool: "edit", args: { path: "sample.ts", edits: [{ old: "value = 1", new: "value = 42" }] } };
 			await gate.promise;
-			return { text: "CHILD_COMPLETE" };
+			return { text: "CHILD_COMPLETE", usage: { prompt_tokens: 31900, completion_tokens: 100, total_tokens: 32000 } };
 		}
 		return calls ? { text: "主任务完成" } : { tool: "subagent", args: { profile: "gui-worker", task: "CHILD_EDIT", cwd: "src" } };
 	});
@@ -43,6 +43,10 @@ test("运行中检查真实 diff，关闭不取消，刷新父会话后仍可回
 	const edit = reader.locator(".tool-activity").filter({ has: page.getByText("修改", { exact: true }) });
 	await expect(edit.locator(".activity-summary")).toContainText("完成");
 	await expect(reader.locator("header .subagent-model")).toHaveText("subagent-test/test:high");
+	const usage = reader.getByRole("button", { name: /^上下文占用 .*%$/ });
+	await usage.click();
+	await expect(page.getByRole("dialog", { name: "上下文详情" })).toContainText("上下文容量128,000");
+	await page.keyboard.press("Escape");
 	await edit.locator(".activity-summary").click();
 	await expect(edit.locator(".diff-block")).toContainText("value = 42");
 	await reader.getByRole("button", { name: "返回主会话" }).click();
@@ -59,6 +63,7 @@ test("运行中检查真实 diff，关闭不取消，刷新父会话后仍可回
 	await card.focus();
 	await card.press("Enter");
 	await expect(reader.locator(".reply-answer")).toContainText("CHILD_COMPLETE");
+	await expect(usage).toHaveAccessibleName("上下文占用 25.0%");
 	await reader.locator(".reply-activity > .disclosure-trigger").click();
 	await edit.locator(".activity-summary").click();
 	await expect(edit.locator(".diff-block")).toContainText("value = 42");
