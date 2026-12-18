@@ -38,7 +38,7 @@ scp dist/linux-x64/remote-worker/opi-remote-worker-linux-x64.tar.zst devbox:work
 ssh devbox 'mkdir -p ~/.local/lib/opi-worker ~/.local/bin && tar --zstd -xf ~/worker.tar.zst -C ~/.local/lib/opi-worker && ln -sfn ~/.local/lib/opi-worker/app/opi-remote-worker ~/.local/bin/opi-remote-worker'
 ```
 
-启动器优先使用 `PATH` 中的 Node，找不到时使用 Bun。此方式不继承构建机 Bun 的 glibc 要求，但目标系统仍须能加载包中的原生模块。
+启动器优先使用 `PATH` 中的 Bun，找不到时才使用 Node。此方式不继承构建机 Bun 的 glibc 要求，但目标系统仍须能加载包中的原生模块。
 
 ## WSL
 

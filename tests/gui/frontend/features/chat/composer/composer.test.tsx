@@ -191,6 +191,20 @@ describe("输入补全", () => {
 		await act(async () => { editor.dispatchEvent(event); });
 	}
 
+	it("选中模板后在输入参数时保留用法提示，切换命令后隐藏", async () => {
+		const { view, views, render, initial } = await composer("/review");
+		await render({ ...initial, commands: [{ name: "review", description: "审查代码", argumentHint: "<范围> [关注点]" }] });
+		const hint = () => document.querySelector(":not([inert]) > .composer-command-hint")?.textContent;
+		expect(hint()).toBeUndefined();
+		await act(async () => document.querySelector<HTMLButtonElement>(".suggestions button")?.click());
+		expect(view.draft.text).toBe("/review ");
+		expect(hint()).toBe("/review <范围> [关注点]");
+		await act(async () => views.writeDraft(view.id, "/review src"));
+		expect(hint()).toBe("/review <范围> [关注点]");
+		await act(async () => views.writeDraft(view.id, "/other src"));
+		expect(hint()).toBeUndefined();
+	});
+
 	it("普通草稿留在本地，停止输入后仅补全最后的命令", async () => {
 		vi.useFakeTimers();
 		const { view, views } = await composer("普通文本");

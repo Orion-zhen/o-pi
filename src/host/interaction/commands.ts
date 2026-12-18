@@ -3,8 +3,9 @@ import { skillCommandName } from "../../harness/context/skills/commands.ts";
 import { resolveTemplate } from "../../harness/context/templates/template.ts";
 import type { WorkspaceSession } from "../../harness/session/workspace-session.ts";
 import { fileSource, resourceSource } from "../../harness/workspace/resources/source.ts";
+import type { CommandInfo } from "../../protocol/session-snapshot.ts";
 
-type Item = { name: string; description?: string };
+type Item = { name: string; description?: string; argumentHint?: string };
 
 export function commandSignal(session: WorkspaceSession, signal: AbortSignal) {
 	const running = session.agent.signal;
@@ -12,9 +13,9 @@ export function commandSignal(session: WorkspaceSession, signal: AbortSignal) {
 }
 
 export function listCommands(session: WorkspaceSession) {
-	const commands = new Map<string, { name: string; description: string; origin?: string }>();
-	function add({ name, description }: Item, origin?: string) {
-		if (!commands.has(name)) commands.set(name, { name, description: description ?? "", ...(origin && { origin }) });
+	const commands = new Map<string, CommandInfo>();
+	function add({ name, description, argumentHint }: Item, origin?: string) {
+		if (!commands.has(name)) commands.set(name, { name, description: description ?? "", ...(argumentHint && { argumentHint }), ...(origin && { origin }) });
 	}
 	for (const item of session.bindings.commands) add(item);
 	for (const template of session.resources.prompts.values()) {

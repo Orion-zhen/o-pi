@@ -119,8 +119,24 @@ describe("工具语义呈现", () => {
 		expect([...document.querySelectorAll("dd > span")].map((value) => value.textContent)).toEqual(["中文.ts", "原文", "新文", "是"]);
 	});
 
+	it.each([true, false])("Markdown 表格中的 HTML 下划线与加粗可同时渲染，流式=%s", async (active) => {
+		const text = "| F1 | MCC |\n|---|---|\n| <u>0.7694</u> | **0.7548** |";
+		await render(createElement(StreamingText, { text, active }));
+		expect(document.querySelector("td u")?.textContent).toBe("0.7694");
+		expect(document.querySelector("td strong")?.textContent).toBe("0.7548");
+	});
+
+	it("原生预格式文本保留 HTML，块级公式独立展示", async () => {
+		const text = "<pre>F1  <u>0.7694</u></pre>\n\n$x$\n\n$$y$$";
+		await render(createElement(StreamingText, { text, active: false }));
+		expect(document.querySelector("pre u")?.textContent).toBe("0.7694");
+		expect(document.querySelectorAll(".math-formula")).toHaveLength(2);
+		expect(document.querySelectorAll(".math-display")).toHaveLength(1);
+	});
+
 	it("流式代码块从空围栏到正文均可渲染，未知语言作为文本而非 HTML", async () => {
 		await render(createElement(StreamingText, { text: "```ts\n", active: true }));
+		expect(document.querySelector(".code-block pre")?.textContent).toBe("");
 		const text = "```ts\nconst answer = 42;\n```\n\n```unknown-language\n<script>alert(1)</script>\n```";
 		await render(createElement(StreamingText, { text, active: false }));
 		expect(document.querySelector("pre")?.textContent).toContain("const answer = 42;");

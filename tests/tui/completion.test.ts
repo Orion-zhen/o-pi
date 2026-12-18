@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { agentDir, click, cwd, model, shown, start, terminal } from "./helpers.ts";
+import { agentDir, click, cwd, model, screen, shown, start, terminal } from "./helpers.ts";
 
 it("多行草稿中逐级补全含空格的 @ 路径，保留光标后的文字", async () => {
 	await mkdir(join(cwd, "project notes"));
@@ -62,6 +62,21 @@ it("粘贴后手动补全引号内的路径，不重复已有的引号和空格"
 	for (const _ of '" 版本') terminal.input("\x1b[D");
 	terminal.input("\t");
 	await shown('比较 @"report final.md" 版本');
+});
+
+it("模板补全显示参数提示，只插入命令名和空格", async () => {
+	await mkdir(join(agentDir, "prompts"), { recursive: true });
+	await writeFile(join(agentDir, "prompts/review.md"), '---\nargument-hint: "<范围> [关注点]"\n---\n审查 $1');
+	await start();
+	terminal.type("/rev");
+	await shown("→ /review <范围> [关注点]");
+	terminal.input("\t");
+	terminal.type("src");
+	await shown("/review src");
+	expect(screen().join("\n")).toContain("  /review <范围> [关注点]");
+	terminal.input("\r");
+	await shown("已收到问题");
+	expect(screen().join("\n")).not.toContain("<范围>");
 });
 
 it("模糊查找命令和模型，先补全服务与 ID 再回车切换", async () => {

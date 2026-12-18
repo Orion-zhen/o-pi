@@ -94,8 +94,8 @@ export function menuContent(
 		case "help": return {
 			kind: "menu", title: "快捷键与命令",
 			text: shortcuts, search: "筛选命令 · 选中后填入输入框",
-			choices: commands(snapshot.commands).map(({ label, description }) => ({
-				kind: "action", label, description, run: () => insert(label === "/export" ? "/export jsonl" : label + " "),
+			choices: commands(snapshot.commands).map(({ label, value, description }) => ({
+				kind: "action", label, description, run: () => insert(value === "/export" ? "/export jsonl" : value + " "),
 			})),
 		};
 	}

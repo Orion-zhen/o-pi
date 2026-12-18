@@ -1,9 +1,10 @@
+import { commandUsage } from "../../client/draft.ts";
 import { parseCommand } from "../../harness/context/commands.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { short } from "../../protocol/schema.ts";
 import { CODEX_SPEEDS, isCodexSpeed } from "../../harness/models/codex-speed/types.ts";
 import { matchModels } from "../../harness/models/selection/reference.ts";
-import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
+import type { CommandInfo, SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 import { line } from "../ui/theme.ts";
 import { modelSuggestions } from "./models.ts";
@@ -19,13 +20,16 @@ const local = {
 	export: "导出 JSONL", import: "导入 JSONL", copy: "复制最后回复",
 };
 
-function isLocal(name: string): name is keyof typeof local { return Object.hasOwn(local, name); }
+export function isLocal(name: string): name is keyof typeof local { return Object.hasOwn(local, name); }
 
-export function commands(items: SessionSnapshot["commands"]) {
-	return [
+export function commands(items: CommandInfo[]) {
+	const entries: CommandInfo[] = [
 		...Object.entries(local).map(([name, description]) => ({ name, description })),
 		...items.filter(item => !isLocal(item.name)),
-	].map(({ name, description }) => ({ label: "/" + name, value: "/" + name, description: line(description) }));
+	];
+	return entries.map(command => ({
+		label: line(commandUsage(command)), value: `/${command.name}`, description: line(command.description),
+	}));
 }
 
 export function completeLocal(snapshot: SessionSnapshot, name: string, prefix: string) {

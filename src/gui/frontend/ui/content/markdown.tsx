@@ -1,5 +1,6 @@
 import { createContext, isValidElement, lazy, memo, Suspense, useContext, useMemo, useState, type ComponentProps } from "react";
 import Markdown, { defaultUrlTransform, type Components, type ExtraProps, type UrlTransform } from "react-markdown";
+import rehypeRaw from "rehype-raw";
 import { markdownPlugins } from "../../../shared/markdown.ts";
 import { streamingMarkdown } from "./streaming-markdown.ts";
 import { Hint } from "../tooltip.tsx";
@@ -29,7 +30,7 @@ function MarkdownSpan({ node, children, ...props }: ComponentProps<"span"> & Ext
 	const source = node?.properties.dataMathSource;
 	const tex = node?.properties.dataMathTex;
 	if (typeof source !== "string" || typeof tex !== "string") return <span {...props}>{children}</span>;
-	const display = node?.properties.dataMathDisplay === true;
+	const display = node?.properties.dataMathDisplay !== undefined;
 	return <Suspense fallback={<span className={display ? "math-formula math-display" : "math-formula"}>{source}</span>}>
 		<MathFormula tex={tex} source={source} display={display} />
 	</Suspense>;
@@ -69,21 +70,24 @@ const markdownComponents: Components = {
 	img: MarkdownImage,
 };
 
-function MarkdownCode({ children: child }: ComponentProps<"pre">) {
+function MarkdownCode({ children: child, node, ...props }: ComponentProps<"pre"> & ExtraProps) {
 	const streaming = useContext(Streaming);
-	if (!isValidElement<{ children?: string; className?: string }>(child)) throw new Error("代码块需要单个 React 元素");
-	const language = child.props.className?.replace(/^language-/, "") ?? "text";
-	if (language.toLowerCase() === "mermaid") return <MermaidBlock text={child.props.children ?? ""} streaming={streaming} />;
-	return <CodeBlock text={child.props.children ?? ""} label={language === "text" ? "代码" : language} language={language} highlight={!streaming} />;
+	const code = isValidElement<ComponentProps<"code">>(child) && child.type === "code" ? child.props : undefined;
+	const text = code?.children ?? "";
+	if (!code || typeof text !== "string") return <pre {...props}>{child}</pre>;
+	const language = code.className?.replace(/^language-/, "") ?? "text";
+	if (language.toLowerCase() === "mermaid") return <MermaidBlock text={text} streaming={streaming} />;
+	return <CodeBlock text={text} label={language === "text" ? "代码" : language} language={language} highlight={!streaming} />;
 }
 
-const revealPlugins = [rehypeTextReveal];
+const htmlPlugins = [rehypeRaw];
+const revealPlugins = [...htmlPlugins, rehypeTextReveal];
 export const MarkdownText = memo(function MarkdownText({ text, reveal = false }: { text: string; reveal?: boolean }) {
 	const streaming = useContext(Streaming);
 	const plugins = useMemo(() => streaming ? [...markdownPlugins, streamingMarkdown()] : markdownPlugins, [streaming]);
 	const source = stripAnsi(text);
 	return <MarkdownSource value={source}>
-		<Markdown remarkPlugins={plugins} rehypePlugins={reveal ? revealPlugins : undefined}
+		<Markdown remarkPlugins={plugins} rehypePlugins={reveal ? revealPlugins : htmlPlugins}
 			components={markdownComponents} urlTransform={markdownUrl}>{source}</Markdown>
 	</MarkdownSource>;
 });

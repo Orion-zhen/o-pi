@@ -22,6 +22,7 @@ import { SendButton } from "./send-button.tsx";
 import type { GuiPreferences } from "../../../../../protocol/config/preferences.ts";
 import type { ReadySession } from "@/features/sessions/session-state.ts";
 import { parseShellCommand } from "../../../../../harness/context/commands.ts";
+import { commandUsage, draftCommand } from "../../../../../client/draft.ts";
 import { canResumeSession, interruptAction } from "../../../../../client/interrupt.ts";
 import { toolStatus } from "../../../../../client/tool-status.ts";
 import type { SessionViews } from "@/features/sessions/session-views.ts";
@@ -125,6 +126,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 			if (drop.attachments.length) await attach(files.filter((_, index) => drop.attachments.includes(index)));
 		} catch (error) { reportError(error); }
 	};
+	const command = draftCommand(draft, snapshot.commands);
 	const commands = !argumentChoices.length && /^\/\S*$/.test(draft)
 		? snapshot.commands.filter(({ name }) => `/${name}`.startsWith(draft)) : [];
 	function suggestion(id: string, label: string, insert: () => string, { description, hint }: {
@@ -179,8 +181,8 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 				<AnimatePresence initial={false}>
 				{commands.length + argumentChoices.length + fileChoices.length > 0 && <Reveal>
 				<motion.ul layoutScroll {...suggestions} className="suggestions" aria-label="输入建议">
-					{commands.map(({ name, description, origin }) =>
-						suggestion(`command:${name}`, `/${name}`, () => `/${name} `, { description, hint: origin }))}
+					{commands.map(item => suggestion(`command:${item.name}`, commandUsage(item), () => `/${item.name} `,
+						{ description: item.description, hint: item.origin }))}
 					{argumentChoices.map(({ label, value, description }) =>
 						suggestion(`argument:${value}`, label, () => `${draft.replace(/\s.*$/s, "")} ${value}`, { description: description || undefined }))}
 					{fileChoices.map(({ value: file }) => suggestion(`file:${file}`, file, () =>
@@ -189,7 +191,12 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 				</Reveal>}
 				</AnimatePresence>
 				<AnimatePresence initial={false}>
-				{commandMode && <Reveal><div className="composer-command-hint" role="status">
+				{command?.argumentHint && <Reveal key="usage"><div className="composer-command-hint" role="status">
+					<Crossfade value={commandUsage(command)}>
+						<code><span className="text-foreground">/{command.name}</span> {command.argumentHint}</code>
+					</Crossfade>
+				</div></Reveal>}
+				{commandMode && <Reveal key="shell"><div className="composer-command-hint" role="status">
 					<Terminal aria-hidden="true" />
 					<Crossfade value={commandLabel} />
 				</div></Reveal>}

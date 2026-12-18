@@ -34,7 +34,7 @@ Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scr
 
 例如在空目录用 `tar --zstd -xf /path/to/opi-linux-x64.tar.zst` 解压，再运行 `./app/opi`。不要单独复制启动器。Unix 启动命令为 `opi`、`opi-web`、`opi-remote-worker` 和 `opi-desktop`，Windows 启动器带 `.cmd` 后缀。
 
-Web、TUI 和远程 worker 优先用 `PATH` 中的 Node，找不到时用 Bun。使用 Node 22.19 或更新版本，或 Bun 1.4 或更新版本。启动器使用 Bun 时不会加载当前目录的 `.env` 和 `bunfig.toml`。Desktop 使用 `PATH` 中的 `electron`，构建使用的版本记录在 `app/package.json` 的 `engines.electron` 中。
+远程 worker 优先使用 `PATH` 中的 Bun，找不到时才使用 Node。Web 和 TUI 优先使用 Node，找不到时才使用 Bun。使用 Node 22.19 或更新版本，或 Bun 1.4 或更新版本。启动器使用 Bun 时不会加载当前目录的 `.env` 和 `bunfig.toml`。Desktop 使用 `PATH` 中的 `electron`，构建使用的版本记录在 `app/package.json` 的 `engines.electron` 中。
 
 ## 前端分块
 

@@ -108,6 +108,7 @@
 		"react-markdown": "latest",
 		"react-syntax-highlighter": "latest",
 		"refractor": "latest",
+		"rehype-raw": "latest",
 		"remark-cjk-friendly": "latest",
 		"remark-cjk-friendly-gfm-strikethrough": "latest",
 		"remark-gfm": "latest",

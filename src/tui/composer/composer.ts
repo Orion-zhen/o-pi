@@ -2,9 +2,11 @@ import { Editor, Loader, matchesKey, truncateToWidth, visibleWidth, type TuiMous
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { PromptInput } from "../../protocol/session-actions.ts";
 import { parseShellCommand } from "../../harness/context/commands.ts";
+import { commandUsage, draftCommand } from "../../client/draft.ts";
 import { fileReference } from "../../client/file-reference.ts";
 import { interruptAction } from "../../client/interrupt.ts";
 import { toolStatus } from "../../client/tool-status.ts";
+import { isLocal } from "../commands/catalog.ts";
 import { ButtonRow } from "../ui/button-row.ts";
 import { contextIcon, line, toolIcons } from "../ui/theme.ts";
 import type { Action, Workbench } from "../workbench/workbench.ts";
@@ -226,6 +228,11 @@ export class Composer extends Editor {
 		if (width < 6) return ["…"];
 		this.listWidth = width;
 		const rows = super.render(width);
+		const { snapshot, theme } = this.ui;
+		const command = snapshot && draftCommand(this.getText(), snapshot.commands);
+		if (command?.argumentHint && !isLocal(command.name)) {
+			rows.push(theme.muted(truncateToWidth("  " + line(commandUsage(command)), width, "…")));
+		}
 		if (this.images.length || this.clipboard.pending) rows.push(this.imageRow(width));
 		this.footerRow = rows.length;
 		rows.push(this.footer(width));

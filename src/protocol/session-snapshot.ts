@@ -48,6 +48,13 @@ export interface LiveTool {
 	completion?: { isError: boolean; durationMs?: number };
 }
 
+export interface CommandInfo {
+	name: string;
+	description: string;
+	argumentHint?: string;
+	origin?: string;
+}
+
 export interface SessionSnapshot {
 	cwd: string;
 	homeDirectory: string;
@@ -81,7 +88,7 @@ export interface SessionSnapshot {
 	stats: UsageTotals & { latestHitRate?: number };
 	queue: SessionInput["queue"];
 	settings: SessionPreferences;
-	commands: { name: string; description: string; origin?: string }[];
+	commands: CommandInfo[];
 	tools: (ToolSelectionItem & { callable: boolean })[];
 	modelTools: string[];
 	toolDefaultsChanged: boolean | null;

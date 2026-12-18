@@ -25,7 +25,7 @@ function unixLauncher(commands, entry, missing) {
 
 export async function writeLauncher({ appDir, target, name, platform }) {
 	const desktop = target === "desktop";
-	const runtimes = desktop ? ["electron"] : ["node", "bun"];
+	const runtimes = desktop ? ["electron"] : target === "remote-worker" ? ["bun", "node"] : ["node", "bun"];
 	const commands = runtimes.map(runtime => [runtime, runtime === "bun" ? [runtime, ...packagedBunFlags(platform.os)].join(" ") : runtime]);
 	const entry = desktop ? "." : "main.mjs";
 	const missing = `${name} requires ${runtimes.join(" or ")} in PATH`;
