@@ -13,15 +13,14 @@ const source = fileURLToPath(new URL("../../src/harness/context/token-counter.ts
 it.each(["binary", "node"] as const)("%s 产物在无 node_modules 的目录中冷启动分词", async (target) => {
 	const entry = path.join(temp.path, "entry.ts");
 	const output = path.join(temp.path, target === "node" ? "counter.mjs" : process.platform === "win32" ? "counter.exe" : "counter");
-	await writeFile(entry, `import { countTextTokens, countTextTokensSync } from ${JSON.stringify(source)};
+	await writeFile(entry, `import { countContentTokens, countTextTokensSync } from ${JSON.stringify(source)};
 try {
 	const results = [];
 	for (const modelId of ["gpt-5", "gpt-4", "gpt-oss-120b"]) {
 		const scope = { modelId, signal: new AbortController().signal };
-		const first = process.argv[2] === "async-first"
-			? await countTextTokens("hello world", scope)
-			: countTextTokensSync("hello world", scope);
-		results.push([first, countTextTokensSync("hello world", scope), await countTextTokens("hello world", scope)]);
+		const stats = () => countContentTokens("你好世界", scope);
+		const budget = () => countTextTokensSync("你好世界", scope).tokens;
+		results.push(process.argv[2] === "async-first" ? [await stats(), budget()] : [budget(), await stats()]);
 	}
 	console.log(JSON.stringify(results));
 } catch (error) {
@@ -42,8 +41,6 @@ try {
 			options,
 		);
 		expect(stderr).toBe("");
-		expect(JSON.parse(stdout)).toMatchObject(["o200k_base", "cl100k_base", "o200k_harmony"].map((method) =>
-			Array.from({ length: 3 }, () => ({ method, tokens: 2, confidence: "high" })),
-		));
+		expect(JSON.parse(stdout)).toEqual([[2, 2], [5, 5], [2, 2]]);
 	}
 }, 60_000);

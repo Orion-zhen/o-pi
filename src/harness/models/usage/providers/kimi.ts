@@ -28,7 +28,7 @@ function parseUsage(usage: Record<string, unknown>): PlanUsage {
 
 function kimiWindow(minutes: number, detail: Record<string, unknown>): UsageWindow {
 	const used = decimalNumber(detail.used), limit = decimalNumber(detail.limit);
-	return usageWindow(windowLabel(minutes), minutes, { used, limit }, optionalDate(detail.resetTime));
+	return usageWindow(windowLabel(minutes), { used, limit }, optionalDate(detail.resetTime));
 }
 
 function decimalNumber(value: unknown): number | undefined {

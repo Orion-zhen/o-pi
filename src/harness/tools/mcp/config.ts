@@ -1,13 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMcpServerOverride, mcpNamespace } from "@earendil-works/pi-mcp";
-import type { McpServerEntry, LoadedMcpConfig } from "./types.ts";
+import type { LocalMcpServerEntry } from "./types.ts";
 import { isRecord } from "../../platform/record.ts";
 import { validateMcpServerConfig } from "./validate.ts";
 
 const OVERRIDE_KEYS = ["enabled", "exposure", "toolExposure"];
 interface McpConfigState {
-	servers: Map<string, McpServerEntry>;
+	servers: Map<string, LocalMcpServerEntry>;
 	errors: string[];
 }
 
@@ -29,23 +29,24 @@ function readConfigFile(path: string, scope: "global" | "project", state: McpCon
 		errors.push(`${path}: autoEnableCodemode must be a boolean`);
 	}
 	for (const [name, value] of Object.entries(parsed.mcpServers ?? {})) {
+		let raw = value;
+		let owner = scope;
 		if (scope === "project" && isRecord(value) && isMcpServerOverride(value)) {
 			const base = servers.get(name);
-			const extra = Object.keys(value).filter((key) => !OVERRIDE_KEYS.includes(key));
 			if (!base) {
 				errors.push(`${path}: server "${name}" needs "command" or "url", or a global server to override`);
-			} else if (extra.length > 0) {
-				errors.push(`${path}: server "${name}": an override can only set ${OVERRIDE_KEYS.join(", ")}`);
-			} else {
-				const config = validateMcpServerConfig(name, { ...base.config, ...value });
-				if (typeof config === "string") errors.push(`${path}: ${config}`);
-				else servers.set(name, { ...base, config });
+				continue;
 			}
-			continue;
+			if (Object.keys(value).some(key => !OVERRIDE_KEYS.includes(key))) {
+				errors.push(`${path}: server "${name}": an override can only set ${OVERRIDE_KEYS.join(", ")}`);
+				continue;
+			}
+			raw = { ...base.config, ...value };
+			owner = base.scope;
 		}
-		const config = validateMcpServerConfig(name, value);
-		if (typeof config === "string") {
-			errors.push(`${path}: ${config}`);
+		const server = validateMcpServerConfig(name, raw);
+		if (typeof server === "string") {
+			errors.push(`${path}: ${server}`);
 			continue;
 		}
 		// 不同服务名不能占用同一个工具命名空间。
@@ -54,15 +55,15 @@ function readConfigFile(path: string, scope: "global" | "project", state: McpCon
 			errors.push(`${path}: server "${name}" conflicts with "${clash}"`);
 			continue;
 		}
-		if (scope === "project" && "url" in config && config.auth) {
+		if (owner === "project" && server.kind === "http" && server.config.auth) {
 			errors.push(`${path}: server "${name}": auth is only allowed in the global mcp.json`);
 			continue;
 		}
-		servers.set(name, { name, config, scope });
+		servers.set(name, { name, scope: owner, ...server });
 	}
 }
 
-export function loadMcpConfig(options: { agentDir?: string; cwd: string; projectTrusted: boolean }): LoadedMcpConfig {
+export function loadMcpConfig(options: { agentDir?: string; cwd: string; projectTrusted: boolean }) {
 	const state: McpConfigState = { servers: new Map(), errors: [] };
 	if (options.agentDir) readConfigFile(join(options.agentDir, "mcp.json"), "global", state);
 	if (options.projectTrusted) readConfigFile(join(options.cwd, ".pi", "mcp.json"), "project", state);

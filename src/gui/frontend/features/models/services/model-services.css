@@ -2,6 +2,7 @@
 .service-section-title, .service-section-actions { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
 .service-section-actions { flex-wrap: wrap; margin-inline-start: auto; }
 .service-model-count { padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--secondary); color: var(--muted-foreground); font-size: var(--text-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.service-model-available { background: var(--selected); color: var(--selected-foreground); }
 .model-service-list, .service-model-list { display: flex; flex-direction: column; min-inline-size: 0; }
 .model-service-list { gap: var(--space-3); }
 .model-service { min-inline-size: 0; padding-inline: var(--space-4); border: thin solid var(--divider); border-radius: var(--radius-lg); background: var(--control-surface); }

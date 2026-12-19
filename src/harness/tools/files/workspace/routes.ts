@@ -15,28 +15,28 @@ import type { FileMutation } from "./local-tools.ts";
 export interface FileContext {
 	cwd: string;
 	isProjectTrusted(): boolean;
-	sessionManager: Pick<SessionManager, "getBranch" | "getSessionId">;
+	sessionManager: Pick<SessionManager, "getBranch">;
 	signal?: AbortSignal | undefined;
 }
 
 export interface FileEndpoint {
 	execute<C extends FileCall>(call: C, options: FileToolsHostOpenOptions & { pathAccess: FilesystemPathAccess }, mutation?: FileMutation): Promise<FileOutcome<C>>;
-	sessionObservations(session: string): readonly ObservationEntry[] | Promise<readonly ObservationEntry[]>;
-	restoreSession(session: string, entries: readonly ObservationEntry[]): void | Promise<void>;
+	sessionObservations(): readonly ObservationEntry[] | Promise<readonly ObservationEntry[]>;
+	restoreSession(entries: readonly ObservationEntry[]): void | Promise<void>;
 	dispose(): void | Promise<void>;
 }
 
-export interface WorkspaceEndpoint extends FileEndpoint {
+interface WorkspaceEndpoint extends FileEndpoint {
 	batches: {
 		capture(ids: string[]): void | Promise<void>;
 		ended(id: string): void | Promise<void>;
 	};
-	mayTrackMutation(session: string): boolean;
+	mayTrackMutation(): boolean;
 	beginMutation(id: string, options: FileToolsHostOpenOptions): Promise<boolean>;
 	endMutation(id: string, finished: boolean): Promise<void>;
 }
 
-export interface FileSite<T extends FileEndpoint = FileEndpoint> {
+interface FileSite<T extends FileEndpoint = FileEndpoint> {
 	host: T;
 	location: WorkspaceSite;
 }

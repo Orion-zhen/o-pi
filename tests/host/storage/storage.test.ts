@@ -1,3 +1,4 @@
+import { useHostHome, isolateTemp, expectMissing } from "../fixtures.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { localSessionStorageKey } from "../../../src/harness/platform/storage/agent-paths.ts";
 import { subagentSessionFile } from "../../../src/harness/tools/subagent/session-file.ts";
@@ -16,19 +17,13 @@ import { JsonlTelemetryWriter } from "../../../src/harness/observability/telemet
 import { telemetryReportDirectory, telemetryRunsDirectory, userHistoryPath } from "../../../src/harness/platform/storage/paths.ts";
 import { runBash } from "../../harness/tools/shell/fixture.ts";
 import { UserHistoryStore } from "../../../src/host/interaction/input-history.ts";
-import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";
 
-const temp = useTempDir("opi-storage-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "TMPDIR", "TMP", "TEMP");
+const temp = useHostHome("opi-storage-", ".pi/agent");
 let client: AppClient;
 
 beforeEach(async () => {
-	setTestHome(temp.path);
-	process.env.PI_CODING_AGENT_DIR = path.join(temp.path, ".pi", "agent");
-	const temporary = path.join(temp.path, "tmp");
-	await mkdir(temporary);
-	process.env.TMPDIR = process.env.TMP = process.env.TEMP = temporary;
+	await isolateTemp(temp.path);
 	client = new AppHost().createClient();
 });
 afterEach(async () => { await client.host.dispose(); });
@@ -44,7 +39,7 @@ function entryAt(entries: StorageEntry[], file: string): StorageEntry {
 
 describe("存储清理", () => {
 	it("扫描历史时关闭客户端会中断大文件读取", async () => {
-		const file = await storeSession({ cwd: temp.path, agentDir: path.join(temp.path, ".pi", "agent"), provider: "fixture", text: "x".repeat(1024 * 1024) });
+		const file = await storeSession({ cwd: temp.path, agentDir: temp.agentDir, provider: "fixture", text: "x".repeat(1024 * 1024) });
 		const original = fs.createReadStream;
 		let stream: fs.ReadStream | undefined;
 		const spy = vi.spyOn(fs, "createReadStream").mockImplementation((...args) => {
@@ -143,11 +138,11 @@ describe("存储清理", () => {
 		const closed = entryAt(await entries(), file);
 		expect(closed.blocked).toBeNull();
 		await client.dispatch({ action: "removeStorage", ids: [closed.id] }, null);
-		await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
+		await expectMissing(file);
 	});
 
 	it("会话批量删除部分失败时保留原始错误，刷新后可清理剩余会话", async () => {
-		const options = { cwd: path.join(temp.path, "project"), agentDir: path.join(temp.path, ".pi", "agent"), provider: "fixture" };
+		const options = { cwd: path.join(temp.path, "project"), agentDir: temp.agentDir, provider: "fixture" };
 		const first = await storeSession({ ...options, name: "第一个会话" });
 		const second = await storeSession({ ...options, name: "第二个会话" });
 		const scanned = await entries();
@@ -164,12 +159,12 @@ describe("存储清理", () => {
 		try {
 			await expect(client.dispatch({ action: "removeStorage", ids }, null)).rejects.toMatchObject({ code: "EBUSY", message: failure.message });
 			expect(deleted).toEqual([first]);
-			await expect(readFile(first)).rejects.toMatchObject({ code: "ENOENT" });
+			await expectMissing(first);
 			expect(await readFile(second, "utf8")).toContain("第二个会话");
 		} finally { spy.mockRestore(); syncBuiltinESMExports(); }
 		const refreshed = await entries();
 		expect(refreshed.some((entry) => entry.path === first)).toBe(false);
 		await client.dispatch({ action: "removeStorage", ids: [entryAt(refreshed, second).id] }, null);
-		await expect(readFile(second)).rejects.toMatchObject({ code: "ENOENT" });
+		await expectMissing(second);
 	});
 });

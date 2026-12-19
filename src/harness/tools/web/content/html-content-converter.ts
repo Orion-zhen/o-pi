@@ -48,14 +48,11 @@ export function htmlToMarkdown(
 		anchor = selection.anchor;
 	}
 	const analysis = analyzeHtmlPage(document, finalUrl, mime, mediaEnabled);
-	const deferred = extractDeferredContent(document);
-	const deferredFragments = deferred.evidence;
+	const { fragments, evidence: deferredFragments } = extractDeferredContent(document);
 	const selected = selectDocumentBody(document, finalUrl, options, analysis, mediaEnabled, anchor !== undefined);
 	const title = analysis.metadata.heading ?? selected.title ?? analysis.metadata.title;
-	const deferredSections = deferred.fragments
-		.map((fragment) => fragmentToMarkdown(fragment, document, finalUrl))
-		.filter((fragment) => fragment.length > 0);
-	const text = composeSections(title, selected, analysis, deferredSections);
+	const deferred = fragments.map(fragment => fragmentToMarkdown(fragment, document, finalUrl));
+	const text = composeSections(title, selected, analysis, deferred);
 	const primaryImage = mediaEnabled ? selectPrimaryImage(analysis.imageCandidates, selected.mediaUrls) : undefined;
 	const primaryMediaUrl = primaryImage?.secureUrl ?? primaryImage?.url;
 	return {
@@ -93,9 +90,7 @@ function selectDocumentBody(
 	anchored: boolean,
 ): SelectedBody {
 	if (!analysis.omissions.some(item => item.reason === "client_rendered")) {
-		removeUnsafeNodes(document);
-		absolutizeUrls(document.documentElement, finalUrl);
-		removeAvatarImages(document);
+		prepareHtml(document, finalUrl);
 		const selection = anchored
 			? { root: document.body, source: "semantic" as const, blockCount: document.body.childElementCount, title: undefined }
 			: selectHtmlContent(document, options, analysis);
@@ -128,33 +123,27 @@ interface OutputSection {
 function composeSections(
 	title: string | undefined,
 	selected: SelectedBody,
-	analysis: PageAnalysis,
+	{ metadata, textCandidates }: PageAnalysis,
 	deferred: string[],
 ): string {
 	const sections: OutputSection[] = [];
-	const metadataLines: string[] = [];
-	if (title !== undefined) metadataLines.push(`# ${title}`);
-	if (analysis.metadata.authors.length > 0) {
-		metadataLines.push(`**Author:** ${analysis.metadata.authors.join(", ")}`);
-	}
-	if (analysis.metadata.publishedAt !== undefined) metadataLines.push(`**Published:** ${analysis.metadata.publishedAt}`);
-	if (analysis.metadata.modifiedAt !== undefined) metadataLines.push(`**Modified:** ${analysis.metadata.modifiedAt}`);
+	const { authors, publishedAt, modifiedAt, description } = metadata;
+	const lines: string[] = [];
+	if (title !== undefined) lines.push(`# ${title}`);
+	if (authors.length) lines.push(`**Author:** ${authors.join(", ")}`);
+	if (publishedAt !== undefined) lines.push(`**Published:** ${publishedAt}`);
+	if (modifiedAt !== undefined) lines.push(`**Modified:** ${modifiedAt}`);
 
 	const main = removeMatchingTitleHeading(selected.text, title);
 	appendSection(sections, main);
 
 	const hasSubstantiveMain = selected.structured?.kind === "article_body"
 		|| selected.structured === undefined && (selected.blockCount > 0 || comparableText(main).length >= 40);
-	const description = analysis.metadata.description;
 	if (!hasSubstantiveMain && description !== undefined) appendSection(sections, description);
 
-	for (const candidate of analysis.textCandidates) {
+	for (const candidate of textCandidates) {
 		if (candidate === selected.structured) continue;
-		appendSection(
-			sections,
-			candidate.text,
-			candidate.kind === "transcript" ? "Transcript" : "Structured content",
-		);
+		appendSection(sections, candidate.text, candidate.kind === "transcript" ? "Transcript" : "Structured content");
 	}
 
 	const deferredSections: OutputSection[] = [];
@@ -163,55 +152,45 @@ function composeSections(
 		const combined = deferredSections.map((section) => section.text).join("\n\n");
 		appendSection(sections, combined, "Deferred content");
 	}
-	return normalizeMarkdown([metadataLines.join("\n\n"), ...sections.map((section) => section.text)].join("\n\n")).trim();
+	for (const section of sections) lines.push(section.text);
+	return normalizeMarkdown(lines.join("\n\n"));
 }
 
 function appendSection(
 	sections: OutputSection[],
 	rawText: string,
 	heading?: string,
-	additionalExisting: OutputSection[] = [],
+	additionalExisting?: OutputSection[],
 ): void {
-	const text = normalizeMarkdown(rawText).trim();
+	if (!rawText) return;
+	const text = normalizeMarkdown(rawText);
 	const comparable = comparableSectionText(text);
-	if (comparable.length === 0) return;
-	const existing = [...additionalExisting, ...sections];
-	if (existing.some((section) =>
-		section.comparable.includes(comparable)
-		|| comparable.includes(section.comparable)
-	)) {
-		return;
-	}
-	sections.push({
-		text: heading === undefined ? text : `## ${heading}\n\n${text}`,
-		comparable,
-	});
+	if (!comparable) return;
+	const overlaps = (section: OutputSection) => section.comparable.includes(comparable) || comparable.includes(section.comparable);
+	if (additionalExisting?.some(overlaps) || sections.some(overlaps)) return;
+	sections.push({ text: heading === undefined ? text : `## ${heading}\n\n${text}`, comparable });
 }
 
 function removeMatchingTitleHeading(text: string, title: string | undefined): string {
-	const comparableTitle = comparableText(title ?? "");
+	const comparableTitle = comparableText(title);
 	if (comparableTitle.length === 0) return text;
 	const lines = text.split("\n");
-	const index = lines.findIndex((line, lineIndex) => {
-		if (lineIndex > 4) return false;
+	const index = lines.slice(0, 5).findIndex(line => {
 		const match = /^#{1,6}\s+(.+)$/u.exec(line.trim());
-		return match !== null && comparableText(match[1] ?? "") === comparableTitle;
+		return match !== null && comparableText(match[1]) === comparableTitle;
 	});
 	if (index >= 0) lines.splice(index, 1);
-	return normalizeMarkdown(lines.join("\n")).trim();
+	return normalizeMarkdown(lines.join("\n"));
 }
 
 function markdownFromHtml(root: Element): string {
-	return normalizeMarkdown(turndown.turndown(root.innerHTML)).trim();
+	return normalizeMarkdown(turndown.turndown(root.innerHTML));
 }
 
 function fragmentToMarkdown(fragment: DocumentFragment, document: Document, finalUrl: string): string {
 	const root = document.createElement("div");
 	root.append(fragment);
-	removeUnsafeNodes(root);
-	removeHtmlOutputNoise(root);
-	absolutizeUrls(root, finalUrl);
-	removeAvatarImages(root);
+	prepareHtml(root, finalUrl);
 	return markdownFromHtml(root);
 }
 
@@ -221,7 +200,7 @@ function normalizeMarkdown(value: string): string {
 		.split("\n")
 		.map((line) => line.replace(/[ \t]+$/g, ""))
 		.join("\n")
-		.replace(/\n{3,}/g, "\n\n");
+		.replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function comparableSectionText(value: string): string {
@@ -235,21 +214,23 @@ function comparableSectionText(value: string): string {
 	);
 }
 
-function removeUnsafeNodes(root: Document | Element): void {
+function prepareHtml(root: Document | Element, finalUrl: string): void {
 	root.querySelectorAll(UNSAFE_HTML_SELECTOR).forEach((node) => node.remove());
 	for (const image of root.querySelectorAll("img")) {
 		const width = positiveDimension(image.getAttribute("width"));
 		const height = positiveDimension(image.getAttribute("height"));
 		if (width !== undefined && height !== undefined && width <= 2 && height <= 2) image.remove();
 	}
-}
-
-function absolutizeUrls(root: Element, finalUrl: string): void {
-	for (const node of root.querySelectorAll("a[href], img[src]")) {
+	// 正文要先评估噪声比例，只有延迟片段在这里直接清理。
+	const fragment = !("documentElement" in root);
+	if (fragment) removeHtmlOutputNoise(root);
+	const element = fragment ? root : root.documentElement;
+	for (const node of element.querySelectorAll("a[href], img[src]")) {
 		const attribute = node.localName === "a" ? "href" : "src";
 		const url = parseHttpUrl(node.getAttribute(attribute), finalUrl);
 		if (url) node.setAttribute(attribute, url.href);
 		else if (attribute === "href") node.removeAttribute("href");
 		else node.remove();
 	}
+	removeAvatarImages(root);
 }

@@ -46,8 +46,7 @@ export class McpToolSelection {
 		}
 	}
 
-	list(activeTools: readonly string[]): SelectionItem[] {
-		const active = new Set(activeTools);
+	list(active: ReadonlySet<string>): SelectionItem[] {
 		return [...this.tools.values()].filter(tool => tool.definition.exposure !== "hidden").map(tool => {
 			const { definition: { name, description, exposure }, owner } = tool;
 			return {
@@ -81,6 +80,5 @@ export class McpToolSelection {
 
 	restore(branch: readonly SessionEntry[]): void {
 		this.choices = readMcpChoices(branch);
-		this.changed();
 	}
 }

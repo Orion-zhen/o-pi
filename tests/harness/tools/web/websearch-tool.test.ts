@@ -2,26 +2,26 @@ import { describe, expect, it } from "vitest";
 
 import { webSearchStructuredOutput } from "../../../../src/harness/tools/web/search/structured-output.ts";
 import { httpResponse } from "../../../helpers/http.ts";
-import { useWebSearch } from "./search-fixture.ts";
+import { apiResponse, useWebSearch } from "./search-fixture.ts";
 
 const fixture = useWebSearch();
 
 describe("websearch 输出", () => {
 	it("配置与查询的域名冲突在请求前返回 INVALID_ARGUMENT", async () => {
-		fixture.config.websearch.exclude_domains = ["example.com"];
+		fixture.config.exclude_domains = ["example.com"];
 		await expect(fixture.runtime.search({ query: "site:example.com pi" }, {}))
 			.resolves.toMatchObject({ details: { status: "failed", error: { code: "INVALID_ARGUMENT" } } });
 		expect(fixture.fetchImpl).not.toHaveBeenCalled();
 	});
 
 	it("模型正文转义 XML、清理终端控制字符，结构化结果保留原始排版", async () => {
-		fixture.config.websearch.default_results = 2;
+		fixture.config.default_results = 2;
 		const title = "😀 <Title>& ".repeat(50).trim();
 		const snippet = "<code>\n  x && y\n\treturn '中文';\n</code>\n".repeat(100);
-		fixture.fetchImpl.mockResolvedValue(httpResponse(200, JSON.stringify({ grounding: { generic: [
+		fixture.fetchImpl.mockResolvedValue(apiResponse("brave_api", [
 			{ title, url: "https://example.com/?a=1", snippets: [`\u001b[31m${snippet}\u001b[0m\u0000`] },
 			{ title: "Second", url: "https://example.org/" },
-		] } })));
+		]));
 		const result = await fixture.runtime.search({ query: "pi docs" }, {});
 		expect(result.details).toMatchObject({ status: "success", providers: ["brave_api"] });
 		expect(result.content).toBe([

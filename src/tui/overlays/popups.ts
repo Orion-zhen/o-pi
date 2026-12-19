@@ -1,7 +1,7 @@
 import type { AuthEvent } from "@earendil-works/pi-ai";
 import type { OverlayHandle } from "@earendil-works/pi-tui";
 import type { SessionDialog } from "../../protocol/dialogs.ts";
-import type { ClientPanel } from "../../protocol/panels.ts";
+import type { SessionQuery } from "../../protocol/queries.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { WorkspaceState } from "../../client/workspace/workspace-state.ts";
 import { FilePreviewView } from "./file-preview.ts";
@@ -51,7 +51,7 @@ export class Popups {
 		if (!this.dialog) this.present(new FilePreviewView(this.ui, scope, path, diff, this.close));
 	}
 
-	show(content: PopupContent, kind: "popup" | "telemetry" = "popup") {
+	show(content: PopupContent, kind: PopupState["kind"] = "popup") {
 		if (!this.dialog) this.present(new Popup(this.ui, content, this.close), { kind });
 	}
 
@@ -70,21 +70,24 @@ export class Popups {
 		});
 	}
 
-	panel(panel: Menu | ClientPanel | { kind: "import" }, back?: () => void) {
+	async report(query: Extract<SessionQuery, { query: "systemPrompt" | "usage" }>) {
+		const { session, sessionId, client } = this.ui;
+		const content = query.query === "systemPrompt"
+			? { title: "系统提示词", text: await client.query(query, sessionId) }
+			: { title: "用量", preferredWidth: 96, text: usageText(await client.query(query, sessionId)) };
+		if (!this.current && this.ui.session === session && !client.closed) this.show({ kind: "text", ...content }, "panel");
+	}
+
+	panel(panel: Menu | { kind: "import" }, back?: () => void) {
 		if (this.dialog) return;
 		if (!this.ui.snapshot) return this.ui.flash("会话尚未就绪");
-		const show = (content: PopupContent) => this.present(new Popup(this.ui, content, this.close), { kind: "panel" });
-		switch (panel.kind) {
-			case "system": return show({ kind: "text", title: "系统提示词", text: panel.text });
-			case "usage": return show({ kind: "text", title: "用量", preferredWidth: 96, text: usageText(panel.value) });
-			case "import": return show({
-				kind: "field", title: "导入会话", placeholder: "JSONL 路径",
-				submit: value => {
-					const path = value.trim();
-					if (path) this.ui.send({ action: "import", path });
-				},
-			});
-		}
+		if (panel.kind === "import") return this.show({
+			kind: "field", title: "导入会话", placeholder: "JSONL 路径",
+			submit: value => {
+				const path = value.trim();
+				if (path) this.ui.send({ action: "import", path });
+			},
+		}, "panel");
 		// 子菜单返回时沿用原浮窗的输入和选中项，用最新快照刷新选项。
 		const restore = () => {
 			if (!this.ui.snapshot) return;

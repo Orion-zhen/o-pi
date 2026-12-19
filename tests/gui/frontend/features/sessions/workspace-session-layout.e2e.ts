@@ -6,7 +6,6 @@ import { test, expect } from "../../../helpers/workspace.ts";
 import { storeSession } from "../../../../helpers/session-fixture.ts";
 import { startWebProcess } from "../../../../web/web-process.ts";
 import { startModelServer, type ModelResponse } from "../../../../helpers/model-server.ts";
-import { deferred } from "../../../../helpers/async.ts";
 
 async function expectSeparateRows(rows: Locator): Promise<void> {
 	await expect(rows).toHaveCount(2);
@@ -22,7 +21,7 @@ async function expectSeparateRows(rows: Locator): Promise<void> {
 
 test("新增并行会话后能浏览历史末尾，切换工作区后会话不重叠", async ({ context, workspace: { home, cwd, agentDir, env } }, info) => {
 	const other = path.join(home, "other");
-	const response = deferred<ModelResponse>();
+	const response = Promise.withResolvers<ModelResponse>();
 	const model = await startModelServer((request) => Array.isArray(request.messages) ? response.promise : { text: "" });
 	let backend: ReturnType<typeof startWebProcess> | undefined;
 	try {

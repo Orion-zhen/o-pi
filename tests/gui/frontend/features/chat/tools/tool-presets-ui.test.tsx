@@ -2,6 +2,7 @@ import { act } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Send } from "../../../../../../src/gui/frontend/connection/connection.ts";
 import { ToolSelection } from "../../../../../../src/gui/frontend/features/chat/tools/tool-selection.tsx";
+import { click, named } from "../../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 import { sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
 
@@ -10,22 +11,17 @@ beforeEach(() => {
 	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
 });
 const snapshot = { ...sessionSnapshot(), toolPreset: "vanilla" as const, toolDefaultsChanged: true };
-function button(label: string): HTMLButtonElement {
-	const element = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === label);
-	if (!element) throw new Error(`缺少按钮 ${label}`);
-	return element;
-}
 
 it("禁用时不提交预设，点击已选预设不取消或重复提交", async () => {
 	const send = vi.fn<Send>().mockResolvedValue(undefined);
 	await render(<ToolSelection snapshot={snapshot} send={send} disabled />);
-	expect(button("Offline").disabled).toBe(true);
-	await act(async () => button("Offline").click());
+	expect(named("Offline")?.disabled).toBe(true);
+	await click("Offline");
 	expect(send).not.toHaveBeenCalled();
 
 	await render(<ToolSelection snapshot={snapshot} send={send} disabled={false} />);
-	await act(async () => button("Vanilla").click());
-	expect(button("Vanilla").getAttribute("aria-checked")).toBe("true");
+	await click("Vanilla");
+	expect(named("Vanilla")?.getAttribute("aria-checked")).toBe("true");
 	expect(send).not.toHaveBeenCalled();
 });
 
@@ -45,7 +41,7 @@ it("按 MCP 服务展示统一或混合模式，单列共享资源", async () =>
 it("受信任的 SSH 工作区显示项目保存入口", async () => {
 	const send = vi.fn<Send>().mockResolvedValue(undefined);
 	await render(<ToolSelection snapshot={{ ...snapshot, cwd: "ssh://dev/project" }} send={send} disabled={false} />);
-	await act(async () => button("保存项目默认").click());
+	await click("保存项目默认");
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "persistTools" });
 });
 
@@ -53,7 +49,7 @@ it("未信任的 SSH 工作区可应用会话预设，但不显示保存默认�
 	const send = vi.fn<Send>().mockResolvedValue(undefined);
 	await render(<ToolSelection snapshot={{ ...snapshot, cwd: "ssh://dev/project", toolDefaultsChanged: null }} send={send} disabled={false} />);
 	expect(document.querySelector('button[title^="保存为"]')).toBeNull();
-	await act(async () => button("Offline").click());
+	await click("Offline");
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "toolPreset", preset: "offline" });
 });
 
@@ -64,13 +60,13 @@ it.each([
 	const result = Promise.withResolvers<void>();
 	const send = vi.fn<Send>(() => result.promise);
 	await render(<ToolSelection snapshot={snapshot} send={send} disabled={false} />);
-	await act(async () => button(label).click());
+	await click(label);
 	expect(send).toHaveBeenCalledExactlyOnceWith(action);
-	for (const name of ["Offline", "保存默认"]) expect(button(name).disabled).toBe(true);
-	await act(async () => button("Offline").click());
+	for (const name of ["Offline", "保存默认"]) expect(named(name)?.disabled).toBe(true);
+	await click("Offline");
 	expect(send).toHaveBeenCalledTimes(1);
 
 	await act(async () => { if (success) result.resolve(); else result.reject(new Error("无法保存工具")); });
 	if (!success) expect(document.querySelector('[role="alert"]')?.textContent).toBe("无法保存工具");
-	for (const name of ["Offline", "保存默认"]) expect(button(name).disabled).toBe(false);
+	for (const name of ["Offline", "保存默认"]) expect(named(name)?.disabled).toBe(false);
 });

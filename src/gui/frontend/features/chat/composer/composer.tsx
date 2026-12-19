@@ -43,8 +43,6 @@ function watchToolbarLayout(element: HTMLDivElement | null) {
 }
 
 interface ComposerControls {
-	connected: boolean;
-	canSubmit: boolean;
 	workspaceMissing: boolean;
 	setPanel: (panel: { kind: "model" | "tools" | "auth" }) => void;
 	editor: RefObject<HTMLTextAreaElement | null>;
@@ -55,7 +53,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 	preferences: GuiPreferences | undefined; onSubmit: () => void; referenceVersion: number;
 }) {
 	const { view, snapshot, send, query } = session;
-	const { connected, editor, views } = gui;
+	const { editor, views } = gui;
 	const subscribe = useCallback((listener: () => void) => views.subscribe(view, listener), [views, view]);
 	const { text: draft, images, files, behavior } = useSyncExternalStore(subscribe, () => view.draft);
 	const setDraft = (text: string) => views.update(view, () => ({ text }));
@@ -74,12 +72,12 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 	}, [editor]);
 	const { active: activeSuggestion, enterSuggestions, ...suggestions } = useSuggestionNavigation(editor);
 	const suggestionHighlight = useId();
-	const { argumentChoices, fileChoices, requestFiles, error: queryError } = useComposerQueries({ draft, connected, query });
+	const { argumentChoices, fileChoices, requestFiles, error: queryError } = useComposerQueries(draft, query);
 	const upload = useRef<HTMLInputElement>(null);
 	const fileDrop = useFileDrop();
 	const { attach, pending: attaching } = useAttachments(view, views, setError);
 	const hasContent = Boolean(draft.trim() || images.length || files.length);
-	const ready = gui.canSubmit && !gui.workspaceMissing && !attaching;
+	const ready = snapshot.canSubmit && !gui.workspaceMissing && !attaching;
 	const resume = ready && !hasContent && canResumeSession(snapshot);
 	const canPrompt = resume || ready && hasContent;
 	const setup = modelSetup(snapshot);
@@ -146,7 +144,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 			<AnimatePresence initial={false}>
 			{setup && contextCount > 0 && <Reveal><div className="flex flex-wrap items-center justify-center gap-2 pb-2 text-sm text-muted-foreground" role="status">
 				<span>{setup.kind === "auth" ? "发送消息前，请先配置模型服务。" : "发送消息前，请先选择可用模型。"}</span>
-				<Button variant="link" size="sm" disabled={!gui.canSubmit} onClick={() => gui.setPanel({ kind: setup.kind })}>{setup.action}</Button>
+				<Button variant="link" size="sm" disabled={!snapshot.canSubmit} onClick={() => gui.setPanel({ kind: setup.kind })}>{setup.action}</Button>
 			</div></Reveal>}
 			</AnimatePresence>
 			<div
@@ -254,7 +252,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 						/>
 						<InputHistory history={snapshot.inputHistory} select={setDraft} focusEditor={() => editor.current?.focus()} />
 						<ToolbarIconButton tooltip={`工具 · ${codemode ? "codemode" : "普通模式"}${mcpEnabled ? " · MCP 已启用" : ""}`}
-							disabled={!gui.canSubmit}
+							disabled={!snapshot.canSubmit}
 							size="sm"
 							className="tool-count"
 							label={`工具：可用 ${toolCount} 个${codemode ? "，codemode 模式" : ""}${mcpEnabled ? "，MCP 已启用" : ""}`}
@@ -269,16 +267,16 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 							className="message-behavior"
 							onClick={() => views.update(view, ({ behavior }) => ({ behavior: behavior === "steer" ? "followUp" : "steer" }))}
 						>
-							<MorphIcon icon={behaviorIcon} spring="smooth" size="1em" /><span className="message-behavior-label"><Crossfade value={behavior}>{behaviorLabel}</Crossfade></span>
+							<MorphIcon icon={behaviorIcon} spring="smooth" size="1em" /><span className="message-behavior-label"><Crossfade animateWidth value={behavior}>{behaviorLabel}</Crossfade></span>
 						</ToolbarIconButton>
 					</Toolbar.Root>
 					<ModelControls snapshot={snapshot} change={(action) => { setError(""); void send(action).catch(reportError); }}
-						disabled={!gui.canSubmit} openManager={() => gui.setPanel({ kind: "model" })} />
+						disabled={!snapshot.canSubmit} openManager={() => gui.setPanel({ kind: "model" })} />
 					<ContextUsage snapshot={snapshot} />
 					<SendButton
 						mode={interrupt ? stopMode : resume ? "resume" : commandMode ? "execute" : running ? steering ? "steer" : "follow-up" : "send"}
 						onActivate={interrupt ? (gesture) => void send({ action: gesture === "sling" ? "abort" : interrupt }).catch(reportError) : submit}
-						disabled={!connected || !interrupt && !canPrompt}
+						disabled={!interrupt && !canPrompt}
 					/>
 				</div>
 			</div>

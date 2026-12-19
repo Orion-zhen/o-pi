@@ -5,6 +5,7 @@ import { SessionHistory } from "../../../../../src/gui/frontend/features/session
 import { sessionList } from "../../../../../src/client/session-list.ts";
 import type { SessionReadState } from "../../../../../src/gui/frontend/features/sessions/use-session-activity.ts";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { click, requireButton as button } from "../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 
 const render = useReactFixture();
@@ -15,11 +16,6 @@ function history(send: GlobalSend, close: () => void, state?: SessionReadState["
 	const activity = state ? [{ ...item, sessionId: "one", state, completedAt: unread ? Date.parse(item.modified) : 0, unread }] : [];
 	return render(<TooltipProvider><SessionHistory cwd={item.cwd} sessionRows={sessionList(sessions, activity, null)}
 		send={send} close={close} connected sessions={sessions} sessionsLoading={false} refreshSessions={async () => {}} /></TooltipProvider>);
-}
-function button(label: string) {
-	const button = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
-	if (!button) throw new Error(`缺少按钮 ${label}`);
-	return button;
 }
 const rename = () => button("重命名会话 原标题");
 const open = () => button(item.title);
@@ -38,7 +34,7 @@ it("列表卸载后迟到的打开结果不再关闭后续界面", async () => {
 	const result = Promise.withResolvers<void>();
 	const close = vi.fn();
 	await history(() => result.promise, close);
-	await act(async () => open().click());
+	await click(open());
 	await render(null);
 	await act(async () => result.resolve());
 	expect(close).not.toHaveBeenCalled();
@@ -49,13 +45,13 @@ it("打开会话失败时保留列表与错误，重试成功后才关闭", asyn
 	const send = vi.fn<GlobalSend>().mockReturnValueOnce(first.promise).mockResolvedValue(undefined);
 	const close = vi.fn();
 	await history(send, close);
-	await act(async () => open().click());
+	await click(open());
 	expect(open().disabled).toBe(true);
 	await act(async () => first.reject(new Error("会话文件无法读取")));
 	expect(close).not.toHaveBeenCalled();
 	expect(open().disabled).toBe(false);
 	expect(document.querySelector('[role="alert"]')?.textContent).toBe("会话文件无法读取");
-	await act(async () => open().click());
+	await click(open());
 	expect(close).toHaveBeenCalledOnce();
 	expect(send).toHaveBeenLastCalledWith({ action: "openSession", path: item.path });
 });
@@ -63,7 +59,7 @@ it("打开会话失败时保留列表与错误，重试成功后才关闭", asyn
 it("普通点击编辑名称，不请求自动命名", async () => {
 	const send = vi.fn<GlobalSend>();
 	await history(send, vi.fn());
-	await act(async () => rename().click());
+	await click(rename());
 	expect(document.querySelector<HTMLInputElement>('input[aria-label="会话名称"]')?.value).toBe(item.title);
 	expect(send).not.toHaveBeenCalled();
 });
@@ -82,7 +78,7 @@ it.each(["ctrlKey", "metaKey"] as const)("%s 点击自动命名，等待审批�
 	expect(open().disabled).toBe(false);
 	expect(rename().disabled).toBe(true);
 	expect(document.querySelector(".approval-marker")).not.toBeNull();
-	await act(async () => open().click());
+	await click(open());
 	expect(send).toHaveBeenLastCalledWith({ action: "openSession", id: "one" });
 	expect(close).toHaveBeenCalledOnce();
 	await act(async () => reply.resolve());

@@ -2,7 +2,7 @@ import { arr, bool, int, lit, nul, obj, oneOf, opt, str, union, type Static } fr
 import { ModelThinkingLevelSchema } from "@earendil-works/pi-ai/providers/model-schema";
 import { INLINE_IMAGE_TYPES } from "../harness/platform/media/image/types.ts";
 import { CODEX_SPEEDS } from "../harness/models/codex-speed/types.ts";
-import type { UsageResetOutcome } from "../harness/models/usage/types.ts";
+import type { UsageResetOutcome, UsageSnapshot } from "../harness/models/usage/types.ts";
 import { TOOL_PRESETS } from "../harness/tools/defaults/types.ts";
 import { CACHE_WARMING_MODES } from "../harness/models/requests/cache-warming-mode.ts";
 import { short, text, configEdit } from "./schema.ts";
@@ -74,17 +74,10 @@ export const sessionActions = [
 	obj({ action: lit("clearQueue"), restore: opt(bool()) }),
 	obj({ action: lit("refreshModelCatalog") }),
 	obj({
-		action: lit("view"),
-		view: lit("usage"),
-		refresh: opt(bool()),
-	}),
-	obj({ action: lit("view"), view: lit("system") }),
-	obj({
 		action: lit("consumeCodexCredit"),
 		creditId: str({ minLength: 1, maxLength: 4096 }),
 		requestId: str({ minLength: 1, maxLength: 128 }),
 	}),
-	obj({ action: lit("export"), format: oneOf(["jsonl", "html"]) }),
 	obj({ action: lit("compact"), instructions: short }),
 	obj({
 		action: lit("login"),
@@ -98,5 +91,5 @@ export type SessionAction = Static<typeof sessionActions[number]>;
 export type PromptInput = Extract<SessionAction, { action: "prompt" }>;
 export interface UsageResetResult {
 	outcome: UsageResetOutcome;
-	refreshed: boolean;
+	usage?: UsageSnapshot;
 }

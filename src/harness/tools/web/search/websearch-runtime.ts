@@ -1,5 +1,6 @@
 import { runtimeConfigFailure } from "../core/runtime-errors.ts";
-import type { WebSearchCapability, WebCapabilityOptions } from "../core/runtime-types.ts";
+import { loadWebToolsConfig } from "../config.ts";
+import type { WebSearchCapability, BindWebFetch } from "../core/runtime-types.ts";
 import type { WebSearchProviderId } from "../core/types.ts";
 import { abortedSearch, SearchFlights, searchFlightKey } from "./search-flights.ts";
 import { resolveSearchApiKey } from "../search-providers/api-key.ts";
@@ -10,13 +11,13 @@ import type { WebToolsConfig } from "../config-types.ts";
 import { webSearchResult } from "./websearch-tool.ts";
 
 /** 会话只持有并发请求。提供方与凭据使用本次配置快照。 */
-export function createWebSearchRuntime(options: WebCapabilityOptions): WebSearchCapability {
+export function createWebSearchRuntime(bindFetch: BindWebFetch): WebSearchCapability {
 	const searches = new SearchFlights();
 	return {
 		async search(params, context) {
 			let config: WebToolsConfig;
 			try {
-				config = await options.loadConfig();
+				config = await loadWebToolsConfig();
 			} catch (error) {
 				return runtimeConfigFailure("websearch", error);
 			}
@@ -42,7 +43,7 @@ export function createWebSearchRuntime(options: WebCapabilityOptions): WebSearch
 				const deadlineAt = startedAt + config.websearch.total_deadline_seconds * 1000;
 				const deadlineSignal = AbortSignal.timeout(Math.max(1, deadlineAt - Date.now()));
 				return searchProviders({ primary, auxiliary }, normalized, {
-					fetchImpl: options.bindFetch(config.network),
+					fetchImpl: bindFetch(config.network),
 					signal: AbortSignal.any([userSignal, deadlineSignal]), userSignal,
 					onUpdate, deadlineAt,
 				});

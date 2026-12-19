@@ -2,265 +2,161 @@ import type { LookupAddress } from "node:dns";
 import dnsPromises from "node:dns/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createNetServer, type Server } from "node:net";
-import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as undici from "undici";
 
-import type { WebToolsConfig } from "../../../../src/harness/tools/web/config-types.ts";
-import { createNetworkDispatcher, networkConfigSignature } from "../../../../src/harness/tools/web/network/dispatcher.ts";
-import {
-	inspectWebFetchTarget,
-	resolveAllowedAddresses,
-	validateRequestUrl,
-} from "../../../../src/harness/tools/web/network/network-policy.ts";
+import { preflightWebFetch } from "../../../../src/harness/tools/web/fetch/approval-preflight.ts";
+import { approved, listen, useWebTools } from "./tool-fixture.ts";
 
+const { configure, execute } = useWebTools();
 const resolver: { lookup(hostname: string, options: { all: true }): Promise<LookupAddress[]> } = dnsPromises;
-const servers: Server[] = [];
+const publicAddress = { address: "8.8.8.8", family: 4 };
+const loopback = { address: "127.0.0.1", family: 4 };
 
-afterEach(async () => {
-	vi.restoreAllMocks();
-	await Promise.all(servers.splice(0).map(closeServer));
-});
+afterEach(() => vi.restoreAllMocks());
 
-describe("webfetch network policy", () => {
-	it("只允许 http/https 且拒绝 userinfo、localhost 和字面私网 IP", () => {
-		expect(validateRequestUrl("https://example.com/a#frag")).toMatchObject({ displayUrl: "https://example.com/a" });
-		expect(validateRequestUrl("http://example.com")).toMatchObject({ displayUrl: "http://example.com/" });
-		expect(validateRequestUrl(pathToFileURL("passwd").toString())).toMatchObject({ status: "failed", error: { code: "INVALID_URL" } });
-		expect(validateRequestUrl("https://u:p@example.com")).toMatchObject({ status: "failed", error: { code: "INVALID_URL" } });
-		expect(validateRequestUrl("https://localhost")).toMatchObject({ status: "failed", error: { code: "BLOCKED_ADDRESS" } });
-		expect(validateRequestUrl("http://127.0.0.1")).toMatchObject({ status: "failed", error: { code: "BLOCKED_ADDRESS" } });
-		expect(validateRequestUrl("http://[::1]")).toMatchObject({ status: "failed", error: { code: "BLOCKED_ADDRESS" } });
-	});
+async function httpProxy(redirect?: string) {
+	const requests: Array<{ url: string | undefined; host: string | undefined }> = [];
+	const port = await listen(createHttpServer((request, response) => {
+		requests.push({ url: request.url, host: request.headers.host });
+		if (redirect && requests.length === 1) response.writeHead(302, { location: redirect });
+		response.end("proxied");
+	}));
+	await configure({ network: { proxy: { enabled: true, http_proxy: `http://127.0.0.1:${port}` } } });
+	return requests;
+}
 
-	it("只允许与获批 origin 完全相同的私网字面 URL", () => {
-		expect(validateRequestUrl(
-			"http://127.0.0.1:8080/path",
-			"http://127.0.0.1:8080",
-		)).toMatchObject({ displayUrl: "http://127.0.0.1:8080/path" });
-		expect(validateRequestUrl(
-			"http://127.0.0.1:9090/path",
-			"http://127.0.0.1:8080",
-		)).toMatchObject({ status: "failed", error: { code: "BLOCKED_ADDRESS" } });
-	});
-
-	it("preflight 将 DNS 私网和混合地址标记为 private，并保留连接地址", async () => {
-		const lookup = vi.spyOn(resolver, "lookup").mockResolvedValue([
-			{ address: "8.8.8.8", family: 4 },
-			{ address: "10.0.0.5", family: 4 },
-		]);
-		const privateTarget = await inspectWebFetchTarget("http://service.internal:8080/path", []);
-		expect(privateTarget).toMatchObject({
-			status: "private",
-			validated: { displayUrl: "http://service.internal:8080/path" },
-			addresses: [
-				{ address: "8.8.8.8", family: 4 },
-				{ address: "10.0.0.5", family: 4 },
-			],
-		});
-
-		lookup.mockResolvedValue([{ address: "8.8.8.8", family: 4 }]);
-		await expect(inspectWebFetchTarget("https://public.example/", [])).resolves.toMatchObject({ status: "public" });
+describe("webfetch 审批与连接", () => {
+	it.each([
+		["invalid?token=test-secret", "INVALID_URL"], ["https://demo:test-secret@example.com/", "INVALID_URL"],
+		["file:///etc/passwd", "INVALID_URL"], ["http://dev.localhost./", "BLOCKED_ADDRESS"],
+		["http://[::1]/", "BLOCKED_ADDRESS"],
+	] as const)("拒绝非法或未授权的目标，不发送请求：%s", async (url, code) => {
+		const requests = await httpProxy();
+		const result = await execute("webfetch", { url });
+		expect(result.isError).toBe(true);
+		expect(result.details).toMatchObject({ error: { code } });
+		if (code === "INVALID_URL") expect(result.details).not.toHaveProperty("requested_url");
+		expect(JSON.stringify(result)).not.toContain("test-secret");
+		expect(requests).toEqual([]);
 	});
 
 	it.each([
 		["127.42.0.1", "loopback"], ["[::1]", "loopback"], ["0.0.0.0", "private"], ["169.254.169.254", "private"],
 		["[fc00::1]", "private"], ["[::ffff:192.168.1.1]", "private"], ["[2606:4700:4700::1111]", "public"],
-	])("预检字面地址 %s 为 %s", async (host, status) => {
-		await expect(inspectWebFetchTarget(`http://${host}/`, [])).resolves.toMatchObject({ status });
+	])("预检字面地址 %s 为 %s", async (host, scope) => {
+		await expect(preflightWebFetch({ url: `http://${host}/` })).resolves.toMatchObject({ target: { scope } });
 	});
 
 	it("仅将全部解析到回环的 localhost 名称归入 loopback", async () => {
-		const lookup = vi.spyOn(resolver, "lookup").mockResolvedValue([{ address: "::1", family: 6 }, { address: "127.0.0.2", family: 4 }]);
+		const lookup = vi.spyOn(resolver, "lookup").mockResolvedValue([{ address: "::1", family: 6 }, loopback]);
 		for (const host of ["localhost", "dev.localhost."]) {
-			await expect(inspectWebFetchTarget(`http://${host}/`, [])).resolves.toMatchObject({ status: "loopback" });
+			expect(await preflightWebFetch({ url: `http://${host}/` })).toMatchObject({ target: { scope: "loopback" } });
 		}
-		await expect(inspectWebFetchTarget("http://service.test/", [])).resolves.toMatchObject({ status: "private" });
-		lookup.mockResolvedValue([{ address: "127.0.0.1", family: 4 }, { address: "10.0.0.1", family: 4 }]);
-		await expect(inspectWebFetchTarget("http://localhost/", [])).resolves.toMatchObject({ status: "private" });
+		expect(await preflightWebFetch({ url: "http://service.test/" })).toMatchObject({ target: { scope: "private" } });
+		lookup.mockResolvedValue([loopback, { address: "10.0.0.1", family: 4 }]);
+		expect(await preflightWebFetch({ url: "http://localhost/" })).toMatchObject({ target: { scope: "private" } });
 	});
 
-	it("域名解析失败时预检返回 DNS_FAILED", async () => {
-		vi.spyOn(resolver, "lookup").mockRejectedValue(new Error("getaddrinfo ENOTFOUND missing.example"));
-		await expect(inspectWebFetchTarget("https://missing.example/", [])).resolves.toMatchObject({
-			status: "failed", error: { code: "DNS_FAILED" },
-		});
+	it("直连私网域名使用预检固定的地址，不重新解析", async () => {
+		const port = await listen(createHttpServer((_request, response) => response.end("approved private")));
+		const lookup = vi.spyOn(resolver, "lookup").mockResolvedValueOnce([loopback]).mockRejectedValue(new Error("DNS changed"));
+		const params = await approved(`http://private.test:${port}/`);
+		const result = await execute("webfetch", params);
+		expect(result.content[0]?.text).toContain("approved private");
+		expect(lookup).toHaveBeenCalledOnce();
 	});
 
-	it("配置的 fake-ip CIDR 只放行 DNS 解析结果，不放行 URL 字面 IP", async () => {
+	it("私网域名获批地址变更时，代理不能复用旧地址的连接", async () => {
+		const requests = await httpProxy();
+		const lookup = vi.spyOn(resolver, "lookup").mockRejectedValue(new Error("unexpected lookup"));
+		for (const address of ["10.0.0.1", "10.0.0.2"]) {
+			lookup.mockResolvedValueOnce([{ address, family: 4 }]);
+			const params = await approved("http://internal.test/path");
+			expect((await execute("webfetch", params)).isError).toBe(false);
+		}
+		expect(requests.map(request => request.url)).toEqual(["http://10.0.0.1/path", "http://10.0.0.2/path"]);
+	});
+
+	it("代理只接受 DNS 返回的 fake-IP，不放行字面地址", async () => {
+		const requests = await httpProxy();
 		vi.spyOn(resolver, "lookup").mockResolvedValue([{ address: "198.18.2.86", family: 4 }]);
-		await expect(resolveAllowedAddresses("198.18.2.86", {
-			allowedFakeIpRanges: ["198.18.0.0/15"],
-		})).rejects.toMatchObject({ name: "BLOCKED_ADDRESS" });
-		await expect(
-			resolveAllowedAddresses("example.com", {
-				allowedFakeIpRanges: ["198.18.0.0/15"],
-			}),
-		).resolves.toEqual([{ address: "198.18.2.86", family: 4 }]);
-		expect(validateRequestUrl("https://198.18.2.86/")).toMatchObject({ status: "failed", error: { code: "BLOCKED_ADDRESS" } });
+		expect((await execute("webfetch", { url: "http://198.18.2.86/" })).details).toMatchObject({ error: { code: "BLOCKED_ADDRESS" } });
+		expect((await execute("webfetch", { url: "http://target.example/path?q=1" })).isError).toBe(false);
+		expect(requests).toEqual([{ url: "http://198.18.2.86/path?q=1", host: "target.example" }]);
 	});
 
-	it("固定审批地址后允许 dispatcher 连接对应私网域名", async () => {
-		const server = createHttpServer((_request, response) => response.end("approved private"));
-		servers.push(server);
-		const port = await listen(server);
-		const dispatcher = createNetworkDispatcher(proxyNetwork({ enabled: false }), undici, {
-			pinnedAddressSet: {
-				hostname: "private.test",
-				addresses: [{ address: "127.0.0.1", family: 4 }],
-			},
-		});
-
-		try {
-			const response = await undici.fetch(`http://private.test:${port}/`, { dispatcher });
-			expect(await response.text()).toBe("approved private");
-		} finally {
-			await dispatcher.close();
-		}
-	});
-
-	it("HTTP 代理接收本地安全解析后的目标 IP，并保留原始 Host", async () => {
-		const requests: Array<{ url: string; host?: string }> = [];
-		const proxy = createHttpServer((request, response) => {
-			requests.push({ url: request.url ?? "", ...(request.headers.host !== undefined ? { host: request.headers.host } : {}) });
+	it("代理凭据变更后使用新认证，工具结果不包含代理密码", async () => {
+		const auth: Array<string | undefined> = [];
+		const port = await listen(createHttpServer((request, response) => {
+			auth.push(request.headers["proxy-authorization"]);
 			response.end("proxied");
-		});
-		servers.push(proxy);
-		const port = await listen(proxy);
-		vi.spyOn(resolver, "lookup").mockResolvedValue([{ address: "8.8.8.8", family: 4 }]);
-		const dispatcher = createNetworkDispatcher(proxyNetwork({ http_proxy: `http://127.0.0.1:${port}` }), undici);
-
-		try {
-			const response = await undici.fetch("http://target.example/path?q=1", { dispatcher });
-			expect(await response.text()).toBe("proxied");
-			expect(requests).toEqual([{ url: "http://8.8.8.8/path?q=1", host: "target.example" }]);
-		} finally {
-			await dispatcher.close();
+		}));
+		for (const password of ["old-secret", "updated-secret"]) {
+			await configure({ network: { proxy: { enabled: true, http_proxy: `http://user:${password}@127.0.0.1:${port}` } } });
+			const result = await execute("webfetch", { url: "http://8.8.8.8/" });
+			expect(result.isError).toBe(false);
+			expect(JSON.stringify(result)).not.toContain(password);
+			expect(auth.at(-1)).toBe(`Basic ${Buffer.from(`user:${password}`).toString("base64")}`);
 		}
 	});
 
 	it("HTTP 代理直接承载公网 IPv6 字面量目标，不执行 DNS 查询", async () => {
-		let requests = 0;
-		const proxy = createHttpServer((_request, response) => {
-			requests += 1;
-			response.end("ipv6 proxied");
-		});
-		servers.push(proxy);
-		const port = await listen(proxy);
-		const lookup = vi.spyOn(resolver, "lookup").mockImplementation(async () => {
-			throw new Error("IPv6 literal must not use DNS");
-		});
-		const dispatcher = createNetworkDispatcher(proxyNetwork({ http_proxy: `http://127.0.0.1:${port}` }), undici);
-
-		try {
-			const response = await undici.fetch("http://[2606:4700:4700::1111]/path", { dispatcher });
-			expect(await response.text()).toBe("ipv6 proxied");
-			expect(requests).toBe(1);
-			expect(lookup).not.toHaveBeenCalled();
-		} finally {
-			await dispatcher.close();
-		}
+		const requests = await httpProxy();
+		const lookup = vi.spyOn(resolver, "lookup").mockRejectedValue(new Error("unexpected lookup"));
+		const url = "http://[2606:4700:4700::1111]/path";
+		expect((await execute("webfetch", { url })).isError).toBe(false);
+		expect(requests).toHaveLength(1);
+		expect(lookup).not.toHaveBeenCalled();
 	});
 
 	it("HTTPS 目标优先使用 https_proxy，并在 CONNECT 前校验目标 DNS", async () => {
 		const httpConnects: string[] = [];
 		const httpsConnects: string[] = [];
-		const httpProxy = rejectingConnectProxy(httpConnects);
-		const httpsProxy = rejectingConnectProxy(httpsConnects);
-		servers.push(httpProxy, httpsProxy);
-		const [httpPort, httpsPort] = await Promise.all([listen(httpProxy), listen(httpsProxy)]);
-		vi.spyOn(resolver, "lookup").mockResolvedValue([{ address: "8.8.8.8", family: 4 }]);
-		const dispatcher = createNetworkDispatcher(proxyNetwork({
-			http_proxy: `http://127.0.0.1:${httpPort}`,
-			https_proxy: `http://127.0.0.1:${httpsPort}`,
-		}), undici);
-
-		try {
-			await expect(undici.fetch("https://secure.example/data", { dispatcher })).rejects.toThrow();
-			expect(httpConnects).toEqual([]);
-			expect(httpsConnects).toEqual(["8.8.8.8:443"]);
-		} finally {
-			await dispatcher.close();
-		}
+		const [httpPort, httpsPort] = await Promise.all([rejectingConnectProxy(httpConnects), rejectingConnectProxy(httpsConnects)]);
+		vi.spyOn(resolver, "lookup").mockResolvedValue([publicAddress]);
+		await configure({ network: { proxy: {
+			enabled: true, http_proxy: `http://127.0.0.1:${httpPort}`, https_proxy: `http://127.0.0.1:${httpsPort}`,
+		} } });
+		expect((await execute("webfetch", { url: "https://secure.example/data" })).isError).toBe(true);
+		expect(httpConnects).toEqual([]);
+		expect(httpsConnects).toEqual(["8.8.8.8:443"]);
 	});
 
-	it("代理模式在发出请求前整体拒绝混合公网和私网的 DNS 结果", async () => {
-		let requests = 0;
-		const proxy = createHttpServer((_request, response) => {
-			requests += 1;
-			response.end("unexpected");
-		});
-		servers.push(proxy);
-		const port = await listen(proxy);
-		vi.spyOn(resolver, "lookup").mockResolvedValue([{ address: "8.8.8.8", family: 4 }, { address: "10.0.0.1", family: 4 }]);
-		const dispatcher = createNetworkDispatcher(proxyNetwork({ http_proxy: `http://127.0.0.1:${port}` }), undici);
-
-		try {
-			await expect(undici.fetch("http://private.example/", { dispatcher })).rejects.toMatchObject({
-				cause: { code: "EACCES" },
-			});
-			expect(requests).toBe(0);
-		} finally {
-			await dispatcher.close();
-		}
+	it("私网域名跨端口跳转不继承授权，混合 DNS 结果整体拦截", async () => {
+		const url = "http://private.example:8081/";
+		const requests = await httpProxy(url);
+		const privateAddress = { address: "10.0.0.1", family: 4 };
+		vi.spyOn(resolver, "lookup").mockResolvedValueOnce([privateAddress]).mockResolvedValue([publicAddress, privateAddress]);
+		const params = await approved("http://private.example/");
+		const result = await execute("webfetch", params);
+		expect(result.details).toMatchObject({ status: "failed", final_url: url, redirect_count: 1 });
+		expect(requests.map(request => request.url)).toEqual(["http://10.0.0.1/"]);
+		expect(await preflightWebFetch({ url })).toMatchObject({ target: { scope: "private", addresses: ["8.8.8.8", "10.0.0.1"] } });
 	});
 
 	it("SOCKS5 代理接收安全解析后的目标，并承载 HTTP 请求", async () => {
 		const targets: string[] = [];
 		const requests: string[] = [];
-		const proxy = createSocks5Server(targets, requests);
-		servers.push(proxy);
-		const port = await listen(proxy);
-		vi.spyOn(resolver, "lookup").mockResolvedValue([{ address: "8.8.8.8", family: 4 }]);
-		const dispatcher = createNetworkDispatcher(proxyNetwork({ socks5_proxy: `socks5://127.0.0.1:${port}` }), undici);
-		const emitWarning = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
-
-		try {
-			const response = await undici.fetch("http://socks.example/resource", { dispatcher });
-			expect(await response.text()).toBe("through socks");
-			expect(targets).toEqual(["8.8.8.8:80"]);
-			expect(requests[0]).toContain("get /resource http/1.1");
-			expect(requests[0]).toContain("host: socks.example");
-		} finally {
-			emitWarning.mockRestore();
-			await dispatcher.close();
-		}
-	});
-
-	it("网络签名规范化等价配置、区分启用端点且不暴露认证信息", () => {
-		const first = proxyNetwork({ enabled: false, http_proxy: "http://unused.example" });
-		first.fake_ip_ranges = ["198.19.0.0/16", "198.18.0.0/16"];
-		const second = proxyNetwork({ enabled: false });
-		second.fake_ip_ranges = [...first.fake_ip_ranges].reverse();
-		expect(networkConfigSignature(first)).toBe(networkConfigSignature(second));
-
-		const authenticated = networkConfigSignature(proxyNetwork({ http_proxy: "http://user:secret@proxy.example" }));
-		expect(authenticated).not.toBe(networkConfigSignature(proxyNetwork({ http_proxy: "http://proxy.example" })));
-		expect(authenticated).not.toContain("secret");
+		const port = await listen(createSocks5Server(targets, requests));
+		vi.spyOn(resolver, "lookup").mockResolvedValue([publicAddress]);
+		await configure({ network: { proxy: { enabled: true, socks5_proxy: `socks5://127.0.0.1:${port}` } } });
+		using _warning = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+		const result = await execute("webfetch", { url: "http://socks.example/resource" });
+		expect(result.content[0]?.text).toContain("through socks");
+		expect(targets).toEqual(["8.8.8.8:80"]);
+		expect(requests[0]).toContain("get /resource http/1.1");
+		expect(requests[0]).toContain("host: socks.example");
 	});
 });
 
-function proxyNetwork(proxy: Partial<WebToolsConfig["network"]["proxy"]>): WebToolsConfig["network"] {
-	return {
-		proxy: {
-			enabled: true,
-			http_proxy: "",
-			https_proxy: "",
-			socks5_proxy: "",
-			...proxy,
-		},
-		fake_ip_ranges: [],
-	};
-}
-
-function rejectingConnectProxy(connects: string[]): Server {
+function rejectingConnectProxy(connects: string[]) {
 	const server = createHttpServer();
 	server.on("connect", (request, socket) => {
 		connects.push(request.url ?? "");
 		socket.on("error", () => undefined);
 		socket.end("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n");
 	});
-	return server;
+	return listen(server);
 }
 
 function createSocks5Server(targets: string[], requests: string[]): Server {
@@ -301,27 +197,5 @@ function createSocks5Server(targets: string[], requests: string[]): Server {
 				socket.end(`HTTP/1.1 200 OK\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
 			}
 		});
-	});
-}
-
-function listen(server: Server): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const onError = (error: Error) => reject(error);
-		server.once("error", onError);
-		server.listen(0, "127.0.0.1", () => {
-			server.off("error", onError);
-			const address = server.address();
-			if (address === null || typeof address === "string") {
-				reject(new Error("test server has no TCP address"));
-				return;
-			}
-			resolve(address.port);
-		});
-	});
-}
-
-function closeServer(server: Server): Promise<void> {
-	return new Promise((resolve, reject) => {
-		server.close((error) => error === undefined ? resolve() : reject(error));
 	});
 }

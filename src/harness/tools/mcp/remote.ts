@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { McpHttpError, McpSessionExpiredError, mcpNamespace, parseJsonRpcMessage, type JsonRpcMessage, type McpTransport, type McpTransportSendOptions } from "@earendil-works/pi-mcp";
 import { EventEmitter } from "node:events";
 import { createDefaultTransport } from "./client/transport.ts";
+import type { McpServerEntry } from "./types.ts";
 import { sessionMcpConfig, type McpCatalog, type WorkspaceMcp } from "./workspace.ts";
 import type { McpSendFailure } from "../../workspace/remote/protocol.ts";
 import type { RemoteSession } from "../../workspace/remote/client/session.ts";
@@ -69,7 +70,7 @@ export function remoteMcp(remote: RemoteSession, projectFile: string) {
 			if (!ctx.isProjectTrusted()) return global;
 			const { bytes } = await remote.collect(["mcp", ["catalog"]], MCP_MESSAGE_LIMIT);
 			const project: McpCatalog = JSON.parse(bytes.toString());
-			const servers = new Map(global.servers.map(entry => [mcpNamespace(entry.name), entry]));
+			const servers = new Map<string, McpServerEntry>(global.servers.map(entry => [mcpNamespace(entry.name), entry]));
 			const errors = [...global.errors, ...project.errors];
 			for (const { name, transport, presentation } of project.servers) {
 				const namespace = mcpNamespace(name);
@@ -78,14 +79,14 @@ export function remoteMcp(remote: RemoteSession, projectFile: string) {
 					errors.push(`${projectFile}: server "${name}" conflicts with "${existing.name}"`);
 					continue;
 				}
-				// SDK 用 url 选择 HTTP 重试。地址只用于展示，空认证头让宿主不接管远端 OAuth。
-				const endpoint = transport === "http" ? { url: `worker:${name}`, headers: { Authorization: "" } } : { command: name };
-				servers.set(namespace, { name, scope: "project", config: { ...endpoint, ...presentation } });
+				servers.set(namespace, { name, scope: "project", kind: "remote", transport, config: presentation });
 			}
 			return { servers: [...servers.values()], errors };
 		},
 		createTransport(entry, cwd, auth) {
-			return entry.scope === "project" ? new ProjectMcpTransport(remote, entry.name, "url" in entry.config) : createDefaultTransport(entry, cwd, auth);
+			return entry.kind === "remote"
+				? new ProjectMcpTransport(remote, entry.name, entry.transport === "http")
+				: createDefaultTransport(entry, cwd, auth);
 		},
 	} satisfies WorkspaceMcp;
 }

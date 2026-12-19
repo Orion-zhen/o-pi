@@ -8,7 +8,7 @@ export interface SearchProviderConfig {
 	response_bytes: number;
 }
 
-export interface SearchApiProviderConfig extends SearchProviderConfig {
+interface SearchApiProviderConfig extends SearchProviderConfig {
 	api_key: string;
 }
 
@@ -17,19 +17,14 @@ export interface WebToolsConfig {
 		proxy: { enabled: boolean; http_proxy: string; https_proxy: string; socks5_proxy: string };
 		fake_ip_ranges: string[];
 	};
-	websearch: {
+	websearch: Record<Exclude<WebSearchProviderId, "exa_mcp">, SearchApiProviderConfig> & {
 		primary_providers: WebSearchProviderId[];
 		auxiliary_providers: WebSearchProviderId[];
 		default_results: number;
 		total_deadline_seconds: number;
 		include_domains: string[];
 		exclude_domains: string[];
-		brave_api: SearchApiProviderConfig;
-		exa_api: SearchApiProviderConfig;
 		exa_mcp: SearchProviderConfig;
-		tavily: SearchApiProviderConfig;
-		tinyfish: SearchApiProviderConfig;
-		anysearch: SearchApiProviderConfig;
 	};
 	webfetch: {
 		timeout_seconds: number;

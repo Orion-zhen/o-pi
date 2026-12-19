@@ -1,5 +1,6 @@
 import type { HttpFetchResult, HttpFetchSuccess, ValidatedUrl, WebHttpFetch, WebHttpResponse } from "./types.ts";
 import type { WebToolsConfig } from "../config-types.ts";
+import { fetchFailure } from "../core/runtime-errors.ts";
 
 import type {
 	CookieAccess,
@@ -68,8 +69,8 @@ async function fetchWithinDeadline(
 	const abortCode = () => options.context.signal?.aborted ? "ABORTED" : "TIMEOUT";
 
 	function networkFailure(error: unknown): HttpFetchResult {
-		const code = signal.aborted ? abortCode() : classifyNetworkError(error, options.context.signal);
-		return failure({ status: "failed", error: { code, message: networkErrorMessage(error) } });
+		const code = signal.aborted ? abortCode() : classifyNetworkError(error);
+		return failure(fetchFailure(code, networkErrorMessage(error)));
 	}
 
 	function success(response: WebHttpResponse, body: Uint8Array, omitted?: HttpFetchSuccess["bodyOmitted"]): HttpFetchSuccess {
@@ -129,10 +130,10 @@ async function fetchWithinDeadline(
 				const cookieError = await saveCookies();
 				if (cookieError !== undefined) return failure(cookieError);
 				if (redirectCount >= options.config.webfetch.max_redirects) {
-					return failure({ status: "failed", error: { code: "TOO_MANY_REDIRECTS", message: "redirect limit exceeded." } }, response.status);
+					return failure(fetchFailure("TOO_MANY_REDIRECTS", "redirect limit exceeded."), response.status);
 				}
 				const location = response.headers.get("location");
-				if (location === null) return failure({ status: "failed", error: { code: "HTTP_ERROR", message: "redirect response has no Location header." } }, response.status);
+				if (location === null) return failure(fetchFailure("HTTP_ERROR", "redirect response has no Location header."), response.status);
 				redirectCount += 1;
 				const next = validateRequestUrl(location, options.context.privateNetworkGrant?.origin, currentUrl);
 				if ("status" in next) return failure(next, response.status, next.requested_url ?? null);
@@ -155,41 +156,31 @@ async function fetchWithinDeadline(
 			}
 
 			const expected = responseContentLength(response.headers);
-			options.context.onUpdate?.({
-				content: expected !== undefined ? `Downloading ${expected} bytes...` : "Downloading...",
-				details: {
-					status: "progress",
-					phase: "downloading",
-					http_status: response.status,
-					...(expected !== undefined ? { expected_bytes: expected } : {}),
-					redirect_count: redirectCount,
-				},
-			});
-			const imageResponse = resource === "primary-image" || mime.startsWith("image/");
-			const maxBytes = imageResponse ? options.config.webfetch.media.response_bytes : options.config.webfetch.limits.response_bytes;
 			let lastUpdate = 0;
-			const body = await readLimitedResponseBody(response, {
-				maxBytes,
-				signal,
-				onProgress(receivedBytes) {
+			const onProgress = (received?: number) => {
+				if (received !== undefined) {
 					const now = Date.now();
 					if (now - lastUpdate < 500) return;
 					lastUpdate = now;
-					options.context.onUpdate?.({
-						content: `Downloading ${receivedBytes} bytes...`,
-						details: {
-							status: "progress",
-							phase: "downloading",
-							http_status: response.status,
-							received_bytes: receivedBytes,
-							...(expected !== undefined ? { expected_bytes: expected } : {}),
-						},
-					});
-				},
-			});
+				}
+				const bytes = received ?? expected;
+				options.context.onUpdate?.({
+					content: bytes !== undefined ? `Downloading ${bytes} bytes...` : "Downloading...",
+					details: {
+						status: "progress", phase: "downloading", http_status: response.status,
+						...(received !== undefined && { received_bytes: received }),
+						...(expected !== undefined && { expected_bytes: expected }),
+						...(received === undefined && { redirect_count: redirectCount }),
+					},
+				});
+			};
+			onProgress();
+			const imageResponse = resource === "primary-image" || mime.startsWith("image/");
+			const maxBytes = imageResponse ? options.config.webfetch.media.response_bytes : options.config.webfetch.limits.response_bytes;
+			const body = await readLimitedResponseBody(response, { maxBytes, signal, onProgress });
 			if (body.status === "failed") {
 				const code = body.code === "ABORTED" ? abortCode() : body.code;
-				return failure({ status: "failed", error: { code, message: body.message } }, response.status);
+				return failure(fetchFailure(code, body.message), response.status);
 			}
 			// 普通响应仍在正文读取成功后更新 Cookie，超限或下载失败不更新。
 			const cookieError = await saveCookies();

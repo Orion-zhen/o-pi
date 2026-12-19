@@ -39,6 +39,7 @@ const bridge: DesktopBridge = {
 	prepareDrop: (cwd, files) => invoke("drop", cwd, files.map((file) => webUtils.getPathForFile(file))),
 	markRead: (sessionId, completedAt) => ipcRenderer.send("gui:markRead", sessionId, completedAt),
 	chooseDirectory: () => invoke("directory"),
+	exportSession: (sessionId, format) => invoke("export", sessionId, format),
 	openExternal: (url) => invoke("external", url),
 	openFile: (cwd, path) => invoke("openFile", cwd, path),
 };

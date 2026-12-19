@@ -4,7 +4,6 @@ export interface UsageWindow {
 	label: string;
 	sectionLabel?: string;
 	usedPercent: number | undefined;
-	windowDurationMins: number | undefined;
 	resetsAt: string | undefined;
 }
 

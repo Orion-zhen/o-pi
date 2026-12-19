@@ -17,8 +17,9 @@ function sharedServers(projectTrusted: boolean) {
 	const actual = loadMcpConfig(options);
 	expect(expected.errors).toEqual([]);
 	expect(actual.errors).toEqual([]);
-	expect(actual.servers).toEqual(expected.servers.map(({ name, config, scope }) => ({ name, config, scope })));
-	return actual.servers;
+	const servers = actual.servers.map(({ name, config, scope }) => ({ name, config, scope }));
+	expect(servers).toEqual(expected.servers.map(({ name, config, scope }) => ({ name, config, scope })));
+	return servers;
 }
 
 it("mcp.json: Pi 新增 stdio 服务，opi 表单追加 HTTP 服务，Pi 修改后两端仍保留认证和工具规则", async () => {

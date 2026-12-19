@@ -30,7 +30,7 @@ export interface TextScanStats {
 	readonly skipped: GrepSkipCounts;
 }
 
-export interface ScannedCodeFile {
+interface ScannedCodeFile {
 	readonly path: string;
 	readonly size: number;
 	readonly document: CodeDocument | undefined;
@@ -45,7 +45,7 @@ export interface TextScanResult {
 	readonly scopeErrors: readonly GrepScopeError[];
 }
 
-export interface TextScannerContext {
+interface TextScannerContext {
 	readonly filesystem: WorkspaceFileSystem;
 	readonly operation: FsOperationContext;
 	readonly documents: GrepDocuments;

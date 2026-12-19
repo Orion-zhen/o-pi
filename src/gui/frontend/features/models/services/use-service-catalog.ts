@@ -50,7 +50,7 @@ export function useServiceCatalog({ id, session, savedConfig, config, disabled }
 	useEffect(() => {
 		if (canRetry && connection.status === "unchecked") void autoCheck();
 	}, [scope, canRetry, connection.status]);
-	return { connection, candidates, reloadRequired, draft, canRetry, retry };
+	return { connection, candidates, reloadRequired, canRetry, retry };
 }
 
 export type ServiceCatalogState = ReturnType<typeof useServiceCatalog>;

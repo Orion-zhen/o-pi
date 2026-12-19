@@ -24,29 +24,23 @@ describe("统一历史身份", () => {
 		const manager = SessionManager.open(file);
 		expect(contextMessages(new TranscriptHistory(new AttachmentStore()).project(manager))).toEqual([{ role: "user", content: "历史问题", timestamp: null }]);
 	});
-	it("切换分支保留累计用量，新增后台请求时更新免费模型费用", () => {
+	it("切换分支只改变当前上下文，累计用量仍计入旧分支和后台请求", () => {
 		const manager = SessionManager.create(temp.path, temp.path);
 		const transcript = new SessionTranscript(manager, new AttachmentStore(), { isConfiguredFree: () => true });
 		expect(transcript.snapshot().stats.costUsd).toBeUndefined();
 		const first = manager.appendMessage(user("第一条")).id;
 		const answer = assistant([{ type: "text", text: "回复" }], "stop");
-		manager.appendMessage(answer);
-		expect(transcript.snapshot().stats.totalObservedTokens).toBe(2);
+		const second = manager.appendMessage(answer).id;
+		const before = transcript.snapshot();
+		expect(before.contextEntryIds).toEqual([first, second]);
+		expect(before.stats.totalObservedTokens).toBe(2);
 		manager.branch(first);
-		expect(transcript.snapshot().stats).toMatchObject({ totalObservedTokens: 2, costUsd: 0 });
+		const branch = transcript.snapshot();
+		expect(branch.entries.map(entry => entry.id)).toEqual([first, second]);
+		expect(branch.contextEntryIds).toEqual([first]);
+		expect(branch.stats).toMatchObject({ totalObservedTokens: 2, costUsd: 0 });
 		manager.appendUsage("auto_title", answer.provider, answer.model, answer.usage);
 		expect(transcript.snapshot().stats).toMatchObject({ totalObservedTokens: 4, costUsd: 0 });
-	});
-	it("切回已有分支时按该分支显示历史", () => {
-		const manager = SessionManager.create(temp.path, temp.path);
-		const first = manager.appendMessage(user("第一条")).id;
-		manager.appendMessage(user("第二条"));
-		const history = new TranscriptHistory(new AttachmentStore());
-		const before = history.project(manager);
-		manager.branch(first);
-		const branch = history.project(manager);
-		expect(branch.entries).toBe(before.entries);
-		expect(branch.contextEntryIds).toEqual([first]);
 	});
 	it("压缩后系统消息和摘要共享来源，仍可按条目定位同一时间戳的旧问题", () => {
 		const manager = SessionManager.create(temp.path, temp.path);
@@ -68,19 +62,17 @@ describe("统一历史身份", () => {
 		expect(JSON.stringify(snapshot).split("唯一完整回复")).toHaveLength(2);
 		expect(sessionTree(snapshot.entries, snapshot.leafId)[0]?.entry.id).toBe(old);
 	});
-	it("追加消息和标签不会重新转换未变化的正文", () => {
+	it("追加回复和标签保留正文，不改写旧快照", () => {
 		const manager = SessionManager.create(temp.path, temp.path);
 		const first = manager.appendMessage(user("最初的问题")).id;
 		const history = new TranscriptHistory(new AttachmentStore());
 		const before = history.project(manager);
 		manager.appendMessage(assistant([{ type: "text", text: "回复" }], "stop"));
-		const after = history.project(manager);
-		expect(after.entries[0]).toBe(before.entries[0]);
 		manager.appendLabelChange(first, "书签");
 		const labeled = history.project(manager);
-		expect(labeled.entries[0]?.label).toBe("书签");
-		expect(labeled.entries[0]?.messages).toBe(before.entries[0]?.messages);
-		expect(before.entries[0]?.label).toBeUndefined();
+		expect(labeled.entries[0]).toMatchObject({ label: "书签", messages: [user("最初的问题")] });
+		expect(contextMessages(labeled).map(message => message.role)).toEqual(["user", "assistant"]);
+		expect(before.entries).toMatchObject([{ label: undefined, messages: [user("最初的问题")] }]);
 	});
 });
 

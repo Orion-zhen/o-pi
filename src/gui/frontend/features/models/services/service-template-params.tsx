@@ -35,7 +35,7 @@ export function ServiceTemplateParams({ label, value, defaultValue, disabled, ch
 		else change([name], undefined);
 	};
 
-	return <SettingsRow label={label} layout="wide" disabled={disabled || !present}
+	return <SettingsRow label={label} layout="wide" disabled={blocked}
 		reset={{ value: effective, defaultValue: inherited, apply: () => change([], undefined) }}>
 		<div className="service-template-params" role="group" aria-label={label}>
 			<div className="service-template-body"><AnimatePresence initial={false}>

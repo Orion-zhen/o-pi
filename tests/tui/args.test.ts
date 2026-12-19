@@ -16,7 +16,9 @@ it("通过 --ssh 打开远端主目录或指定路径", () => {
 });
 
 function runCli(...args: string[]) {
-	return spawnSync("bun", ["src/tui/main.ts", ...args], { encoding: "utf8" });
+	return spawnSync("bun", ["src/tui/main.ts", ...args], {
+		encoding: "utf8", timeout: 10_000, env: { ...process.env, PI_SUBAGENT_CHILD: undefined },
+	});
 }
 
 it("只在 Windows 上提供 --wsl 选项", () => {

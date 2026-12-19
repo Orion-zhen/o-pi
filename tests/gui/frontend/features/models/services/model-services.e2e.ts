@@ -435,6 +435,7 @@ test("模型 ID 输入筛选候选，也可直接添加自定义模型", async (
 		await expect.poll(() => requests.length).toBe(1);
 		await expect(badge).toHaveText("已连接");
 		await expect(service.getByRole("button", { name: "编辑服务 catalog", exact: true })).toHaveAttribute("aria-expanded", "false");
+		await expect(service.locator(':scope > [data-slot="collapsible-content"] > .collapse-content')).toBeHidden();
 		await badge.hover();
 		await expect(page.getByRole("tooltip")).toContainText("ms");
 		await service.getByRole("button", { name: "编辑服务 catalog", exact: true }).click();

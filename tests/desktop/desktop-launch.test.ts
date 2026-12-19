@@ -9,10 +9,16 @@ import { useTempDir } from "../helpers/lifecycle.ts";
 
 vi.mock("electron", async () => {
 	const { EventEmitter } = await import("node:events");
-	return { app: Object.assign(new EventEmitter(), { isPackaged: false, whenReady: async () => {} }) };
+	return { app: Object.assign(new EventEmitter(), { whenReady: async () => {} }) };
 });
 const argv = process.argv;
-beforeEach(() => { process.argv = ["electron", "app"]; });
+const open = vi.fn<(action: ClientAction) => Promise<void>>();
+const report = vi.fn();
+beforeEach(() => {
+	process.argv = ["electron"];
+	open.mockReset().mockResolvedValue(undefined);
+	report.mockClear();
+});
 afterEach(() => { process.argv = argv; app.removeAllListeners(); });
 const workspace = path.resolve("工作区 with spaces");
 const session = path.join(workspace, "task.jsonl");
@@ -20,11 +26,10 @@ const temp = useTempDir("opi-launch-");
 
 describe("Desktop 系统入口", () => {
 	it("冷启动等待后端，系统链接和第二实例依次导航并聚焦已有窗口", async () => {
-		process.argv = ["electron", "app", "--workspace", workspace];
+		process.argv = ["electron", "--workspace", workspace];
 		const first = Promise.withResolvers<void>();
-		const open = vi.fn<(action: ClientAction) => Promise<void>>().mockResolvedValue(undefined).mockReturnValueOnce(first.promise);
+		open.mockReturnValueOnce(first.promise);
 		const focus = vi.fn();
-		const report = vi.fn();
 		const launch = installDesktopLaunch(focus, report);
 		const preventDefault = vi.fn();
 		app.emit("open-url", { preventDefault }, "opi-desktop://session?id=second");
@@ -33,7 +38,7 @@ describe("Desktop 系统入口", () => {
 		expect(open).not.toHaveBeenCalled();
 		launch.ready(open);
 		await vi.waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith({ action: "workspace", path: workspace }));
-		app.emit("second-instance", {}, ["electron", "app", "--session", "task.jsonl"], workspace);
+		app.emit("second-instance", {}, ["electron", "--session", "task.jsonl"], workspace);
 		expect(focus).toHaveBeenCalledTimes(2);
 		expect(open).toHaveBeenCalledOnce();
 		first.resolve();
@@ -44,9 +49,7 @@ describe("Desktop 系统入口", () => {
 	});
 	it("启动参数与深链保留 SSH 路径原文，仅在外层系统链接解码一次", async () => {
 		const remote = "ssh://devbox/项目 %2F/app#1";
-		process.argv = ["electron", "app", "--workspace", remote];
-		const open = vi.fn<(action: ClientAction) => Promise<void>>().mockResolvedValue(undefined);
-		const report = vi.fn();
+		process.argv = ["electron", "--workspace", remote];
 		installDesktopLaunch(vi.fn(), report).ready(open);
 		app.emit("open-url", { preventDefault() {} }, `opi-desktop://workspace?path=${encodeURIComponent(remote)}`);
 		await vi.waitFor(() => expect(open.mock.calls).toEqual([[{ action: "workspace", path: remote }], [{ action: "workspace", path: remote }]]));
@@ -57,23 +60,17 @@ describe("Desktop 系统入口", () => {
 		const file = path.join(directory, "task.jsonl");
 		await mkdir(directory);
 		await writeFile(file, "");
-		process.argv = ["electron", "app", pathToFileURL(file).href];
-		const open = vi.fn<(action: ClientAction) => Promise<void>>().mockResolvedValue(undefined);
-		const report = vi.fn();
-		const launch = installDesktopLaunch(vi.fn(), report);
-		launch.ready(open);
+		process.argv = ["electron", pathToFileURL(file).href];
+		installDesktopLaunch(vi.fn(), report).ready(open);
 		app.emit("open-file", { preventDefault: vi.fn() }, directory);
-		app.emit("second-instance", {}, ["electron", "app", file], directory);
+		app.emit("second-instance", {}, ["electron", file], directory);
 		await vi.waitFor(() => expect(open.mock.calls).toEqual([
 			[{ action: "openSession", path: file }], [{ action: "workspace", path: directory }], [{ action: "openSession", path: file }],
 		]));
 		expect(report).not.toHaveBeenCalled();
 	});
 	it("外部链接拒绝命令、额外参数和相对路径，之后仍能打开合法目标", async () => {
-		const open = vi.fn<(action: ClientAction) => Promise<void>>().mockResolvedValue(undefined);
-		const report = vi.fn();
-		const launch = installDesktopLaunch(vi.fn(), report);
-		launch.ready(open);
+		installDesktopLaunch(vi.fn(), report).ready(open);
 		const invalid = ["opi-desktop://command?text=run", "opi-desktop://session?id=x&command=run", "opi-desktop://workspace?path=relative"];
 		for (const url of invalid) app.emit("open-url", { preventDefault: vi.fn() }, url);
 		app.emit("open-url", { preventDefault: vi.fn() }, `opi-desktop://workspace?path=${encodeURIComponent(workspace)}`);
@@ -84,12 +81,9 @@ describe("Desktop 系统入口", () => {
 		expect(report).toHaveBeenCalledTimes(invalid.length);
 	});
 	it("文件已删除导致导航失败后，第二实例仍可打开工作区", async () => {
-		const open = vi.fn<(action: ClientAction) => Promise<void>>().mockResolvedValue(undefined);
-		const report = vi.fn();
-		const launch = installDesktopLaunch(vi.fn(), report);
-		launch.ready(open);
+		installDesktopLaunch(vi.fn(), report).ready(open);
 		app.emit("open-file", { preventDefault: vi.fn() }, path.join(temp.path, "missing.jsonl"));
-		app.emit("second-instance", {}, ["electron", "app", "--workspace", "子目录"], workspace);
+		app.emit("second-instance", {}, ["electron", "--workspace", "子目录"], workspace);
 		await vi.waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith({ action: "workspace", path: path.join(workspace, "子目录") }));
 		expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: "ENOENT" }));
 	});

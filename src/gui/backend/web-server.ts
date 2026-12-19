@@ -12,7 +12,7 @@ import { controlSchema } from "../shared/protocol/connection.ts";
 import { WEB_SERVER_RESTARTED } from "../shared/protocol/sync.ts";
 import { connectGuiClient } from "./channel.ts";
 import { compile } from "@earendil-works/pi-schema";
-import { fileResourceResponse } from "./workspace/file-resource.ts";
+import { fileResourceResponse, isFileMethod } from "./workspace/file-resource.ts";
 import { assetEncodings, hashedAsset, readAsset } from "./web-assets.ts";
 import { pipeline } from "node:stream/promises";
 
@@ -66,6 +66,7 @@ export async function startWebServer(
 			if (url.pathname === "/api/file") {
 				const client = clients.get(url.searchParams.get("client") ?? "");
 				if (!client || request.headers["sec-fetch-site"] === "cross-site") return response.writeHead(403).end();
+				if (!isFileMethod(request.method)) return response.writeHead(405).end();
 				const token = url.searchParams.get("token") ?? "";
 				const controller = new AbortController();
 				const abort = () => controller.abort();
@@ -74,7 +75,7 @@ export async function startWebServer(
 					const resource = await client.openFileResource(token, controller.signal);
 					const headers = new Headers();
 					if (request.headers.range) headers.set("range", request.headers.range);
-					const result = await fileResourceResponse(resource, new Request(url, { method: request.method ?? "GET", headers, signal: controller.signal }),
+					const result = await fileResourceResponse(resource, new Request(url, { method: request.method, headers, signal: controller.signal }),
 						(position, length, signal) => client.readResourceBlock(token, position, length, signal));
 					result.headers.forEach((value, key) => response.setHeader(key, value));
 					response.writeHead(result.status);
@@ -84,7 +85,7 @@ export async function startWebServer(
 				return;
 			}
 			if (url.pathname.startsWith("/api/")) return response.writeHead(404).end();
-			if (request.method !== "GET" && request.method !== "HEAD") return response.writeHead(405).end();
+			if (!isFileMethod(request.method)) return response.writeHead(405).end();
 			const relative = decodeURIComponent(url.pathname).slice(1) || "index.html";
 			const target = path.resolve(options.assets, relative);
 			const check = path.relative(options.assets, target);

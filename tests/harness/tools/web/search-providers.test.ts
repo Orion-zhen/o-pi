@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { webSearchStructuredOutput } from "../../../../src/harness/tools/web/search/structured-output.ts";
 import { httpResponse } from "../../../helpers/http.ts";
-import { useWebSearch } from "./search-fixture.ts";
+import { apiResponse, useWebSearch } from "./search-fixture.ts";
 
 const fixture = useWebSearch();
 const passage = "  WidgetError v2.4\n\t保留代码缩进和全部内容。\n".repeat(80);
@@ -26,31 +25,24 @@ describe("搜索提供方 HTTP 适配", () => {
 			fields: { snippet: passage }, snippet: passage },
 	] as const)("$id 将查询映射到请求，并完整返回片段", async ({ id, method, headers, params, fields, snippet }) => {
 		const { config, runtime, fetchImpl } = fixture;
-		config.websearch.brave_api.enabled = false;
-		Object.assign(config.websearch[id], { enabled: true, api_key: "test-key", max_results: 20 });
-		config.websearch.include_domains = ["docs.example"];
-		config.websearch.exclude_domains = ["blocked.example"];
+		fixture.selectApi(id).max_results = 20;
+		config.include_domains = ["docs.example"];
+		config.exclude_domains = ["blocked.example"];
 		const rows = [{ title: "WidgetError reference", url: "https://example.com/docs", ...fields }];
-		fetchImpl.mockResolvedValue(httpResponse(200, JSON.stringify(id === "brave_api" ? { grounding: { generic: rows } } : { results: rows })));
+		fetchImpl.mockResolvedValue(apiResponse(id, rows));
 		const result = await runtime.search({ query, limit: 20 }, {});
-		expect(fetchImpl).toHaveBeenCalledOnce();
-		const request = fetchImpl.mock.calls[0];
-		if (request === undefined) throw new Error("missing HTTP request");
-		const [url, init] = request;
-		expect(`${url.origin}${url.pathname}`).toBe(new URL(config.websearch[id].endpoint).href);
+		const [url, init] = fixture.singleRequest();
+		expect(`${url.origin}${url.pathname}`).toBe(new URL(config[id].endpoint).href);
 		expect(init).toMatchObject({ method, headers, redirect: "manual" });
 		expect(method === "GET" ? Object.fromEntries(url.searchParams) : JSON.parse(init.body ?? "null")).toEqual(params);
-		expect(result.details).toMatchObject({ status: "success", providers: [id], results: [{ title: "WidgetError reference", snippet }] });
-		if (result.details.status !== "success") throw new Error(result.details.error.message);
+		expect(result.details).toMatchObject({ status: "success", providers: [id], results: [{ title: "WidgetError reference", url: "https://example.com/docs", snippet }] });
 		expect(result.content).toContain(snippet);
-		expect(webSearchStructuredOutput(result.details)).toEqual({ results: [{ title: "WidgetError reference", url: "https://example.com/docs", snippet }] });
 	});
 
 	it("唯一可用的提供方返回空列表时，记录请求成功但没有搜索结果", async () => {
-		const { config, runtime, fetchImpl } = fixture;
-		config.websearch.brave_api.enabled = false;
-		Object.assign(config.websearch.exa_api, { enabled: true, api_key: "test-key" });
-		fetchImpl.mockResolvedValue(httpResponse(200, '{"results":[]}'));
+		const { runtime, fetchImpl } = fixture;
+		fixture.selectApi("exa_api");
+		fetchImpl.mockResolvedValue(apiResponse("exa_api", []));
 		await expect(runtime.search({ query: "pi" }, {})).resolves.toMatchObject({ details: {
 			status: "failed", error: { code: "NO_PROVIDER_AVAILABLE" }, attempts: [{ provider: "exa_api", status: "success", result_count: 0 }],
 		} });

@@ -1,20 +1,30 @@
 import { expect, it } from "vitest";
-import { providerConfig } from "../fixtures.ts";
-import { saveModelService, startModelSession } from "../session-fixture.ts";
+import { providerConfig, saveModelService } from "../fixtures.ts";
+import { startModelSession } from "../session-fixture.ts";
 import { useModelServicesTestSetup } from "../test-support.ts";
 
 const temp = useModelServicesTestSetup();
 
-it("切回模型和回到旧分支时恢复各自的思考等级，重载后遵循新的模型能力", async () => {
-	const runtime = await startModelSession(temp.path, providerConfig({ models: [
-		{ id: "m", reasoning: true },
-		{ id: "other", reasoning: true, defaultThinkingLevel: "low" },
-	] }));
+it("首次切换应用模型默认值和覆盖，切回模型或旧分支恢复选择，重载后遵循新能力", async () => {
+	const runtime = await startModelSession(temp.path, providerConfig({
+		models: [
+			{ id: "m", reasoning: true },
+			{ id: "other", reasoning: true, defaultThinkingLevel: "low" },
+			{ id: "overridden", reasoning: true, defaultThinkingLevel: "low" },
+		],
+		modelOverrides: { overridden: { defaultThinkingLevel: "minimal" } },
+	}));
 	const { session } = runtime;
 	try {
 		const original = session.model;
-		const other = runtime.session.modelRuntime.getModel("gateway", "other");
-		if (!original || !other) throw new Error("缺少测试模型");
+		const other = session.modelRuntime.getModel("gateway", "other");
+		const overridden = session.modelRuntime.getModel("gateway", "overridden");
+		if (!original || !other || !overridden) throw new Error("缺少测试模型");
+		expect(session.thinkingLevel).toBe("off");
+		await session.setModel(overridden);
+		expect(session.thinkingLevel).toBe("minimal");
+		await session.setModel(original);
+		expect(session.thinkingLevel).toBe("off");
 		session.setThinkingLevel("high");
 		const question = session.sessionManager.appendMessage({ role: "user", content: "旧分支问题", timestamp: 1 });
 		await session.setModel(other);

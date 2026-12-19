@@ -4,14 +4,13 @@ import type { Dispatcher } from "undici";
 
 import { hostServices } from "../../../platform/process/host-services.ts";
 import type { WebToolsConfig } from "../config-types.ts";
-import { createSecureLookup, resolveAllowedAddresses, type SecureLookupOptions } from "./network-policy.ts";
+import { createSecureLookup, lookupError, resolveAllowedAddresses } from "./network-policy.ts";
+import type { PrivateNetworkGrant } from "./private-network-grant.ts";
+import { stripIpv6Brackets } from "./url-utils.ts";
 
-type UndiciNetworkModule = Pick<typeof import("undici"), "Agent" | "ProxyAgent" | "interceptors">;
 type NetworkConfig = WebToolsConfig["network"];
 
 const TARGET_DNS_TTL_MS = 10_000;
-
-export type NetworkDispatcherOptions = SecureLookupOptions;
 
 export async function resolveWebProxy(url: URL, proxy: NetworkConfig["proxy"], signal?: AbortSignal): Promise<NetworkConfig["proxy"]> {
 	if (proxy.enabled || !hostServices) return proxy;
@@ -23,23 +22,24 @@ export async function resolveWebProxy(url: URL, proxy: NetworkConfig["proxy"], s
 /** 按完整网络配置创建一个可安全直连或代理的共享 dispatcher。 */
 export function createNetworkDispatcher(
 	network: NetworkConfig,
-	undici: UndiciNetworkModule,
-	options: NetworkDispatcherOptions = {},
+	undici: typeof import("undici"),
+	grant?: PrivateNetworkGrant,
 ): Dispatcher {
-	const allowedFakeIpRanges = [...network.fake_ip_ranges];
+	const options = { allowedFakeIpRanges: [...network.fake_ip_ranges], grant };
 	if (!network.proxy.enabled) {
-		return new undici.Agent({
-			connect: {
-				lookup: createSecureLookup({ ...options, allowedFakeIpRanges }),
-			},
-		});
+		const lookup = createSecureLookup(options);
+		return new undici.Agent({ connect: { lookup } });
 	}
 
-	const secureTargetDns = createSecureTargetDnsInterceptor(
-		undici,
-		allowedFakeIpRanges,
-		options,
-	);
+	const secureTargetDns = undici.interceptors.dns({
+		maxTTL: TARGET_DNS_TTL_MS,
+		lookup(origin, _options, callback) {
+			void resolveAllowedAddresses(origin.hostname, options).then(
+				(addresses) => callback(null, addresses.map(address => ({ ...address, ttl: TARGET_DNS_TTL_MS }))),
+				(error: unknown) => callback(lookupError(error), []),
+			);
+		},
+	});
 	return new undici.Agent({
 		factory(origin) {
 			const target = new URL(origin);
@@ -71,31 +71,6 @@ function selectProxyUrl(protocol: string, proxy: NetworkConfig["proxy"]): string
 }
 
 function targetServername(hostname: string): string | undefined {
-	const unwrapped = hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
+	const unwrapped = stripIpv6Brackets(hostname);
 	return isIP(unwrapped) === 0 ? unwrapped : undefined;
-}
-
-function createSecureTargetDnsInterceptor(
-	undici: UndiciNetworkModule,
-	allowedFakeIpRanges: readonly string[],
-	options: NetworkDispatcherOptions,
-): Dispatcher.DispatcherComposeInterceptor {
-	return undici.interceptors.dns({
-		maxTTL: TARGET_DNS_TTL_MS,
-		lookup(origin, _options, callback) {
-			void resolveAllowedAddresses(origin.hostname, {
-				...options,
-				allowedFakeIpRanges,
-			}).then(
-				(addresses) => callback(null, addresses.map((address) => ({ ...address, ttl: TARGET_DNS_TTL_MS }))),
-				(error: unknown) => callback(proxyLookupError(error), []),
-			);
-		},
-	});
-}
-
-function proxyLookupError(error: unknown): NodeJS.ErrnoException {
-	const result: NodeJS.ErrnoException = new Error(error instanceof Error ? error.message : String(error));
-	result.code = error instanceof Error && error.name === "BLOCKED_ADDRESS" ? "EACCES" : "ENOTFOUND";
-	return result;
 }

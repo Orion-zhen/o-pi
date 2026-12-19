@@ -7,7 +7,7 @@ import {
 	isContextOverflow, isRecoverableLength, isRetryableAssistantError,
 } from "@earendil-works/pi-ai/compat";
 import { formatNoModelSelectedMessage } from "../models/auth/guidance.ts";
-import { contextUsage, estimateContextTokens, calculateContextTokens, estimateProjectedContextTokens } from "../context/budget.ts";
+import { contextUsage, estimateProjectedContextTokens } from "../context/budget.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import type { SessionEntry, SessionProjection } from "./history/types.ts";
 import type { SummaryRequest } from "../context/compaction/summary.ts";
@@ -77,8 +77,9 @@ export class SessionRecovery {
 		if (!model || model.contextWindow <= 0) return projection.messages;
 		const settings = settingsManager.getCompactionSettings(model);
 		if (!settings.enabled || estimateProjectedContextTokens(projection) <= model.contextWindow - settings.reserveTokens) return projection.messages;
-		await this.runAutoCompaction("threshold", model, prepareCompaction(projection, settings));
-		return sessionManager.buildSessionProjection().messages;
+		const compacted = await this.runAutoCompaction("threshold", model, prepareCompaction(projection, settings));
+		// 压缩已刷新会话投影。SDK 会分别向回合上下文和会话状态追加排队消息。
+		return compacted ? this.session.messages.slice() : projection.messages;
 	}
 
 	private retryOptions(message: AssistantMessage) {
@@ -154,8 +155,7 @@ export class SessionRecovery {
 		signal.throwIfAborted();
 		const result = await compact(preparation, this.summaryRequest(task, model, customInstructions));
 		signal.throwIfAborted();
-		const entry = this.session.sessionManager.appendCompaction(result);
-		this.session.emit({ type: "entry_appended", entry });
+		this.session.emitEntry(this.session.sessionManager.appendCompaction(result));
 		this.session.refreshContext();
 	}
 
@@ -214,15 +214,8 @@ export class SessionRecovery {
 			return this.runAutoCompaction("overflow", model, prepareCompaction(retained, settings));
 		}
 
-		let contextTokens = message.usage ? calculateContextTokens(message.usage) : 0;
-		if (projection.entries.some(entry => entry.sourceEntry.type === "context_edit")) {
-			contextTokens = estimateProjectedContextTokens(projection);
-		} else if (message.stopReason === "error" || contextTokens === 0) {
-			const estimate = estimateContextTokens(this.session.messages);
-			if (compactionEntry && estimate.lastUsage && estimate.lastUsage.timestamp <= Date.parse(compactionEntry.timestamp)) return false;
-			contextTokens = estimate.tokens;
-		}
-		if (contextTokens > model.contextWindow - settings.reserveTokens) {
+		const { tokens } = contextUsage(projection, model.contextWindow);
+		if (tokens !== null && tokens > model.contextWindow - settings.reserveTokens) {
 			await this.runAutoCompaction("threshold", model, prepareCompaction(projection, settings));
 		}
 		return false;
@@ -314,12 +307,6 @@ export class SessionRecovery {
 		targetId: string,
 		options: { summarize: boolean; customInstructions?: string; replaceInstructions?: boolean },
 	): Promise<string | undefined> {
-		if (this.session.isStreaming || this.session.preparingInputs > 0) {
-			throw new Error("Wait for the current response to finish before navigating the session tree.");
-		}
-		if (this.isCompacting) {
-			throw new Error("Wait for the current compaction or tree navigation to finish before navigating the session tree.");
-		}
 		const { sessionManager, model, settingsManager } = this.session;
 		const oldLeafId = sessionManager.getLeafId();
 		const target = sessionManager.getEntry(targetId);
@@ -339,8 +326,7 @@ export class SessionRecovery {
 					reserveTokens: settingsManager.session.value.branch_summary.reserve_tokens,
 				});
 				task.controller.signal.throwIfAborted();
-				const entry = sessionManager.branchWithSummary(newLeafId, result);
-				this.session.emit({ type: "entry_appended", entry });
+				this.session.emitEntry(sessionManager.branchWithSummary(newLeafId, result));
 			} catch (error) {
 				if (task.controller.signal.aborted) return;
 				throw error;
@@ -351,9 +337,8 @@ export class SessionRecovery {
 			sessionManager.branch(newLeafId);
 		}
 		const { branch } = this.session.refreshContext();
-		this.session.mcp.current?.selection.restore(branch);
-		this.session.thinkingPreferences.restore(branch);
 		this.session.selection.restore(branch);
+		this.session.thinkingPreferences.restore(branch);
 		return editorText;
 	}
 

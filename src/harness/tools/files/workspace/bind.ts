@@ -18,12 +18,11 @@ export function bindFileWorkspace(routes: FileRoutes) {
 
 	async function withConfig<T>(ctx: FileContext, target: FileEndpoint, cwd: string, signal: AbortSignal | undefined,
 		run: (options: FileToolsHostOpenOptions) => Promise<ToolOutcome<T>>): Promise<ToolOutcome<T>> {
-		const sessionId = ctx.sessionManager.getSessionId();
 		const config = await configProvider.load(target === host ? workspace.location.configProject(ctx) : undefined);
 		if (disposed) return fileToolsClosed();
 		if (signal?.aborted) return operationAborted();
 		if (isFailed(config)) return config;
-		return run({ cwd, sessionId, config, ...(signal && { signal }) });
+		return run({ cwd, config, ...(signal && { signal }) });
 	}
 
 	return {
@@ -35,7 +34,7 @@ export function bindFileWorkspace(routes: FileRoutes) {
 			return withConfig(ctx, route.host, route.cwd, signal, options => route.host.execute(call, { ...options, pathAccess: route.pathAccess }, mutation));
 		},
 		async beginMutation(id: string, ctx: FileContext) {
-			if (ctx.signal?.aborted || !host.mayTrackMutation(ctx.sessionManager.getSessionId())) return;
+			if (ctx.signal?.aborted || !host.mayTrackMutation()) return;
 			await withConfig(ctx, host, workspace.location.cwd(ctx), ctx.signal, options => host.beginMutation(id, options));
 		},
 		endMutation: host.endMutation.bind(host),

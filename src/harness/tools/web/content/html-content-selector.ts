@@ -2,9 +2,10 @@ import { isProbablyReaderable, Readability } from "@mozilla/readability";
 
 import type { HtmlReadabilityOptions } from "./types.ts";
 import type { PageAnalysis } from "./html-page-analyzer.ts";
-import { comparableText, normalizeText } from "./html-values.ts";
+import { comparableText, normalizeText, uniqueHeading } from "./html-values.ts";
 
 type HtmlTextSource = "readability" | "semantic" | "body";
+type ContentQuality = ReturnType<typeof analyzeQuality>;
 
 interface SelectedHtmlContent {
 	source: HtmlTextSource;
@@ -13,64 +14,17 @@ interface SelectedHtmlContent {
 	blockCount: number;
 }
 
-interface ContentQuality {
-	textLength: number;
-	linkDensity: number;
-	shortLinkListRatio: number;
-	headingCount: number;
-	paragraphCount: number;
-	blockCount: number;
-	codeCount: number;
-	tableCount: number;
-	mediaCount: number;
-	formCount: number;
-	noiseRatio: number;
-	hasPrimaryTitle: boolean;
-	title?: string;
-}
-
 const SEMANTIC_SELECTOR = 'main, [role="main"], article, [itemprop="articleBody"]';
+const FORM_SELECTOR = "form, input, select, textarea, button";
 const OUTPUT_NOISE_SELECTOR = [
-	"header",
-	"nav",
-	"footer",
-	"aside",
-	"form",
-	"input",
-	"select",
-	"textarea",
-	"button",
-	'[role="navigation"]',
-	'[role="complementary"]',
-	'[role="button"]',
-	'[role="menu"]',
-	'[role="menuitem"]',
-	'[role="listbox"]',
-	'[role="option"]',
-	'[role="combobox"]',
-	'[role="search"]',
-	'[role="toolbar"]',
-	'[role="tablist"]',
-	"[aria-haspopup]",
-	"[placeholder]",
-	'[contenteditable="true"]',
-	'[slot="tooltip-content"]',
-	'[slot="dropdown-items"]',
-	'[slot="selected-item"]',
-	'[slot*="sort"]',
-	'[class*="recommend"]',
-	'[id*="recommend"]',
-	'[class*="related"]',
-	'[id*="related"]',
-	'[class*="sidebar"]',
-	'[id*="sidebar"]',
-	'[class*="trending"]',
-	'[id*="trending"]',
+	"header, nav, footer, aside", FORM_SELECTOR,
+	...["navigation", "complementary", "button", "menu", "menuitem", "listbox", "option", "combobox", "search", "toolbar", "tablist"]
+		.map(role => `[role="${role}"]`),
+	'[aria-haspopup], [placeholder], [contenteditable="true"]',
+	'[slot="tooltip-content"], [slot="dropdown-items"], [slot="selected-item"], [slot*="sort"]',
+	...["recommend", "related", "sidebar", "trending"].map(name => `[class*="${name}"], [id*="${name}"]`),
 ].join(", ");
-const QUALITY_STRUCTURE_SELECTOR = [
-	"a", "li", "h1", "h2", "h3", "h4", "h5", "h6", "p", "pre", "code", "table",
-	"img", "picture", "video", "audio", "form", "input", "select", "textarea", "button",
-].join(", ");
+const QUALITY_STRUCTURE_SELECTOR = `a, li, h1, h2, h3, h4, h5, h6, p, pre, code, table, img, picture, video, audio, ${FORM_SELECTOR}`;
 
 /** 依次尝试 Readability、语义根和 body。返回空时调用方使用结构化正文或页面元数据。 */
 export function selectHtmlContent(
@@ -99,12 +53,12 @@ export function selectHtmlContent(
 	const input = syntheticReadabilityDocument(document, focused?.root ?? document.body, documentTitle);
 	const readable = selectReadable(input, options.charThreshold, heading, maxReadableLength);
 	if (readable) return readable;
-	if (semantic) return finishSelection("semantic", semantic.root, semantic.quality, semantic.quality.title);
+	if (semantic) return finishSelection("semantic", semantic.root, semantic.quality);
 	if (textCandidates.length) return;
 
 	const quality = analyzeQuality(document.body, heading);
 	if ((metadata.title || metadata.description) && !passesQuality(quality, "body")) return;
-	return finishSelection("body", document.body, quality, quality.title);
+	return finishSelection("body", document.body, quality);
 }
 
 function selectReadable(
@@ -122,7 +76,7 @@ function selectReadable(
 	if (!readable?.content?.hasChildNodes()) return;
 	const quality = analyzeQuality(readable.content, heading);
 	if (quality.textLength > maxLength || !passesQuality(quality, "readability")) return;
-	return finishSelection("readability", readable.content, quality, normalizeText(readable.title));
+	return finishSelection("readability", readable.content, { blockCount: quality.blockCount, title: normalizeText(readable.title) });
 }
 
 function syntheticReadabilityDocument(document: Document, candidateRoot: Element, documentTitle: string | undefined): Document {
@@ -135,32 +89,24 @@ function syntheticReadabilityDocument(document: Document, candidateRoot: Element
 		head.append(titleNode);
 	}
 	const body = synthetic.createElement("body");
-	if (candidateRoot === document.body) {
-		for (const child of candidateRoot.childNodes) body.append(child.cloneNode(true));
-	} else {
-		body.append(candidateRoot.cloneNode(true));
-	}
+	const children = candidateRoot === document.body ? candidateRoot.childNodes : [candidateRoot];
+	for (const child of children) body.append(child.cloneNode(true));
 	html.append(head, body);
 	synthetic.append(html);
 	return synthetic;
 }
 
-function finishSelection(
-	source: HtmlTextSource,
-	root: Element,
-	quality: ContentQuality,
-	title: string | undefined,
-): SelectedHtmlContent {
+function finishSelection(source: HtmlTextSource, root: Element, { title, blockCount }: Pick<ContentQuality, "title" | "blockCount">): SelectedHtmlContent {
 	removeHtmlOutputNoise(root);
-	return { source, root, title, blockCount: quality.blockCount };
+	return { source, root, title, blockCount };
 }
 
-function analyzeQuality(root: Element, primaryTitle: string | undefined): ContentQuality {
+function analyzeQuality(root: Element, primaryTitle: string | undefined) {
 	const text = normalizedText(root);
 	const textLength = text.length;
-	const links: Element[] = [];
-	const listItems: Element[] = [];
-	const h1Titles: string[] = [];
+	const linkedTextByListItem = new Map<Element, number>();
+	const headings: Element[] = [];
+	let linkTextLength = 0;
 	let headingCount = 0;
 	let paragraphCount = 0;
 	let codeCount = 0;
@@ -169,70 +115,51 @@ function analyzeQuality(root: Element, primaryTitle: string | undefined): Conten
 	let formCount = 0;
 	for (const element of root.querySelectorAll(QUALITY_STRUCTURE_SELECTOR)) {
 		const tag = element.localName;
-		if (tag === "a") links.push(element);
-		else if (tag === "li") listItems.push(element);
-		else if (/^h[1-6]$/u.test(tag)) {
-			headingCount += 1;
-			if (tag === "h1") {
-				const title = normalizeText(element.textContent);
-				if (title !== undefined) h1Titles.push(title);
+		if (tag === "li") linkedTextByListItem.set(element, 0);
+		else if (tag === "a") {
+			const length = normalizedText(element).length;
+			linkTextLength += length;
+			// 文档顺序保证所有祖先 li 已登记，嵌套列表逐层累计链接文字。
+			for (let parent = element.parentElement; parent && parent !== root; parent = parent.parentElement) {
+				const linked = linkedTextByListItem.get(parent);
+				if (linked !== undefined) linkedTextByListItem.set(parent, linked + length);
 			}
-		}
-		else if (tag === "p") paragraphCount += 1;
-		else if (tag === "pre" || tag === "code") codeCount += 1;
-		else if (tag === "table") tableCount += 1;
-		else if (tag === "img" || tag === "picture" || tag === "video" || tag === "audio") mediaCount += 1;
-		else formCount += 1;
+		} else if (/^h[1-6]$/u.test(tag)) {
+			headingCount++;
+			if (tag === "h1") headings.push(element);
+		} else if (tag === "p") paragraphCount++;
+		else if (tag === "pre" || tag === "code") codeCount++;
+		else if (tag === "table") tableCount++;
+		else if (tag === "img" || tag === "picture" || tag === "video" || tag === "audio") mediaCount++;
+		else formCount++;
 	}
 
-	let linkTextLength = 0;
-	const linkedTextByListItem = new Map<Element, number>();
-	const listItemSet = new Set(listItems);
-	for (const link of links) {
-		const length = normalizedText(link).length;
-		linkTextLength += length;
-		let parent = link.parentElement;
-		while (parent !== null && parent !== root) {
-			if (listItemSet.has(parent)) linkedTextByListItem.set(parent, (linkedTextByListItem.get(parent) ?? 0) + length);
-			parent = parent.parentElement;
-		}
-	}
-	const shortLinkItems = listItems.filter((item) => {
+	let shortLinkItems = 0;
+	for (const [item, linked] of linkedTextByListItem) {
+		if (!linked) continue;
 		const length = normalizedText(item).length;
-		return length > 0 && length <= 100 && (linkedTextByListItem.get(item) ?? 0) / length >= 0.6;
-	}).length;
-	const noiseLength = topLevelNoiseNodes(root)
-		.reduce((sum, node) => sum + normalizedText(node).length, 0);
+		if (length > 0 && length <= 100 && linked / length >= 0.6) shortLinkItems++;
+	}
 	const comparableTitle = comparableText(primaryTitle);
 	return {
 		textLength,
 		linkDensity: textLength === 0 ? 0 : Math.min(1, linkTextLength / textLength),
-		shortLinkListRatio: listItems.length === 0 ? 0 : shortLinkItems / listItems.length,
-		headingCount,
-		paragraphCount,
+		shortLinkListRatio: linkedTextByListItem.size ? shortLinkItems / linkedTextByListItem.size : 0,
+		headingCount, paragraphCount, codeCount, tableCount, mediaCount, formCount,
 		blockCount: paragraphCount + codeCount + tableCount,
-		codeCount,
-		tableCount,
-		mediaCount,
-		formCount,
-		noiseRatio: textLength === 0 ? 0 : Math.min(1, noiseLength / textLength),
-		hasPrimaryTitle: comparableTitle.length === 0 || comparableText(text).includes(comparableTitle),
-		...(h1Titles.length === 1 ? { title: h1Titles[0] } : {}),
+		noiseRatio: textLength === 0 ? 0 : Math.min(1, noiseTextLength(root) / textLength),
+		hasPrimaryTitle: !comparableTitle || comparableText(text).includes(comparableTitle),
+		title: uniqueHeading(headings),
 	};
 }
 
 function passesQuality(quality: ContentQuality, source: HtmlTextSource): boolean {
-	if (!quality.hasPrimaryTitle) return false;
-	const { blockCount } = quality;
-	const titleOrMedia = quality.headingCount > 0 || quality.mediaCount > 0;
-	if (quality.textLength === 0 && quality.mediaCount === 0) return false;
-	if (quality.noiseRatio >= 0.5) return false;
-	if (quality.formCount > 2 && blockCount === 0) return false;
-	if (quality.linkDensity > 0.55 && quality.paragraphCount < 3) return false;
-	if (quality.shortLinkListRatio > 0.6 && quality.paragraphCount < 3) return false;
-	if (source === "readability") return quality.textLength >= 120 || blockCount >= 2;
-	if (source === "semantic") return quality.textLength >= 40 || blockCount > 0 || titleOrMedia;
-	return quality.textLength >= 80 || blockCount > 0 || titleOrMedia;
+	const { textLength, blockCount, mediaCount, headingCount } = quality;
+	if (!quality.hasPrimaryTitle || (!textLength && !mediaCount)) return false;
+	if (quality.noiseRatio >= 0.5 || (quality.formCount > 2 && !blockCount)) return false;
+	if (quality.paragraphCount < 3 && (quality.linkDensity > 0.55 || quality.shortLinkListRatio > 0.6)) return false;
+	if (source === "readability") return textLength >= 120 || blockCount >= 2;
+	return textLength >= (source === "semantic" ? 40 : 80) || blockCount > 0 || headingCount > 0 || mediaCount > 0;
 }
 
 function qualityScore(quality: ContentQuality): number {
@@ -247,17 +174,15 @@ function qualityScore(quality: ContentQuality): number {
 		- quality.noiseRatio * 3_000;
 }
 
-function topLevelNoiseNodes(root: Element): Element[] {
-	const nodes = [...root.querySelectorAll(OUTPUT_NOISE_SELECTOR)];
-	const noise = new Set(nodes);
-	return nodes.filter((node) => {
+function noiseTextLength(root: Element): number {
+	const noise = new Set(root.querySelectorAll(OUTPUT_NOISE_SELECTOR));
+	let length = 0;
+	for (const node of noise) {
 		let parent = node.parentElement;
-		while (parent !== null && parent !== root) {
-			if (noise.has(parent)) return false;
-			parent = parent.parentElement;
-		}
-		return true;
-	});
+		while (parent && parent !== root && !noise.has(parent)) parent = parent.parentElement;
+		if (!parent || parent === root) length += normalizedText(node).length;
+	}
+	return length;
 }
 
 export function removeHtmlOutputNoise(root: Element): void {

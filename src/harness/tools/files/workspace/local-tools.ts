@@ -62,14 +62,14 @@ export class WorkspaceFileTools extends LocalFileTools {
 	override async execute<C extends FileCall>(call: C, options: FileToolsHostOpenOptions, mutation?: FileMutation) {
 		const batch = mutation && this.batches.invocation(mutation.id);
 		try { return await super.execute(call, options, mutation, batch); }
-		finally { batch?.settle(); }
+		finally { batch?.finish(); }
 	}
 
 	async beginMutation(id: string, options: FileToolsHostOpenOptions): Promise<boolean> {
 		const opened = await this.open(options);
 		if (isFailed(opened)) return false;
 		try {
-			const scope = await createSessionMutationScope(opened, this.sessionObservations(options.sessionId));
+			const scope = await createSessionMutationScope(opened, this.sessionObservations());
 			if (this.disposed) { scope.dispose(); return false; }
 			this.mutations.set(id, scope);
 			return true;

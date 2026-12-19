@@ -9,7 +9,7 @@ import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import WebSocket from "ws";
 import { AppHost } from "../../../src/host/app-host.ts";
-import type { AppClient } from "../../../src/host/client.ts";
+import { AppClient } from "../../../src/host/client.ts";
 import { startWebServer } from "../../../src/gui/backend/web-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts";
@@ -42,9 +42,7 @@ async function connect(url: string) {
 		}
 	});
 	await once(ws, "open");
-	await expect.poll(() => events.some((event) => event.type === "client")).toBe(true);
-	const ready = events.find((event) => event.type === "client");
-	if (!ready || ready.type !== "client") throw new Error("缺少连接标识");
+	const ready = await vi.waitUntil(() => events.find(event => event.type === "client"));
 	return { ws, events, id: ready.id };
 }
 
@@ -140,19 +138,30 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		};
 		const source = await preview();
 		expect(await preview()).toBe(source);
-		const range = await fetch(`${server.url}${source}`, { headers: { Range: "bytes=0-7" } });
+		const open = vi.spyOn(AppClient.prototype, "openFileResource");
+		onTestFinished(() => open.mockRestore());
+		const url = `${server.url}${source}`;
+		expect((await fetch(`${server.url}/api/file`, { method: "POST" })).status).toBe(403);
+		expect((await fetch(url, { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
+		expect((await fetch(`${server.url}/api/file?client=${peer.id}`, { method: "POST" })).status).toBe(405);
+		expect((await fetch(url, { method: "POST" })).status).toBe(405);
+		expect(open).not.toHaveBeenCalled();
+		const head = await fetch(url, { method: "HEAD" });
+		expect(head.status).toBe(200);
+		expect(head.body).toBeNull();
+		const range = await fetch(url, { headers: { Range: "bytes=0-7" } });
 		expect(range.status).toBe(206);
 		expect(range.headers.get("content-length")).toBe("8");
 		expect(await range.text()).toMatch(/^%PDF-/);
 		const wrongClient = new URL(source, server.url);
 		wrongClient.searchParams.set("client", local.id);
 		expect((await fetch(wrongClient)).status).toBe(403);
-		expect((await fetch(`${server.url}${source}`, { headers: { "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
+		expect((await fetch(url, { headers: { "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
 		await writeFile(file, "%PDF-1.7\nchanged\n");
-		expect((await fetch(`${server.url}${source}`)).status).toBe(409);
+		expect((await fetch(url)).status).toBe(409);
 		expect(await preview()).not.toBe(source);
 		peer.ws.close(); await once(peer.ws, "close");
-		await expect.poll(async () => (await fetch(`${server.url}${source}`)).status).toBe(403);
+		await expect.poll(async () => (await fetch(url)).status).toBe(403);
 	});
 
 	it("允许未加密的局域网监听", async () => {
@@ -161,12 +170,11 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 			const url = lan.url.replace("0.0.0.0", "127.0.0.1");
 			const client = await connect(url);
 			expect((await fetch(url)).status).toBe(200);
-			const response = await fetch(`${url}/api/action`, {
-				method: "POST", headers: { ...headers(), Origin: url, "X-Opi-Client": client.id }, body: body({ action: "view", view: "system" }),
+			const response = await fetch(`${url}/api/query`, {
+				method: "POST", headers: { ...headers(), Origin: url, "X-Opi-Client": client.id }, body: body({ query: "systemPrompt" }),
 			});
-			expect(response.status).toBe(204);
-			await expect.poll(() => client.events.find(event => event.type === "panel")).toMatchObject({ panel: { kind: "system" } });
-			expect(peer.events.some(event => event.type === "panel")).toBe(false);
+			expect(response.status).toBe(200);
+			expect(await response.json()).toBe(await local.query({ query: "systemPrompt" }, readSnapshot(local).sessionId));
 		} finally { await lan.close(); }
 	});
 	it("WebSocket 拒绝跨站连接", async () => {
@@ -175,19 +183,18 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		expect(error.message).toContain("403");
 	});
 	it("同源操作绑定连接与目标会话，拒绝跨站请求和静态目录穿越", async () => {
-		const action = body({ action: "view", view: "system" });
-		const denied = await fetch(`${server.url}/api/action`, { method: "POST", headers: { "Content-Type": "application/json" }, body: action });
+		const query = body({ query: "systemPrompt" });
+		const denied = await fetch(`${server.url}/api/query`, { method: "POST", headers: { "Content-Type": "application/json" }, body: query });
 		expect(denied.status).toBe(403);
-		const crossSite = await fetch(`${server.url}/api/action`, { method: "POST", headers: { ...headers(), Origin: "https://evil.example" }, body: action });
+		const crossSite = await fetch(`${server.url}/api/query`, { method: "POST", headers: { ...headers(), Origin: "https://evil.example" }, body: query });
 		expect(crossSite.status).toBe(403);
-		expect(peer.events.some(event => event.type === "panel")).toBe(false);
-		const accepted = await fetch(`${server.url}/api/action`, { method: "POST", headers: headers(), body: action });
-		expect(accepted.status).toBe(204);
+		const accepted = await fetch(`${server.url}/api/query`, { method: "POST", headers: headers(), body: query });
+		expect(accepted.status).toBe(200);
 		expect(accepted.headers.get("cache-control")).toBe("no-store");
-		await expect.poll(() => peer.events.find(event => event.type === "panel")).toMatchObject({ panel: { kind: "system" } });
-		const missingSession = await fetch(`${server.url}/api/action`, { method: "POST", headers: headers(), body: body({ action: "view", view: "system" }, "missing") });
+		expect(await accepted.json()).toBe(await local.query({ query: "systemPrompt" }, readSnapshot(local).sessionId));
+		const missingSession = await fetch(`${server.url}/api/query`, { method: "POST", headers: headers(), body: body({ query: "systemPrompt" }, "missing") });
 		expect(missingSession.status).toBe(400);
-		const unbound = await fetch(`${server.url}/api/action`, { method: "POST", headers: { ...headers(), "X-Opi-Client": "missing" }, body: action });
+		const unbound = await fetch(`${server.url}/api/query`, { method: "POST", headers: { ...headers(), "X-Opi-Client": "missing" }, body: query });
 		expect(unbound.status).toBe(400);
 		const page = await fetch(server.url);
 		expect(page.headers.get("cache-control")).toBe("no-store");
@@ -196,7 +203,7 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		expect((await fetch(`${server.url}/%2e%2e%2fpackage.json`)).status).toBe(403);
 	});
 
-	it("兑换动作通过 HTTP 返回明确结果，刷新快照通过 WebSocket 更新", async () => {
+	it("兑换动作通过同一次 HTTP 响应返回明确结果和用量快照", async () => {
 		const token = `header.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "account-test" } })).toString("base64url")}.signature`;
 		const auth = vi.spyOn(WorkspaceModels.prototype, "getAuth").mockImplementation(async (provider) => provider === "openai-codex" ? { source: "OAuth", auth: { apiKey: token } } : undefined);
 		const request = fetch;
@@ -210,8 +217,7 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		try {
 			const response = await request(`${server.url}/api/action`, { method: "POST", headers: headers(), body: body({ action: "consumeCodexCredit", creditId: "credit-1", requestId: "web-test" }) });
 			expect(response.status).toBe(200);
-			expect(await response.json()).toEqual({ outcome: "nothing_to_reset", refreshed: true });
-			await expect.poll(() => peer.events.filter((event) => event.type === "panel").at(-1)).toMatchObject({ panel: { kind: "usage", value: { providers: [{ id: "openai-codex", kind: "plan" }] } } });
+			expect(await response.json()).toMatchObject({ outcome: "nothing_to_reset", usage: { providers: [{ id: "openai-codex", kind: "plan" }] } });
 			expect(upstream.mock.calls.filter(([input]) => String(input).endsWith("/consume"))).toHaveLength(1);
 		} finally { auth.mockRestore(); upstream.mockRestore(); }
 	});

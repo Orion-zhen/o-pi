@@ -20,20 +20,14 @@ async function runRegistrationBenchmark() {
 	const registered = performance.now();
 	const find = tools.get("find");
 	if (find === undefined) throw new Error("find was not registered");
-	const ctx = {
-		cwd: fromRoot(""),
-		sessionManager: {
-			getLeafId: () => null,
-			getSessionId: () => "file-tools-benchmark",
-		},
-	};
+	const ctx = { cwd: fromRoot(""), sessionManager: { getBranch: () => [] } };
 	try {
 		const result = await find.execute("benchmark", { query: "register.ts", path: ["src/harness/tools/files"] }, undefined, undefined, ctx);
 		if (result.details?.status === "failed") throw new Error(result.details.error.message);
 		const completed = performance.now();
 		console.log(JSON.stringify({ registrationMs: registered - started, firstToolMs: completed - registered }));
 	} finally {
-		await files.close({ reason: "quit" }, ctx);
+		await files.close(ctx, false);
 	}
 }
 
@@ -51,7 +45,7 @@ async function runSearchBenchmark() {
 	let grepHost = new FileToolsHost();
 	let grepTool = new GrepTool();
 	const find = async (findHost) => {
-		const opened = await findHost.open({ config, cwd: fromRoot(""), sessionId: "benchmark-find" });
+		const opened = await findHost.open({ config, cwd: fromRoot("") });
 		if (opened.status === "failed") return opened;
 		try {
 			return await findFiles({ query: "file tools config" }, opened);
@@ -60,7 +54,7 @@ async function runSearchBenchmark() {
 		}
 	};
 	const grep = async (params) => {
-		const opened = await grepHost.open({ config, cwd: fromRoot(""), sessionId: "benchmark-grep" });
+		const opened = await grepHost.open({ config, cwd: fromRoot("") });
 		if (opened.status === "failed") return opened;
 		try {
 			return await grepTool.execute(params, opened);

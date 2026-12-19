@@ -5,12 +5,11 @@ import type { AgentProfile } from "../../../../harness/context/resources/agent-p
 import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import { modelKey } from "../../../../client/model-catalog.ts";
 import { ModelSelect } from "@/features/models/model-select.tsx";
-import { SettingsRow } from "@/forms/settings-controls.tsx";
+import { SettingsRow, SettingsSelect } from "@/forms/settings-controls.tsx";
 import { SettingsToolField } from "@/forms/tool-field.tsx";
 import { Input, Textarea } from "@/ui/input.tsx";
 import { InlineFade } from "@/ui/motion/animated.tsx";
 import { Switch } from "@/ui/switch.tsx";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
 
 export type ProfileOptions = Pick<SessionSnapshot, "models" | "tools">;
 
@@ -43,17 +42,11 @@ export function ProfileForm({ fields, models, tools, disabled, change, nameError
 				onChange={event => change({ ...fields, description: event.target.value })} />
 		</SettingsRow>
 		<SettingsRow label="模型" layout="fluid" description={error && <span className="settings-warning">{error}</span>}>
-			<ModelSelect label="模型" emptyLabel="使用默认模型" models={models} value={model ? modelKey(model) : key} disabled={disabled}
-				change={choice => updateModel(choice && modelKey(choice))} />
+			<ModelSelect label="模型" emptyLabel="使用默认模型" models={models} value={model ? modelKey(model) : key} disabled={disabled} change={updateModel} />
 		</SettingsRow>
 		<SettingsRow label="思考等级">
-			<Select value={level ?? "default"} disabled={disabled || !key || (!levels.length && !level)}
-				onValueChange={value => updateModel(value === "default" ? key : `${key}:${value}`)}>
-				<SelectTrigger aria-label="思考等级"><SelectValue>{level ?? "使用默认等级"}</SelectValue></SelectTrigger>
-				<SelectContent><SelectItem value="default">使用默认等级</SelectItem>
-					{levels.map(value => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-				</SelectContent>
-			</Select>
+			<SettingsSelect label="思考等级" emptyLabel="使用默认等级" value={level ?? null} options={levels}
+				disabled={disabled || !key || (!levels.length && !level)} change={value => updateModel(value === null ? key : `${key}:${value}`)} />
 		</SettingsRow>
 		<SettingsRow label="项目上下文" htmlFor={`${id}-context`}>
 			<Switch id={`${id}-context`} checked={fields.projectContext} disabled={disabled}
@@ -61,7 +54,7 @@ export function ProfileForm({ fields, models, tools, disabled, change, nameError
 		</SettingsRow>
 		<SettingsRow label="可用工具" layout="wide">
 			<SettingsToolField label="可用工具" tools={tools.filter(tool => tool.name !== "subagent" && tool.available)} value={fields.tools} disabled={disabled}
-				toggle={(name, on) => change({ ...fields, tools: on ? [...fields.tools, name] : fields.tools.filter(item => item !== name) })} />
+				change={tools => change({ ...fields, tools })} />
 		</SettingsRow>
 		<SettingsRow label="角色指令" layout="wide" htmlFor={`${id}-body`}>
 			<Textarea id={`${id}-body`} className="settings-source" disabled={disabled} value={fields.body}

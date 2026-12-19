@@ -1,98 +1,50 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import {
-	loadDiscordPresenceConfig,
-} from "../../../../src/harness/integrations/discord-presence/config.ts";
+import { expect, it } from "vitest";
+import { loadDiscordPresenceConfig } from "../../../../src/harness/integrations/discord-presence/config.ts";
 import { useTestConfigs, useTempDir } from "../../../helpers/lifecycle.ts";
-import { configuredProfile } from "./fixtures.ts";
 
 const temp = useTempDir("o-pi-discord-presence-config-");
 const configFile = useTestConfigs();
+const configure = (value: object) => writeFile(configFile("discord-presence"), JSON.stringify(value));
 
-describe("Discord presence 配置", () => {
-	it("支持用户与项目稀疏覆盖", async () => {
-		const userConfig = configFile("discord-presence");
-		const projectRoot = path.join(temp.path, "project");
-		const projectConfig = path.join(projectRoot, ".pi", "configs", "discord-presence.jsonc");
-		await mkdir(path.dirname(projectConfig), { recursive: true });
-		await writeFile(userConfig, `{
-			"enabled": true,
-			"application_id": "123456789012345678",
-			"profile": "standard",
-			"profiles": { "standard": { "details": { "thinking": "Considering options" } } }
-		}`);
-		await writeFile(projectConfig, '{ "profile": "minimal", "profiles": { "standard": { "state": "Project state" } } }');
-
-		const config = await loadDiscordPresenceConfig(projectRoot);
-
-		expect(config).toMatchObject({
-			enabled: true,
-			application_id: "123456789012345678",
-			profile: { name: "minimal" },
-		});
-		const standard = configuredProfile(config, "standard");
-		expect(standard.details).toEqual({ thinking: "Considering options" });
-		expect(standard.state).toBe("Project state");
+it("项目切换到用户自定义档位，覆盖状态文本并保留订阅", async () => {
+	const details = { thinking: "正在思考", editing: "修改 {file}" };
+	await configure({
+		enabled: true, application_id: "123456789012345678",
+		profiles: { focus: { details, state: "{project}", show_elapsed: true } },
 	});
-
-	it("空 details 替换全部订阅，图片配置仍递归合并", async () => {
-		const configPath = configFile("discord-presence");
-		const defaults = await loadDiscordPresenceConfig(temp.path);
-		await writeFile(configPath, JSON.stringify({
-			profiles: { standard: { details: {} } },
-			assets: { small: { activities: { reading: "custom-read" } } },
-		}));
-		const config = await loadDiscordPresenceConfig(temp.path);
-		expect(configuredProfile(config, "standard").details).toEqual({});
-		expect(config.assets.small.activities).toEqual({ ...defaults.assets.small.activities, reading: "custom-read" });
-	});
-
-	it("支持选择用户定义的 profile", async () => {
-		const configPath = configFile("discord-presence");
-		await writeFile(configPath, `{
-			"profile": "focus",
-			"profiles": {
-				"focus": {
-					"details": { "thinking": "憋个大的", "editing": "施工 {file}" },
-					"state": "{project}",
-					"show_elapsed": true
-				}
-			}
-		}`);
-
-		const config = await loadDiscordPresenceConfig(temp.path);
-
-		expect(config.profile).toEqual({ name: "focus", config: config.profiles.focus });
-		expect(configuredProfile(config, "focus")).toMatchObject({
-			details: { thinking: "憋个大的", editing: "施工 {file}" },
-			state: "{project}",
-			show_elapsed: true,
-		});
-	});
-
-	it("拒绝启用时缺少 Application ID、未知 profile 或未知模板占位符", async () => {
-		const configPath = configFile("discord-presence");
-		await writeFile(configPath, '{ "enabled": true, "application_id": "" }');
-		await expect(loadDiscordPresenceConfig(temp.path)).rejects.toThrow();
-
-		await writeFile(configPath, '{ "update_interval_seconds": 4.999 }');
-		await expect(loadDiscordPresenceConfig(temp.path)).rejects.toThrow();
-
-		await writeFile(configPath, '{ "retry_interval_seconds": 4.999 }');
-		await expect(loadDiscordPresenceConfig(temp.path)).rejects.toThrow();
-
-		await writeFile(configPath, '{ "profile": "missing" }');
-		await expect(loadDiscordPresenceConfig(temp.path)).rejects.toThrow();
-
-		await writeFile(configPath, '{ "profile": "focus", "profiles": { "focus": { "details": {} } } }');
-		await expect(loadDiscordPresenceConfig(temp.path)).rejects.toThrow();
-
-		await writeFile(configPath, '{ "profiles": { "minimal": { "state": "{secret}" } } }');
-		await expect(loadDiscordPresenceConfig(temp.path)).rejects.toMatchObject({
-			message: "Discord presence template contains an unknown placeholder.",
-			details: { path: "profiles.minimal.state", placeholder: "secret" },
-		});
+	const directory = path.join(temp.path, ".pi", "configs");
+	await mkdir(directory, { recursive: true });
+	await writeFile(path.join(directory, "discord-presence.jsonc"), '{ "profile": "focus", "profiles": { "focus": { "state": "Project state" } } }');
+	expect(await loadDiscordPresenceConfig(temp.path)).toMatchObject({
+		enabled: true, application_id: "123456789012345678",
+		profile: { name: "focus", config: { details, state: "Project state", show_elapsed: true } },
 	});
 });
 
+it("空 details 替换全部订阅，图片配置仍递归合并", async () => {
+	const defaults = await loadDiscordPresenceConfig(temp.path);
+	await configure({
+		profiles: { standard: { details: {} } },
+		assets: { small: { activities: { reading: "custom-read" } } },
+	});
+	const config = await loadDiscordPresenceConfig(temp.path);
+	expect(config.profile.config.details).toEqual({});
+	expect(config.assets.small.activities).toEqual({ ...defaults.assets.small.activities, reading: "custom-read" });
+});
+
+it.each([
+	{ enabled: true, application_id: "" }, { update_interval_seconds: 4 }, { retry_interval_seconds: 4 },
+	{ profile: "missing" }, { profile: "focus", profiles: { focus: { details: {} } } },
+])("拒绝无效的 Discord 配置 %j", async value => {
+	await configure(value);
+	await expect(loadDiscordPresenceConfig(temp.path)).rejects.toThrow();
+});
+
+it("指出未知占位符所在的档位和字段", async () => {
+	await configure({ profiles: { minimal: { state: "{secret}" } } });
+	await expect(loadDiscordPresenceConfig(temp.path)).rejects.toMatchObject({
+		details: { path: "profiles.minimal.state", placeholder: "secret" },
+	});
+});

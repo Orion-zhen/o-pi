@@ -353,7 +353,6 @@ class NamespacePaths implements PathOperations {
 			kind: "target" as const,
 			displayPath: lexical.displayPath,
 			...(lexical.workspacePath === undefined ? {} : { workspacePath: lexical.workspacePath }),
-			...(existingKind && { existingKind }),
 		}, identity);
 		if (!existingKind) return { target, identity };
 		return { target, identity, existing: this.createExistingRef(existingKind, lexical, identity) };

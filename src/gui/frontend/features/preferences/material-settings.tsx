@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
+import guiSchema from "../../../../../agent/schemas/gui.schema.json" with { type: "json" };
 import { materialRegions, type GuiMaterials, type GuiPreferences, type MaterialRegion, type MaterialSurface } from "../../../../protocol/config/preferences.ts";
 import { previewMaterials } from "@/ui/theme/materials.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -37,9 +38,9 @@ export function MaterialSettings({ value, defaults, theme, disabled, change, res
 	const dark = theme === "dark" || (theme === "system" && prefersDark);
 	const opacityKey = dark ? "dark_opacity" : "opacity";
 	const parameters = [
-		{ key: opacityKey, label: "不透明度", unit: "%", max: 100 },
-		{ key: "blur", label: "模糊", unit: "px", max: 64 },
-		{ key: "saturation", label: "饱和度", unit: "%", max: 200 },
+		{ key: opacityKey, label: "不透明度", unit: "%" },
+		{ key: "blur", label: "模糊", unit: "px" },
+		{ key: "saturation", label: "饱和度", unit: "%" },
 	] as const;
 	const [hovered, setHovered] = useState<MaterialRegion>();
 	const [focused, setFocused] = useState<MaterialRegion>();
@@ -48,12 +49,10 @@ export function MaterialSettings({ value, defaults, theme, disabled, change, res
 	useLayoutEffect(() => previewMaterials(value), [value]);
 	return <SettingsSection title="界面材质">
 		<div className="settings-fields">
-		<SettingsRow label="磨砂材质" disabled={disabled} reset={{ value: value.enabled, defaultValue: defaults.enabled, apply: () => change(["materials", "enabled"], undefined) }}>
-			<Switch aria-label="磨砂材质" checked={value.enabled} disabled={disabled} onCheckedChange={(checked) => change(["materials", "enabled"], checked)} />
-		</SettingsRow>
-		<SettingsRow label="桌面背景透明" disabled={disabled} reset={{ value: value.desktop, defaultValue: defaults.desktop, apply: () => change(["materials", "desktop"], undefined) }}>
-			<Switch aria-label="桌面背景透明" checked={value.desktop} disabled={blocked} onCheckedChange={(checked) => change(["materials", "desktop"], checked)} />
-		</SettingsRow>
+			{([["enabled", "磨砂材质"], ["desktop", "桌面背景透明"]] as const).map(([key, label]) =>
+				<SettingsRow key={key} label={label} disabled={disabled} reset={{ value: value[key], defaultValue: defaults[key], apply: () => change(["materials", key], undefined) }}>
+					<Switch aria-label={label} checked={value[key]} disabled={key === "desktop" ? blocked : disabled} onCheckedChange={checked => change(["materials", key], checked)} />
+				</SettingsRow>)}
 		</div>
 		<SettingsDisclosure title="分区调整"><div className="material-detail-layout">
 		<MaterialPreview active={active} />
@@ -68,8 +67,9 @@ export function MaterialSettings({ value, defaults, theme, disabled, change, res
 							&& <IconButton size="icon-sm" label={`重置${regions[region].label}材质`} tooltip="恢复默认" disabled={blocked}
 								onClick={() => reset(region, parameters.map(({ key }) => key))}><RotateCcw /></IconButton>}
 					</div></th>
-					{parameters.map(({ key, label, unit, max }) => <td key={key} data-label={label}>
-						<SettingsNumber min={0} sliderStep={0.1} label={`${regions[region].label}${label}`} value={value[region][key]} unit={unit} max={max} disabled={blocked}
+					{parameters.map(({ key, label, unit }) => <td key={key} data-label={label}>
+						<SettingsNumber limits={guiSchema.$defs.materialSurface.properties[key]} sliderStep={0.1} label={`${regions[region].label}${label}`}
+							value={value[region][key]} unit={unit} disabled={blocked}
 							change={(next) => change(["materials", region, key], next === defaults[region][key] ? undefined : next)} />
 					</td>)}
 				</tr>)}
@@ -84,14 +84,15 @@ function MaterialPreview({ active }: { active: MaterialRegion | undefined }) {
 		style={{ background: `var(${regions[region].surface})`, backdropFilter: `var(${regions[region].filter})` }}>
 		<span>{regions[region].label}</span>{children}
 	</div>;
+	const lines = <div className="material-preview-lines"><i /><i /></div>;
 	return <div className="material-preview" role="img" aria-label={`界面材质预览${active ? `：${regions[active].label}` : ""}`}>
 		<div className="material-preview-window" aria-hidden="true">
 			{surface("sidebar", <div className="material-preview-lines"><i /><i /><i /></div>)}
 			{surface("toolbar")}
-			{surface("canvas", <><div className="material-preview-lines"><i /><i /></div>{surface("composer")}</>)}
-			{surface("inspector", <div className="material-preview-lines"><i /><i /></div>)}
-			{active === "floating" && surface("floating", <div className="material-preview-lines"><i /><i /></div>)}
-			{(active === "dialog" || active === "overlay") && <>{surface("overlay")}{surface("dialog", <div className="material-preview-lines"><i /><i /></div>)}</>}
+			{surface("canvas", <>{lines}{surface("composer")}</>)}
+			{surface("inspector", lines)}
+			{active === "floating" && surface("floating", lines)}
+			{(active === "dialog" || active === "overlay") && <>{surface("overlay")}{surface("dialog", lines)}</>}
 		</div>
 	</div>;
 }

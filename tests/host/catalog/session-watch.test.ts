@@ -1,33 +1,18 @@
+import { agentDir, catalog, cwd, publish, store, temp } from "./fixture.ts";
 import { openHistoryManager } from "../../../src/harness/session/history/location.ts";
 import { appendFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SessionCatalog } from "../../../src/host/catalog/session-catalog.ts";
-import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
+import { beforeEach, describe, expect, it } from "vitest";
 import { availableRemoteProtocols } from "../../../src/harness/workspace/remote/connections/registry.ts";
 import { prepareRemoteSessionDir } from "../../../src/harness/workspace/remote/session-state/directory.ts";
 import { AppHost } from "../../../src/host/app-host.ts";
 import { readSessionIndex } from "../../../src/harness/session/history/catalog.ts";
 import { storeSession } from "../../helpers/session-fixture.ts";
 
-const temp = useTempDir("opi-session-watch-");
-preserveEnv("PI_CODING_AGENT_DIR");
-let cwd: string;
-let agentDir: string;
-let catalog: SessionCatalog;
-const publish = vi.fn<ConstructorParameters<typeof SessionCatalog>[0]["publish"]>();
-const errors = vi.fn<(error: unknown) => void>();
 beforeEach(async () => {
-	cwd = path.join(temp.path, "project");
-	agentDir = path.join(temp.path, "agent");
-	process.env.PI_CODING_AGENT_DIR = agentDir;
-	publish.mockClear(); errors.mockClear();
-	catalog = new SessionCatalog({ publish, protectedWorkspaces: () => new Set([cwd]), scope: () => [cwd], reportError: errors });
 	catalog.watch();
 	await catalog.refresh();
 });
-afterEach(async () => { await catalog.dispose(); expect(errors).not.toHaveBeenCalled(); });
-const store = (name: string) => storeSession({ cwd, agentDir, provider: "test", name });
 const title = () => catalog.value?.[0]?.title;
 
 describe("磁盘变更自动推送历史目录", () => {

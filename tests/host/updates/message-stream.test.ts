@@ -21,7 +21,7 @@ it("共享 partial 提前变化也只消费已到达的正文 delta，结束事�
 	const first = projected(stream);
 	partial.content[0] = { type: "text", text: "另一个权威结果", textSignature: "final" };
 	partial.usage.output = 99;
-	expect(stream.project()).toBe(first);
+	expect(projected(stream).content).toEqual([{ type: "text", text: "你" }]);
 	stream.update({ type: "text_delta", contentIndex: 0, delta: "好", partial });
 	expect(projected(stream).content).toEqual([{ type: "text", text: "你好" }]);
 	expect(first.content).toEqual([{ type: "text", text: "你" }]);

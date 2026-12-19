@@ -12,7 +12,6 @@ import { ObservationStore, type FileObservations, type ObservationEntry } from "
 
 export interface FileToolsHostOpenOptions {
 	readonly cwd: string;
-	readonly sessionId: string;
 	readonly signal?: AbortSignal;
 	readonly pathAccess?: FilesystemPathAccess;
 	readonly config: FileToolsConfig;
@@ -28,22 +27,22 @@ export interface FileToolsInvocation {
 	dispose(): void;
 }
 
-/** 管理文件系统、调用租约和会话观测。 */
+/** 每个端点只服务一个会话，共享文件系统和版本观测，按调用分配租约。 */
 export class FileToolsHost {
 	private readonly filesystem = new FileSystemRuntime();
-	private readonly sessions = new Map<string, ObservationStore>();
+	private readonly observations = new ObservationStore(this.filesystem.platform);
 	protected disposed = false;
 
-	restoreSession(sessionId: string, observations: readonly ObservationEntry[]): void {
-		this.sessions.set(sessionId, new ObservationStore(observations, this.filesystem.platform));
+	restoreSession(observations: readonly ObservationEntry[]): void {
+		this.observations.restore(observations);
 	}
 
-	sessionObservations(sessionId: string): readonly ObservationEntry[] {
-		return this.sessions.get(sessionId)?.entries() ?? [];
+	sessionObservations(): readonly ObservationEntry[] {
+		return this.observations.entries();
 	}
 
-	mayTrackMutation(sessionId: string): boolean {
-		return !!this.sessions.get(sessionId)?.size;
+	mayTrackMutation(): boolean {
+		return this.observations.size > 0;
 	}
 
 	async open(options: FileToolsHostOpenOptions): Promise<ToolOutcome<FileToolsInvocation>> {
@@ -64,12 +63,7 @@ export class FileToolsHost {
 			return fileToolsClosed();
 		}
 		const lease = opened.value;
-		let store = this.sessions.get(options.sessionId);
-		if (store === undefined) {
-			store = new ObservationStore([], this.filesystem.platform);
-			this.sessions.set(options.sessionId, store);
-		}
-		observation = store.bind(lease);
+		observation = this.observations.bind(lease);
 		return {
 			filesystem: lease.filesystem,
 			operation: lease.context,
@@ -83,8 +77,7 @@ export class FileToolsHost {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
-		for (const observation of this.sessions.values()) observation.dispose();
-		this.sessions.clear();
+		this.observations.dispose();
 		this.filesystem.dispose();
 	}
 }

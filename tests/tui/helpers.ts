@@ -1,11 +1,11 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { ProcessTerminal, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { AppHost } from "../../src/host/app-host.ts";
 import { Workbench } from "../../src/tui/workbench/workbench.ts";
 import { configureModel } from "../helpers/model-fixture.ts";
-import { preserveEnv, setTestHome, useTempDir } from "../helpers/lifecycle.ts";
+import { disableBackground, useHostHome } from "../host/fixtures.ts";
 import { startModelServer, type ModelResponse } from "../helpers/model-server.ts";
 
 class TestTerminal extends ProcessTerminal {
@@ -35,8 +35,7 @@ class TestTerminal extends ProcessTerminal {
 	type(text: string) { for (const char of text) this.input(char); }
 }
 
-const temp = useTempDir("opi-tui-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
+const temp = useHostHome("opi-tui-");
 export let cwd: string, agentDir: string;
 export let host: AppHost, terminal: TestTerminal, ui: Workbench;
 export const quit = vi.fn();
@@ -44,18 +43,14 @@ export const reply = vi.fn<() => ModelResponse | Promise<ModelResponse>>();
 export let model: Awaited<ReturnType<typeof startModelServer>>;
 
 beforeEach(async () => {
-	setTestHome(temp.path);
 	cwd = join(temp.path, "project");
-	agentDir = join(temp.path, "agent");
-	process.env.PI_CODING_AGENT_DIR = agentDir;
-	process.env.PI_OFFLINE = "1";
+	agentDir = temp.agentDir;
 	await mkdir(cwd);
 	quit.mockClear();
 	reply.mockReset().mockReturnValue({ text: "已收到问题" });
 	model = await startModelServer(reply);
 	await configureModel(agentDir, model.url, "tui-fixture", { images: true });
-	await writeFile(join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
-	await writeFile(join(agentDir, "configs", "auto-title.jsonc"), '{"enabled":false}');
+	await disableBackground(agentDir);
 	host = new AppHost();
 	terminal = new TestTerminal();
 	ui = new Workbench(terminal, host.createClient(), quit);

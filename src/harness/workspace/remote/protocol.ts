@@ -15,21 +15,16 @@ export interface PreviewFileStat {
 	version: string;
 }
 
-export interface FileContext {
-	sessionId: string;
-	config: FileToolsConfig;
-}
-
 export type FileServiceRequest = ["open", config: LspConfigResult] | ["close"] | FileOperation;
 export type FileOperation = FileJsonOperation | FileControlOperation;
 export type FileJsonOperation =
-	| ["call", call: FileCall, context: FileContext, access: FilesystemPathAccess, mutation: { id: string; live: boolean } | null]
-	| ["observations", sessionId: string]
+	| ["call", call: FileCall, config: FileToolsConfig, access: FilesystemPathAccess, mutation: { id: string; live: boolean } | null]
+	| ["observations"]
 	| ["lsp-report", query: LspQuery];
 export type FileControlOperation =
-	| ["begin-mutation", id: string, context: FileContext]
+	| ["begin-mutation", id: string, config: FileToolsConfig]
 	| ["end-mutation", id: string, finished: boolean]
-	| ["restore", sessionId: string, entries: readonly ObservationEntry[]]
+	| ["restore", entries: readonly ObservationEntry[]]
 	| ["lsp-reload", config: LspConfigResult]
 	| ["batch", ids: string[]] | ["ended", id: string];
 

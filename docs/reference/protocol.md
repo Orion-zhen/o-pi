@@ -14,6 +14,8 @@
 
 操作和查询按目标分组，从校验规则推导类型。全局请求传 `null`。会话请求绑定提交时的 ID，切换会话不会改变已提交请求的目标。文件预览等工作区查询携带 `cwd`，宿主核对它和当前所选会话的工作区是否一致。[GUI 请求入口](../../src/gui/backend/request.ts)先校验 `{ sessionId, value }`，再用操作或查询的 schema 校验 `value`。
 
+会话查询 `systemPrompt`、`usage` 和 `export` 直接返回系统提示词、用量快照和导出文件。`consumeCodexCredit` 是有副作用的操作，返回兑换结果 `outcome`。刷新成功时，同一响应还包含 `usage`。客户端不自动重试兑换。
+
 [对话框](../../src/protocol/dialogs.ts)按 `kind` 区分载荷。选择框提供标签和值，普通和密码输入框提供初始值和占位符，工具与 Shell 审批携带审批详情及当前阶段。
 
 文件补全查询 `files` 返回 `{ label, value }[]`。宿主按工作区的路径规则拆分目录和文件名。`label` 是候选名称，`value` 保留用户输入的目录前缀，目录候选以 `/` 结尾。

@@ -12,11 +12,11 @@ export interface ResizedImage {
 	wasResized: boolean;
 }
 
-export const IMAGE_RESIZE_WORKER_RESPONSE_TYPE = "pi:image-resize-response";
-
-export type ResizeImageWorkerResponse =
-	| { type: typeof IMAGE_RESIZE_WORKER_RESPONSE_TYPE; result: ResizedImage | null }
-	| { type: typeof IMAGE_RESIZE_WORKER_RESPONSE_TYPE; error: string };
+export interface ResizeImageRequest {
+	inputBytes: Uint8Array;
+	mimeType: string;
+	options: ModelImageResizeOptions | undefined;
+}
 
 interface EncodedCandidate {
 	data: string;
@@ -117,14 +117,8 @@ export async function resizeImageInProcess(
 				break;
 			}
 
-			const nextWidth = currentWidth === 1 ? 1 : Math.max(1, Math.floor(currentWidth * 0.75));
-			const nextHeight = currentHeight === 1 ? 1 : Math.max(1, Math.floor(currentHeight * 0.75));
-			if (nextWidth === currentWidth && nextHeight === currentHeight) {
-				break;
-			}
-
-			currentWidth = nextWidth;
-			currentHeight = nextHeight;
+			currentWidth = Math.max(1, Math.floor(currentWidth * 0.75));
+			currentHeight = Math.max(1, Math.floor(currentHeight * 0.75));
 		}
 
 		return null;

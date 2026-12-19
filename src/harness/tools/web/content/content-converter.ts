@@ -3,10 +3,7 @@ import { parse as parseContentTypeHeader } from "content-type";
 import type { ContentConversion, HtmlReadabilityOptions } from "./types.ts";
 import type { WebHttpHeaders } from "../network/types.ts";
 import type { WebFetchFailureDetails, WebFetchMode, WebFetchOutputFormat } from "../core/types.ts";
-
-const TEXT_TYPES = new Set(["text/plain", "text/markdown", "text/csv", "application/javascript", "application/x-javascript"]);
-const JSON_TYPES = new Set(["application/json", "application/ld+json"]);
-const XML_TYPES = new Set(["application/xml", "text/xml", "application/rss+xml", "application/atom+xml"]);
+import { fetchFailure } from "../core/runtime-errors.ts";
 
 /** Decode lightweight text directly; load the DOM/Readability/Turndown graph only for readable HTML. */
 export async function convertContent(
@@ -24,46 +21,39 @@ export async function convertContent(
 		// 部分站点为 HTML 文件发送纯文本或二进制类型。
 		if (/\.html?$/i.test(url.pathname)) kind = "html";
 		if (url.hash !== "" && kind !== "html") {
-			return failure("ANCHOR_NOT_FOUND", "Native anchors require HTML. Retry without the fragment to read this response.");
+			return fetchFailure("ANCHOR_NOT_FOUND", "Native anchors require HTML. Retry without the fragment to read this response.");
 		}
 	}
-	if (kind === "binary") return failure("UNSUPPORTED_CONTENT_TYPE", `${mime || "binary content"} is not supported.`);
-	if (hasBinaryNul(body)) return failure("UNSUPPORTED_CONTENT_TYPE", "binary content is not supported.");
+	if (kind === "binary") return fetchFailure("UNSUPPORTED_CONTENT_TYPE", `${mime || "binary content"} is not supported.`);
+	if (body.subarray(0, 4096).includes(0)) return fetchFailure("UNSUPPORTED_CONTENT_TYPE", "binary content is not supported.");
 
 	const decoded = decodeBytes(body, parameters["charset"]);
-	const normalized = normalizeLineEndings(decoded.text);
+	const normalized = decoded.text.replace(/\r\n?/g, "\n");
 	const format = mode === "source" ? "source" : kind;
 	if (format === "html") {
 		try {
 			return (await import("./html-content-converter.ts")).htmlToMarkdown(normalized, finalUrl, mime, readability, decoded.charset, mediaEnabled);
 		} catch (error) {
-			return failure("CONVERSION_FAILED", error instanceof Error ? error.message : String(error));
+			return fetchFailure("CONVERSION_FAILED", error instanceof Error ? error.message : String(error));
 		}
 	}
 	return {
 		text: normalized,
 		format,
-		analysis: genericAnalysis(),
+		analysis: {
+			pageKind: "generic", textSource: "body", omissions: [],
+			deferredFragments: { discovered: 0, resolved: 0, limited: false },
+		},
 		...(mime ? { contentType: mime } : {}),
 		charset: decoded.charset,
 	};
 }
 
-function genericAnalysis(): ContentConversion["analysis"] {
-	return {
-		pageKind: "generic",
-		textSource: "body",
-		omissions: [],
-		deferredFragments: { discovered: 0, resolved: 0, limited: false },
-	};
-}
-
 function classifyMime(mime: string): WebFetchOutputFormat | "html" | "binary" {
-	if (mime === "" || mime === "application/octet-stream") return "binary";
 	if (mime === "text/html" || mime === "application/xhtml+xml") return "html";
-	if (JSON_TYPES.has(mime) || mime.endsWith("+json")) return "json";
-	if (XML_TYPES.has(mime) || mime.endsWith("+xml")) return "xml";
-	if (TEXT_TYPES.has(mime) || mime.startsWith("text/")) return "text";
+	if (mime === "application/json" || mime.endsWith("+json")) return "json";
+	if (mime === "application/xml" || mime === "text/xml" || mime.endsWith("+xml")) return "xml";
+	if (mime.startsWith("text/") || mime === "application/javascript" || mime === "application/x-javascript") return "text";
 	return "binary";
 }
 
@@ -77,16 +67,4 @@ function decodeBytes(body: Uint8Array, charset?: string): { text: string; charse
 	} catch {
 		return { text: new TextDecoder("utf-8", { fatal: false }).decode(body), charset: "utf-8" };
 	}
-}
-
-function hasBinaryNul(body: Uint8Array): boolean {
-	return body.subarray(0, Math.min(body.length, 4096)).includes(0);
-}
-
-function normalizeLineEndings(value: string): string {
-	return value.replace(/\r\n?/g, "\n");
-}
-
-function failure(code: WebFetchFailureDetails["error"]["code"], message: string): WebFetchFailureDetails {
-	return { status: "failed", error: { code, message } };
 }

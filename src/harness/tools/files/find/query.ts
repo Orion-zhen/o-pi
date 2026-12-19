@@ -1,6 +1,6 @@
 import { fail, type ToolOutcome } from "../shared/result.ts";
 
-export type FindTermType = "fuzzy" | "exact" | "boundary" | "prefix" | "suffix" | "equal";
+type FindTermType = "fuzzy" | "exact" | "boundary" | "prefix" | "suffix" | "equal";
 
 export interface FindQueryTerm {
 	readonly text: string;
@@ -10,7 +10,6 @@ export interface FindQueryTerm {
 }
 
 export interface FindQueryPlan {
-	readonly query: string;
 	/** 外层为 AND，内层为 OR。 */
 	readonly groups: readonly (readonly FindQueryTerm[])[];
 }
@@ -43,7 +42,7 @@ export function createFindQueryPlan(input: string): ToolOutcome<FindQueryPlan> {
 		alternative = undefined;
 	}
 	if (alternative) return fail("INVALID_OPERATION", "query must not end with an OR operator.");
-	return { query, groups };
+	return { groups };
 }
 
 function* tokenize(input: string): Generator<QueryChar[]> {

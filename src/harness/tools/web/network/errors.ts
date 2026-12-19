@@ -1,6 +1,5 @@
-export function classifyNetworkError(error: unknown, userSignal?: AbortSignal): "DNS_FAILED" | "CONNECTION_FAILED" | "TLS_FAILED" | "TIMEOUT" | "ABORTED" | "BLOCKED_ADDRESS" {
+export function classifyNetworkError(error: unknown): "DNS_FAILED" | "CONNECTION_FAILED" | "TLS_FAILED" | "TIMEOUT" | "BLOCKED_ADDRESS" {
 	const codeText = `${errorCause(error)?.code ?? ""} ${networkErrorMessage(error)}`.toLowerCase();
-	if (userSignal?.aborted) return "ABORTED";
 	if (codeText.includes("timeout") || error instanceof DOMException && error.name === "TimeoutError") return "TIMEOUT";
 	if (codeText.includes("certificate") || codeText.includes("tls")) return "TLS_FAILED";
 	if (codeText.includes("dns") || codeText.includes("enotfound")) return "DNS_FAILED";

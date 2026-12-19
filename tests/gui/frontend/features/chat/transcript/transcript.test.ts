@@ -8,7 +8,7 @@ import { ToolActivity as ToolActivityView } from "../../../../../../src/gui/fron
 import { Message } from "../../../../../../src/gui/frontend/features/chat/messages/message.tsx";
 import { StreamingText } from "../../../../../../src/gui/frontend/ui/content/markdown.tsx";
 
-import { assistant, call, replies, result, shell, source } from "../../../../../helpers/transcript-fixtures.ts";
+import { assistant, call, result, shell, source } from "../../../../../helpers/transcript-fixtures.ts";
 
 const render = useChatFixture();
 
@@ -36,15 +36,20 @@ describe("聊天消息展示", () => {
 		const summary = document.querySelector(".activity-summary");
 		expect(summary?.textContent).toContain("生成参数");
 		await clickButton(".activity-summary");
+		await render(createElement(Transcript, { source: source({ messages: [message], streaming: true }) }));
+		expect(summary?.textContent).toContain("等待执行");
 		const progress = { content: [{ type: "text", text: "[running 0.1s]\n\nRunning tests" }] };
 		await render(createElement(Transcript, { source: source({ messages: [message], streaming: true,
 			liveTools: [{ toolCallId: shell.id, output: { preview: projectToolOutput(shell.name, progress, false) } }] }) }));
 		expect(summary?.textContent).toContain("执行中");
+		expect(summary?.querySelector(".animate-spin")).not.toBeNull();
 		expect(document.querySelector(".activity-body")?.textContent).toContain("Running tests");
 		const output = { ...result, toolName: shell.name, toolCallId: shell.id, durationMs: 250,
 			content: [{ type: "text" as const, text: "[exit=0 duration=0.25s output=complete]\nTests passed" }], details: { status: "exited", exit_code: 0 } };
 		await render(createElement(Transcript, { source: source({ messages: [message, output], streaming: true }) }));
 		expect(document.querySelectorAll(".activity-summary")).toHaveLength(1);
+		expect(summary?.textContent).toContain("完成");
+		expect(summary?.querySelector(".animate-spin")).toBeNull();
 		expect(summary?.textContent).toContain("250 ms");
 		expect(document.querySelector(".activity-body")?.textContent).toContain("Tests passed");
 	});
@@ -80,33 +85,33 @@ describe("工具语义呈现", () => {
 	});
 
 	it.each([
-		["subagent aborted", "已停止", "1 次工具调用"],
-		["subagent timed out", "执行失败", "1 次工具调用 · 1 次失败"],
+		["subagent aborted", "已停止", "1 个子代理 · 1 次工具调用"],
+		["subagent timed out", "执行失败", "1 个子代理 · 1 次工具调用 · 1 次失败"],
 	] as const)("子任务中断时卡片保留部分输出，回复统计区分取消和失败：%s", async (error, state, counts) => {
 		const args = { profile: "scout", task: "检查项目" };
 		const call = { type: "toolCall", name: "subagent", id: "delegate", arguments: args } as const;
 		const details = { agent: args.profile, task: args.task, runId: "child", sessionFile: "child.jsonl", warnings: [], durationMs: 1500,
 			status: "completed", exitCode: 1, error, output: "已检查入口文件" };
-		const [reply] = replies(source({ messages: [assistant([call]), { role: "toolResult", toolCallId: call.id,
-			toolName: call.name, isError: true, timestamp: 101, content: [{ type: "text", text: error }], details }] }));
-		if (reply?.items[0]?.kind !== "tool") throw new Error("缺少子代理调用");
-		await render(createElement(ToolActivityView, { tool: reply.items[0].tool }));
+		const snapshot = source({ messages: [assistant([call]), { role: "toolResult", toolCallId: call.id,
+			toolName: call.name, isError: true, timestamp: 101, content: [{ type: "text", text: error }], details }] });
+		await render(createElement(Transcript, { source: snapshot }));
+		expect(document.querySelector(".reply-activity .reply-counts")?.textContent).toBe(counts);
+		await clickButton(".reply-activity > .disclosure-trigger");
 		expect(document.querySelector(".subagent-task-state")?.textContent).toBe(state);
 		expect(document.querySelector(".subagent-error")?.textContent).toBe(error);
 		expect(document.querySelector(".subagent-current")?.textContent).toBe(details.output);
-		expect(reply.process.counts).toBe(counts);
 	});
 
 	it.each(["bash", "powershell"])("%s 卡片按命令语言高亮，显示退出码并保留纯文本日志", async (name) => {
 		const args = { command: "git status" };
-		const content = [{ type: "text", text: "# not a heading\n  <script>alert(1)</script>\n\u001b[31merror\u001b[0m" }];
+		const content = [{ type: "text", text: "# not a heading\n  <script>alert(1)</script>\n\x1b]0;构建\x07\x1b[?25l\x1b[31m错误🙂\x1b[0m\n\x1b]0;测试\x1b\\测试结束" }];
 		const tool: ToolActivity = { id: "shell-1", name, args, state: "failed",
 			output: { preview: projectToolOutput(name, { content, details: { exit_code: 7 } }, true) } };
 		await render(createElement(ToolActivityView, { tool }));
 		await clickButton(".activity-summary");
 		expect(document.querySelector(".activity-summary")?.textContent).toContain("退出 7");
 		expect(document.querySelector(`pre[aria-label="命令"] code.language-${name}`)?.textContent).toBe(args.command);
-		expect(document.querySelector('pre[aria-label="输出"] code')?.textContent).toBe("# not a heading\n  <script>alert(1)</script>\nerror");
+		expect(document.querySelector('pre[aria-label="输出"] code')?.textContent).toBe("# not a heading\n  <script>alert(1)</script>\n错误🙂\n测试结束");
 		expect(document.querySelector("h1, script")).toBeNull();
 	});
 

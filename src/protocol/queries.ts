@@ -1,6 +1,7 @@
-import { lit, map, num, obj, opt, str, union, unknown, type Static } from "@earendil-works/pi-schema";
+import { bool, lit, map, num, obj, oneOf, opt, str, union, unknown, type Static } from "@earendil-works/pi-schema";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { LiveTool, SessionSnapshot } from "./session-snapshot.ts";
+import type { UsageSnapshot } from "../harness/models/usage/types.ts";
 import type { AgentFile } from "../harness/context/resources/agent-profile.ts";
 import type { ShellApprovalDetails } from "./dialogs.ts";
 import type { FilePreview, WorkspaceEntry, WorkspaceGit } from "./workspace.ts";
@@ -44,6 +45,9 @@ export type CatalogQuery = Static<typeof catalogQuery>;
 
 const sessionQueries = [
 	catalogQuery,
+	obj({ query: lit("systemPrompt") }),
+	obj({ query: lit("usage"), refresh: opt(bool()) }),
+	obj({ query: lit("export"), format: oneOf(["jsonl", "html"]) }),
 	obj({ query: lit("image"), id: short }),
 	obj({ query: lit("subagentTranscript"), runId: short, offset: num({ minimum: 0 }) }),
 	obj({ query: lit("toolOutput"), id: short }),
@@ -89,6 +93,9 @@ export interface ClientQueryResults {
 	complete: { value: string; label: string; description?: string }[];
 	settingsFile: string | null;
 	lastReply: string;
+	systemPrompt: string;
+	usage: UsageSnapshot | "aborted";
+	export: { name: string; mimeType: string; content: string };
 }
 export type Query<T extends ClientQuery = ClientQuery> = <Q extends T>(query: Q) => Promise<ClientQueryResults[Q["query"]]>;
 

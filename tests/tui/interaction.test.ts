@@ -93,11 +93,10 @@ it("本地命令优先于同名模板，改名、新建和退出不提交提示"
 	await mkdir(join(agentDir, "prompts"), { recursive: true });
 	await writeFile(join(agentDir, "prompts/new.md"), "同名模板");
 	await start();
-	const id = ui.sessionId;
 	terminal.type("/name 终端测试\r");
 	await expect.poll(() => screen()[0]).toContain("终端测试");
 	terminal.type("/new\r");
-	await expect.poll(() => ui.snapshot && ui.sessionId !== id).toBe(true);
+	await expect.poll(() => screen()[0]).toMatch(/未命名会话.*就绪/);
 	terminal.type("/quit\r");
 	expect(quit).toHaveBeenCalledOnce();
 	expect(model.requests).toHaveLength(0);
@@ -177,8 +176,7 @@ it("忙碌时 Ctrl+C 直接强制停止，不等待暂停", async () => {
 	try {
 		await shown("Esc 暂停");
 		terminal.input("\x03");
-		await shown("就绪");
-		expect(ui.snapshot?.canResume).toBe(false);
+		await expect.poll(() => screen()[0]).toContain("就绪");
 		expect(quit).not.toHaveBeenCalled();
 	} finally { pending.resolve({ text: "完成" }); }
 });

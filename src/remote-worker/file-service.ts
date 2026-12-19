@@ -3,7 +3,7 @@ import { lspReport } from "../harness/workspace/lsp/report.ts";
 import { LspManager } from "../harness/workspace/lsp/manager/manager.ts";
 import type { LspConfigResult } from "../harness/workspace/lsp/types.ts";
 import { WorkspaceFileTools } from "../harness/tools/files/workspace/local-tools.ts";
-import type { FileContext, FileOperation, FileServiceRequest } from "../harness/workspace/remote/protocol.ts";
+import type { FileOperation, FileServiceRequest } from "../harness/workspace/remote/protocol.ts";
 import type { TrackLspGroup } from "../harness/workspace/lsp/protocol/transport.ts";
 import { stopProcessGroup } from "./process-group.ts";
 import type { Reply } from "./reply.ts";
@@ -24,24 +24,20 @@ class FileService {
 		return this.lsp.reload();
 	}
 
-	private options(context: FileContext, signal: AbortSignal) {
-		return { cwd: this.cwd, ...context, signal };
-	}
-
 	async handle(request: FileOperation, signal: AbortSignal, { json, record }: Reply): Promise<boolean | void> {
 		switch (request[0]) {
 			case "call": {
-				const [, call, context, pathAccess, mutation] = request;
-				const invocation = { ...this.options(context, signal), pathAccess };
+				const [, call, config, pathAccess, mutation] = request;
+				const invocation = { cwd: this.cwd, config, signal, pathAccess };
 				const progress = mutation ? { id: mutation.id, onUpdate: mutation.live ? record : undefined } : undefined;
 				const result = await this.host.execute(call, invocation, progress);
 				return json(result);
 			}
-			case "observations": return json(this.host.sessionObservations(request[1]));
-			case "restore": this.host.restoreSession(request[1], request[2]); break;
+			case "observations": return json(this.host.sessionObservations());
+			case "restore": this.host.restoreSession(request[1]); break;
 			case "begin-mutation": {
-				if (!this.host.mayTrackMutation(request[2].sessionId)) return false;
-				return this.host.beginMutation(request[1], this.options(request[2], signal));
+				if (!this.host.mayTrackMutation()) return false;
+				return this.host.beginMutation(request[1], { cwd: this.cwd, config: request[2], signal });
 			}
 			case "end-mutation": await this.host.endMutation(request[1], request[2]); break;
 			case "batch": this.host.batches.capture(request[1]); break;

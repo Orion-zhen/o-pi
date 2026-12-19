@@ -1,10 +1,10 @@
 import type { SessionSearchPage } from "../../protocol/session-search.ts";
-import type { SearchBatch, SessionSearch } from "./scan-sessions.ts";
+import type { SessionSearch } from "./scan-sessions.ts";
 
 interface Task {
 	id: number;
 	controller: AbortController;
-	iterator: AsyncGenerator<SearchBatch, void>;
+	iterator: ReturnType<SessionSearch["search"]>;
 	pending: boolean;
 	timer: ReturnType<typeof setTimeout> | undefined;
 }
@@ -37,15 +37,13 @@ export class SessionSearchTask {
 		try {
 			const result = await task.iterator.next();
 			task.controller.signal.throwIfAborted();
-			if (result.done) throw new Error("搜索任务已结束。");
-			const done = result.value.scanned === result.value.total;
-			if (done) await this.release();
+			if (result.done) this.task = undefined;
 			else {
 				// HTTP 响应丢失或界面放弃拉取后，释放无人消费的扫描游标。
 				task.timer = setTimeout(() => { void this.cancel(id).catch(this.reportError); }, 60_000);
 				task.timer.unref();
 			}
-			return { ...result.value, done };
+			return { ...result.value, done: !!result.done };
 		} catch (error) {
 			if (this.task === task) await this.release();
 			throw error;
@@ -68,6 +66,6 @@ export class SessionSearchTask {
 		this.task = undefined;
 		clearTimeout(task.timer);
 		task.controller.abort();
-		await task.iterator.return();
+		await task.iterator[Symbol.asyncDispose]();
 	}
 }

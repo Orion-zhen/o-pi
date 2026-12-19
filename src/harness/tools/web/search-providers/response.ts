@@ -19,11 +19,13 @@ export function normalizeProviderResponse(id: WebSearchProviderId, raw: unknown,
 		seen.add(url);
 		const title = normalizeSearchText(string(row["title"]) ?? url) || url;
 		// 保留全部非空片段及代码排版，只清理终端控制字符和完全重复的片段。
-		const snippets = snippetCandidates(id, row)
-			.filter((value): value is string => typeof value === "string")
-			.map((value) => stripTerminalControls(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ""))
-			.filter((value) => value.trim().length > 0);
-		const snippet = [...new Set(snippets)].join("\n\n");
+		const snippets = new Set<string>();
+		for (const value of snippetCandidates(id, row)) {
+			if (typeof value !== "string") continue;
+			const text = stripTerminalControls(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
+			if (text.trim()) snippets.add(text);
+		}
+		const snippet = [...snippets].join("\n\n");
 		results.push({ title, url, ...(snippet ? { snippet } : {}) });
 	}
 	return { status: "success", results, downloadedBytes };

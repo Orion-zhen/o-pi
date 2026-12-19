@@ -4,7 +4,7 @@ import type { AnalyzeCode, PrepareCodeAnalysis } from "../../../../workspace/cod
 import type { LspDiagnosticsSummary } from "../../../../workspace/lsp/types.ts";
 import type { LspFileOperations, LspMutationInput } from "../../../../workspace/lsp/file-operations.ts";
 import type { FileToolsInvocation } from "../../runtime/host.ts";
-import type { MutationDiagnosticsSource } from "../../shared/mutation-diagnostics.ts";
+import type { TargetRef } from "../../../../workspace/filesystem/contracts/path.ts";
 import type { MutationBatchInvocation } from "./batch.ts";
 import type { MutationPostProcessObserver } from "./progress.ts";
 
@@ -49,17 +49,17 @@ export function bindFileLsp(invocation: FileToolsInvocation, lsp: LspFileOperati
 		return related.length === 0 ? summary : { ...summary, related };
 	}
 
-	function diagnostics(progress: MutationPostProcessObserver, batch?: MutationBatchInvocation): MutationDiagnosticsSource {
+	function diagnostics(progress: MutationPostProcessObserver, batch?: MutationBatchInvocation) {
 		return {
-			async beforeMutation(file) {
+			async beforeMutation(file: TargetRef) {
 				if (file.workspacePath === undefined) return undefined;
 				const target = bridge.getNativeIdentity(file);
 				return target === undefined ? undefined : lsp.beforeMutation({
 					workspaceRoot: root.canonicalPath, filePath: target.canonicalPath,
 				});
 			},
-			async afterMutation(input) {
-				const target = input.target.workspacePath === undefined ? undefined : bridge.getNativeIdentity(input.target);
+			async afterMutation(file: TargetRef, input: Omit<LspMutationInput, "workspaceRoot" | "filePath">) {
+				const target = file.workspacePath === undefined ? undefined : bridge.getNativeIdentity(file);
 				if (!target) {
 					progress.lspCompleted(undefined);
 					return undefined;
@@ -67,10 +67,7 @@ export function bindFileLsp(invocation: FileToolsInvocation, lsp: LspFileOperati
 				const lspInput: LspMutationInput = {
 					workspaceRoot: root.canonicalPath,
 					filePath: target.canonicalPath,
-					content: input.content,
-					created: input.created,
-					...(input.changedRanges !== undefined && { changedRanges: input.changedRanges }),
-					...(input.baseline === undefined ? {} : { baseline: input.baseline }),
+					...input,
 				};
 				progress.lspStarted();
 				let result: LspDiagnosticsSummary | undefined;

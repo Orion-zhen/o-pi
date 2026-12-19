@@ -1,7 +1,7 @@
 import type { ShellCommand } from "./runtime/spawn.ts";
 import { runShell, ShellTimeoutError } from "./runtime/wait-process.ts";
 
-type ShellOutcome =
+export type ShellOutcome =
 	| { status: "exited"; exit_code: number }
 	| { status: "aborted" | "timed_out"; exit_code: null }
 	| { status: "timed_out"; exit_code: number; shell_exit_after_seconds: number };

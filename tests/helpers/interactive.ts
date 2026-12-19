@@ -14,8 +14,7 @@ export function openInteractiveSessionForTest(cwd: string, overrides: Partial<In
 		auth: { notify() {}, connected() {}, async prompt() { return undefined; } },
 		title: { changed() {} }, approval: async () => ({ kind: "denied" }),
 		observeSubagent() { throw new Error("未预期的子代理调用"); },
-		resourceWarnings() {}, attention() {}, usage() {},
-		changed() {}, system() {}, editor() {}, async export() {},
+		resourceWarnings() {}, attention() {}, changed() {}, editor() {},
 		...overrides,
 	}));
 }

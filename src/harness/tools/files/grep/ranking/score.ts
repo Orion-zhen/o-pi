@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { tokenizeText } from "../../../../workspace/code-index/source/text.ts";
 import {
 	type CandidateSignal,
@@ -9,9 +10,9 @@ import {
 import type { QueryPlan } from "../query-plan.ts";
 import type { GrepMatchedBy } from "../types.ts";
 
-export const GREP_RRF_K = 60;
+const GREP_RRF_K = 60;
 export const GREP_RELEVANCE_HEAD_SIZE = 4;
-export const GREP_MMR_LAMBDA = 0.85;
+const GREP_MMR_LAMBDA = 0.85;
 export const GREP_RANKING_ALGORITHM = "semantic-tier-bm25f-rrf-mmr-v2";
 
 const SOURCE_WEIGHT: Readonly<Record<RetrievalSource, number>> = {
@@ -84,7 +85,7 @@ export function rankCodeRegions(plan: QueryPlan, regions: readonly CodeRegion[])
 	return ranked.sort(compareRankedRegions);
 }
 
-export function compareRankedRegions(left: RankedRegion, right: RankedRegion): number {
+function compareRankedRegions(left: RankedRegion, right: RankedRegion): number {
 	return left.tier - right.tier
 		|| right.fieldScore - left.fieldScore
 		|| right.evidenceScore - left.evidenceScore
@@ -101,9 +102,8 @@ export function selectRankedRegions<T extends RankedRegion>(
 	candidates: readonly T[],
 	limit: number,
 ): T[] {
-	if (limit <= 0) return [];
-	if (candidates.length <= limit) return [...candidates];
-	const headCount = Math.min(GREP_RELEVANCE_HEAD_SIZE, limit);
+	const headCount = GREP_RELEVANCE_HEAD_SIZE;
+	if (candidates.length <= limit || limit <= headCount) return candidates.slice(0, limit);
 	const selected = candidates.slice(0, headCount);
 	const remaining = candidates.slice(headCount).map((candidate, index) => ({
 		candidate,
@@ -113,11 +113,12 @@ export function selectRankedRegions<T extends RankedRegion>(
 	}));
 	while (selected.length < limit) {
 		const first = remaining[0];
-		if (first === undefined) break;
-		let bestIndex = -1;
+		assert(first);
+		let best = first.candidate;
+		let bestIndex = 0;
 		let bestUtility = Number.NEGATIVE_INFINITY;
 		for (const [index, item] of remaining.entries()) {
-			if (item.candidate.tier !== first.candidate.tier) break;
+			if (item.candidate.tier !== best.tier) break;
 			if (GREP_MMR_LAMBDA * item.relevance <= bestUtility) break;
 			for (const chosen of selected.slice(item.evaluated)) {
 				item.redundancy = Math.max(item.redundancy, regionSimilarity(item.candidate, chosen));
@@ -127,11 +128,11 @@ export function selectRankedRegions<T extends RankedRegion>(
 			if (utility > bestUtility) {
 				bestUtility = utility;
 				bestIndex = index;
+				best = item.candidate;
 			}
 		}
-		const [chosen] = remaining.splice(bestIndex, 1);
-		if (chosen === undefined) break;
-		selected.push(chosen.candidate);
+		remaining.splice(bestIndex, 1);
+		selected.push(best);
 	}
 	return [...selected.slice(0, headCount), ...selected.slice(headCount).sort(compareRankedRegions)];
 }

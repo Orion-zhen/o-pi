@@ -89,15 +89,15 @@ const ProviderConfigSchema = Type.Object({
 	),
 	models: Type.Optional(Type.Array(ModelDefinitionSchema)),
 	modelOverrides: Type.Optional(Type.Record(Type.String(), ModelOverrideSchema)),
-});
+}, { dependentRequired: { oauth: ["baseUrl"] } });
 
 export const modelsConfigSchema = Type.Object({
 	$schema: Type.Optional(Type.String()),
 	providers: Type.Record(Type.String(), ProviderConfigSchema),
 });
 
-export type ModelsConfig = Static<typeof modelsConfigSchema>;
-export type ProviderConfig = ModelsConfig["providers"][string];
+export type ProviderConfig = Static<typeof ProviderConfigSchema> & ({ oauth?: never } | { baseUrl: string });
+export type ModelsConfig = Omit<Static<typeof modelsConfigSchema>, "providers"> & { providers: Record<string, ProviderConfig> };
 
 export function hasPiProviderSettings(config: ProviderConfig): boolean {
 	return !!(config.models?.length || config.baseUrl || config.headers || config.compat ||

@@ -1,8 +1,8 @@
 import { Type, type Static } from "typebox";
 import { diagnosticsSchema } from "../../../workspace/lsp/diagnostics/schema.ts";
-import type { writeParameters } from "./schema.ts";
+import type { fileParameters } from "../schema.ts";
 
-export type WriteParams = Static<typeof writeParameters>;
+export type WriteParams = Static<typeof fileParameters.write>;
 export const writeResultSchema = Type.Object({
 	status: Type.Literal("written"), path: Type.String(), bytes: Type.Number(), diff: Type.String(),
 	action: Type.Enum(["create", "modify"]), before_version: Type.Optional(Type.String()), after_version: Type.String(),

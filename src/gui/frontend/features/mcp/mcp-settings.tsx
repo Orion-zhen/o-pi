@@ -1,11 +1,8 @@
-import { useCallback, useMemo, useState } from "react";
-import { ChevronRight, Copy, Import, Plus, Server } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Copy, Import, Plus, Server } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
 import { validateMcpConfig } from "../../../../harness/tools/mcp/editor.ts";
-import type { ConfigCommand } from "@/connection/connection.ts";
-import type { McpConfigDocument } from "../../../../protocol/config/mcp.ts";
-import { ConfigDocument } from "@/forms/config-document.tsx";
+import { configPage, type EditorProps } from "@/forms/config-document.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Switch } from "@/ui/switch.tsx";
@@ -14,20 +11,17 @@ import { Reveal } from "@/ui/motion/animated.tsx";
 import { ConfirmAction } from "@/ui/confirm-action.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
-import { SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
+import { SettingsExpandButton, SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { useSettingsDraft } from "@/forms/drafts.tsx";
-import { copyMcpServer, createMcpServer, mcpDraftIssues, mcpServerSummary, remoteMcpTransport, nextMcpName, type McpDraft, type McpServerDraft } from "./mcp-draft.ts";
+import { copyMcpServer, createMcpServer, mcpDraftIssues, mcpServerSummary, remoteMcpTransport, nextMcpName, setMcpField, type McpDraft, type McpServerDraft } from "./mcp-draft.ts";
 import { discardMcpEditor, mcpEditorContent, mcpForm, readMcpSource, savedMcpSource } from "./mcp-editor.ts";
 import { McpServerForm } from "./mcp-server-form.tsx";
 import { McpImport } from "./mcp-import.tsx";
 import "./mcp-settings.css";
 
-export function McpSettings({ query, send, disabled }: { query: Query<GlobalQuery>; send: ConfigCommand; disabled: boolean }) {
-	const load = useCallback(() => query({ query: "mcpConfig" }), [query]);
-	return <ConfigDocument title="MCP 服务" load={load}>{(initial) => <McpEditor initial={initial} send={send} disabled={disabled} />}</ConfigDocument>;
-}
+export const McpSettings = configPage("MCP 服务", { query: "mcpConfig" }, McpEditor);
 
-function McpEditor({ initial, send, disabled }: { initial: McpConfigDocument; send: ConfigCommand; disabled: boolean }) {
+function McpEditor({ initial, settings: { send, disabled } }: EditorProps<"mcpConfig">) {
 	const [original, setOriginal] = useState(initial.content);
 	const saved = useMemo(() => savedMcpSource(original), [original]);
 	const [state, setState] = useState(() => mcpForm(saved));
@@ -92,14 +86,12 @@ function McpEditor({ initial, send, disabled }: { initial: McpConfigDocument; se
 								<span className="mcp-server-address">{editable && remoteMcpTransport(server.config) ? "HTTP" : "本地进程"} · <span>{mcpServerSummary(server)}</span></span>
 							</button></CollapsibleTrigger>
 							<div className="mcp-server-actions">
-								<Switch aria-label={name} checked={!editable || server.config.enabled !== false} disabled={blocked || !editable} onCheckedChange={editable ? (enabled) => {
-									const next = { ...server.config }; if (enabled) delete next.enabled; else next.enabled = false;
-									changeServer({ ...server, config: next });
-								} : undefined} />
+								<Switch aria-label={name} checked={!editable || server.config.enabled !== false} disabled={blocked || !editable}
+									onCheckedChange={editable ? enabled => changeServer({ ...server, config: setMcpField(server.config, "enabled", enabled ? undefined : false) }) : undefined} />
 								<IconButton size="icon-sm" label={`复制服务 ${name}`} tooltip="复制服务" disabled={blocked} onClick={() => add(server)}><Copy /></IconButton>
 								<ConfirmAction label={`删除服务 ${name}`} tooltip="删除服务 · 保存生效" disabled={blocked} allowShortcut
 									confirm={() => { changeDraft({ ...draft, servers: draft.servers.filter(({ id }) => id !== server.id) }); }} />
-								<CollapsibleTrigger className="disclosure-trigger" asChild><Button variant="ghost" size="icon-sm" aria-label={`${open ? "收起" : "展开"} ${name}`}><ChevronRight className="disclosure-chevron" /></Button></CollapsibleTrigger>
+								<SettingsExpandButton open={open} label={name} />
 							</div>
 						</div>
 						<CollapsibleContent lazy>{editable ? <McpServerForm server={server} issues={issues} disabled={blocked} change={changeServer} />

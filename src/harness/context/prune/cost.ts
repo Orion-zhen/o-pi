@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getSystemMessageText, normalizeContext, resolveTranscript, type Api, type AssistantMessage, type Message, type Model, type UserMessage } from "@earendil-works/pi-ai";
 import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";
-import { calculateContextTokens } from "../budget.ts";
+import { contextUsageTokens } from "../budget.ts";
 import { convertToLlm } from "../convert.ts";
 import { countTextTokensSync, ESTIMATED_IMAGE_TOKENS, type TokenCounterScope } from "../token-counter.ts";
 
@@ -44,7 +44,7 @@ function estimate(messages: readonly Message[], scope: TokenCounterScope) {
 	function addText(text: string) {
 		const count = countTextTokensSync(text, scope);
 		tokens += count.tokens;
-		lowConfidence ||= count.confidence === "low";
+		lowConfidence ||= count.lowConfidence;
 	}
 	function addContent(content: UserMessage["content"]) {
 		if (typeof content === "string") return addText(content);
@@ -83,8 +83,7 @@ function estimate(messages: readonly Message[], scope: TokenCounterScope) {
 }
 
 function lastCacheableTokens(messages: readonly AgentMessage[]): number {
-	const last = messages.findLast((m): m is AssistantMessage => m.role === "assistant" &&
-		m.stopReason !== "error" && m.stopReason !== "aborted" && calculateContextTokens(m.usage) > 0);
+	const last = messages.findLast((m): m is AssistantMessage => m.role === "assistant" && contextUsageTokens(m) > 0);
 	return last ? last.usage.input + last.usage.cacheRead + last.usage.cacheWrite : 0;
 }
 

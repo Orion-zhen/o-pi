@@ -58,7 +58,7 @@ export async function runCapturedShell(command: ShellCommand & { timeout: number
 			...shared, ...(exit_code !== null && { exit_code }), duration_ms: duration,
 			output_state: outputState, ...metrics, total_bytes: captured.totalBytes, total_lines: captured.totalLines,
 		};
-		const header = formatHeader(details);
+		const header = formatHeader(outcome, details);
 		result = {
 			content: body ? `${header}\n${body}` : header, details,
 			structuredContent: { ...shared, exit_code, wall_time_seconds: duration / 1000, ...script },

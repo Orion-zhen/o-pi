@@ -5,7 +5,7 @@ import { createTestSession } from "../../../helpers/session-manager.ts";
 import { expect, it, vi } from "vitest";
 import { lspManager } from "../../../../src/harness/workspace/lsp/index.ts";
 import { createProtocolServer, diagnostic, send, tcpServer, useTransportFixture, writeConfig } from "../../workspace/lsp/transport/fixtures.ts";
-import { executeTool, localFileTools, textResult } from "./fixture.ts";
+import { localFileTools, openFileTools, progressUpdate, textResult } from "./fixture.ts";
 
 const transport = useTransportFixture();
 
@@ -19,9 +19,8 @@ it.each([
 });
 
 it.each([false, true])("文件修改不受进度通知异常影响，并发和顺序诊断对应各自文件：%s", async (parallel) => {
-	const { registered, files } = localFileTools();
 	const cwd = transport.workspace;
-	const ctx = { cwd, sessionManager: createTestSession(cwd) };
+	const { files, run, close } = openFileTools(cwd);
 	const diagnostics = (message: string) => ({
 		status: "errors" as const, file_errors: 1, file_warnings: 0, baseline: "unknown" as const,
 		items: [{ severity: "error" as const, line: 1, column: 1, message }],
@@ -35,33 +34,44 @@ it.each([false, true])("文件修改不受进度通知异常影响，并发和�
 	const onUpdate = vi.fn((_update: unknown) => { throw new Error("进度通知失败"); });
 	try {
 		await writeFile(join(cwd, "b.ts"), "before\n");
-		await executeTool(registered, "read", { path: "b.ts" }, ctx);
+		await run("read", { path: "b.ts" });
 		if (parallel) await files.captureGroup(calls);
-		const write = registered.find((tool) => tool.name === "write");
-		const edit = registered.find((tool) => tool.name === "edit");
-		if (!write || !edit) throw new Error("文件工具未注册");
-		const runWrite = () => write.execute("a", { path: "a.ts", content: "updated\n" }, undefined, onUpdate, ctx);
-		const runEdit = () => edit.execute("b", { path: "b.ts", edits: [{ old: "before", new: "updated" }] }, undefined, onUpdate, ctx);
-		const a = runWrite();
+		const a = run("write", { path: "a.ts", content: "updated\n" }, { id: "a", onUpdate });
 		if (!parallel) await a;
-		const results = await Promise.all([a, runEdit()]);
-		expect(onUpdate.mock.calls.map(([update]) => update)).toEqual(expect.arrayContaining([
-			expect.objectContaining({ details: expect.objectContaining({ status: "writing", diff: expect.any(String) }) }),
-			expect.objectContaining({ details: expect.objectContaining({ status: "editing", diff: expect.any(String) }) }),
-			expect.objectContaining({ details: expect.objectContaining({ status: "post-processing", diff: expect.any(String) }) }),
-		]));
+		const b = run("edit", { path: "b.ts", edits: [{ old: "before", new: "updated" }] }, { id: "b", onUpdate });
+		const results = await Promise.all([a, b]);
+		const statuses = ["writing", "editing", "post-processing"] as const;
+		expect(onUpdate.mock.calls.map(([update]) => update)).toEqual(expect.arrayContaining(
+			statuses.map(status => progressUpdate({ status, diff: expect.any(String) })),
+		));
 		for (const [index, result] of results.entries()) {
 			const file = index === 0 ? "a.ts" : "b.ts";
 			expect(result.details).toMatchObject({ path: file, lsp: { diagnostics: { items: [{ message: file }] } } });
 			expect(await readFile(join(cwd, file), "utf8")).toBe("updated\n");
 		}
-	} finally { await files.close(ctx, false); }
+	} finally { await close(); }
+});
+
+it("成功和失败的修改在执行结束时都离开批次，复用调用 ID 不沿用旧诊断", async () => {
+	const { files, run, close } = openFileTools(transport.workspace);
+	using single = vi.spyOn(lspManager, "afterMutation").mockResolvedValue(undefined);
+	using batch = vi.spyOn(lspManager, "afterMutationBatch").mockResolvedValue([undefined]);
+	try {
+		await files.captureGroup([{ id: "a", name: "write" }, { id: "b", name: "edit" }]);
+		const results = await Promise.all([
+			run("write", { path: "a.txt", content: "first" }, { id: "a" }),
+			run("edit", { path: "missing.txt", edits: [{ old: "a", new: "b" }] }, { id: "b" }),
+		]);
+		expect(results).toMatchObject([{ details: { status: "written" } }, { details: { error: { code: "FILE_NOT_FOUND" } } }]);
+		expect(batch).toHaveBeenCalledOnce();
+		for (const id of ["a", "b"]) await run("write", { path: `${id}.txt`, content: "next" }, { id });
+		expect(single).toHaveBeenCalledTimes(2);
+	} finally { await close(); }
 });
 
 it("同一批次多次写入同一文件时共享最终内容的诊断", async () => {
 	const cwd = transport.workspace;
-	const ctx = { cwd, sessionManager: createTestSession(cwd) };
-	const { registered, files } = localFileTools();
+	const { files, run, close } = openFileTools(cwd);
 	let openedText: string | undefined;
 	const server = await createProtocolServer(transport, {
 		capabilities: { textDocumentSync: 1, diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false } },
@@ -73,43 +83,40 @@ it("同一批次多次写入同一文件时共享最终内容的诊断", async (
 	await writeConfig(transport, { servers: { tcp: tcpServer(server) } });
 	transport.manager = lspManager;
 	try {
-		const write = registered.find(tool => tool.name === "write");
-		if (!write) throw new Error("未注册 write");
 		const ids = ["one", "two"];
 		const calls = [...ids, "blocked"];
 		await files.captureGroup(calls.map(id => ({ id, name: "write" })));
-		await files.toolEnd({ toolCallId: "blocked" });
-		const results = await Promise.all(ids.map(id => write.execute(id, { path: "a.ts", content: id }, undefined, undefined, ctx)));
+		await files.toolEnd({ type: "tool_execution_end", toolName: "write", toolCallId: "blocked", result: { content: [] }, isError: true });
+		const results = await Promise.all(ids.map(id => run("write", { path: "a.ts", content: id }, { id })));
 		const finalContent = await readFile(join(cwd, "a.ts"), "utf8");
 		for (const result of results) expect(result.details).toMatchObject({ status: "written", lsp: { diagnostics: { items: [{ message: finalContent }] } } });
 		expect(server.methods.filter(method => method === "textDocument/diagnostic")).toHaveLength(1);
-	} finally { await files.close(ctx, false); }
+	} finally { await close(); }
 });
 
 it("连续重载只保存有变化的文件观测，恢复后仍能继续编辑", async () => {
 	const cwd = transport.workspace;
 	const sessionManager = createTestSession(cwd);
-	const ctx = { cwd, sessionManager };
-	const bind = () => localFileTools(sessionManager.appendCustomEntry.bind(sessionManager));
-	const first = bind();
-	await writeFile(join(cwd, "note.txt"), "before");
+	const path = "note.txt";
+	const first = openFileTools(cwd, sessionManager);
 	try {
-		expect(textResult(await executeTool(first.registered, "read", { path: "note.txt" }, ctx))).toContain("before");
-	} finally { await first.files.close(ctx, true); }
+		await writeFile(join(cwd, path), "before");
+		expect(textResult(await first.run("read", { path }))).toContain("before");
+	} finally { await first.close(); }
 	const saved = sessionManager.getLeafId();
-	const unchanged = bind();
+	const unchanged = openFileTools(cwd, sessionManager);
 	try {
-		await unchanged.files.restore(ctx);
-		await executeTool(unchanged.registered, "read", { path: "note.txt" }, ctx);
-	} finally { await unchanged.files.close(ctx, true); }
+		await unchanged.restore();
+		await unchanged.run("read", { path });
+	} finally { await unchanged.close(); }
 	expect(sessionManager.getLeafId()).toBe(saved);
 
-	const reloaded = bind();
+	const reloaded = openFileTools(cwd, sessionManager);
 	try {
-		await reloaded.files.restore(ctx);
-		const edit = await executeTool(reloaded.registered, "edit", { path: "note.txt", edits: [{ old: "before", new: "after" }] }, ctx);
+		await reloaded.restore();
+		const edit = await reloaded.run("edit", { path, edits: [{ old: "before", new: "after" }] });
 		expect(edit.details).toMatchObject({ status: "applied" });
-		expect(await readFile(join(cwd, "note.txt"), "utf8")).toBe("after");
-	} finally { await reloaded.files.close(ctx, true); }
+		expect(await readFile(join(cwd, path), "utf8")).toBe("after");
+	} finally { await reloaded.close(); }
 	expect(sessionManager.getLeafId()).not.toBe(saved);
 });

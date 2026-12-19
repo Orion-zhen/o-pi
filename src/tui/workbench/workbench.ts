@@ -145,6 +145,13 @@ export class Workbench extends TuiAltScreen {
 		}
 	};
 
+	async exportSession() {
+		const { name, content } = await this.client.query({ query: "export", format: "jsonl" }, this.sessionId);
+		const file = resolve(name);
+		await writeFile(file, content, { flag: "wx" });
+		this.flash(`已导出 ${file}`);
+	}
+
 	private async copyReply() {
 		const text = await this.client.query({ query: "lastReply" }, this.sessionId);
 		if (!text) return this.flash("暂无回复");
@@ -264,16 +271,11 @@ export class Workbench extends TuiAltScreen {
 				return;
 			case "sessionsDeleted": for (const id of event.ids) this.drafts.delete(id); return;
 			case "notices": this.notices = event.value; return;
-			case "panel": return this.popups.panel(event.panel);
 			case "telemetry":
 				if (event.sessionId === this.sessionId) this.telemetry = event.value;
 				return;
 			case "dialogs": return this.popups.updateDialog(event.value[0]);
 			case "auth": return this.popups.updateAuth(event.value);
-			case "download": {
-				const file = resolve(event.name);
-				return void writeFile(file, event.content, { flag: "wx" }).then(() => this.flash(`已导出 ${file}`)).catch(this.error);
-			}
 			case "feedback": return event.tone === "error" ? this.error(event.message) : this.flash(line(event.message));
 			case "sessionAttention":
 				return this.flash(line(`${event.value.kind === "approval" ? "等待审批" : "已完成"}  ${event.value.name || event.value.firstMessage}`));

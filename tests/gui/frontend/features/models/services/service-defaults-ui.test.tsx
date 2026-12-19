@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
-import { click, expand, model, modelButton as button, named, openModel } from "./model-services-fixture.tsx";
+import { click } from "../../../forms/form-fixture.ts";
+import { expectSaveEnabled } from "../../../forms/settings-fixture.tsx";
+import { expand, model, modelButton as button, openModel } from "./model-services-fixture.tsx";
 
 const field = (label: string) => model().querySelector(`[role="combobox"][aria-label="${label}"]`);
 const radioValue = (label: string) => model().querySelector(`[role="radiogroup"][aria-label="${label}"] [role="radio"][aria-checked="true"]`)?.closest("label")?.textContent;
@@ -18,7 +20,7 @@ it("模型显示默认值，启用图片输入只保存输入类型", async () =
 	expect(button("Developer 角色")?.getAttribute("aria-checked")).toBe("false");
 	expect(button("服务端存储")?.getAttribute("aria-checked")).toBe("true");
 	expect(button("独立 reasoning_effort 参数")?.getAttribute("aria-checked")).toBe("true");
-	expect(named("保存")?.disabled).toBe(true);
+	expectSaveEnabled(false);
 	await click(button("image"));
 	expect((await save()).provider).toEqual({ ...local, models: [{ id: "m", input: ["text", "image"] }] });
 });

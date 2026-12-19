@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { SessionEntry } from "../../../../src/harness/session/history/types.ts";
 import { beforeEach } from "vitest";
@@ -10,7 +10,7 @@ import { captureTools } from "../../../helpers/tools.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 import { localShell } from "../../../../src/harness/tools/shell/local.ts";
 import { loadShellToolsConfig, type ShellLimits } from "../../../../src/harness/tools/shell/runtime/config.ts";
-import type { ExecuteShellRuntime } from "../../../../src/harness/tools/shell/types.ts";
+import type { ExecuteShellRuntime, ShellToolDetails } from "../../../../src/harness/tools/shell/types.ts";
 
 export function useShellWorkspace(prefix: string) {
 	const temp = useTempDir(prefix);
@@ -20,12 +20,27 @@ export function useShellWorkspace(prefix: string) {
 		process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
 		await mkdir(path.join(temp.path, "agent", "configs"), { recursive: true });
 	});
-	return temp;
+	return {
+		get path() { return temp.path; },
+		context(id: string, branch: readonly SessionEntry[] = [], file = path.join(temp.path, "session.jsonl")) {
+			return {
+				cwd: temp.path,
+				sessionManager: { getSessionId: () => id, getSessionFile: () => file, getBranch: () => branch },
+			};
+		},
+		configure(settings: Record<string, unknown>) {
+			return writeFile(path.join(temp.path, "agent/configs/shell-tools.jsonc"), JSON.stringify(settings));
+		},
+	};
 }
 
-export function registeredShellTool(name: ShellName) {
+export function registeredShellTools(shell = localSession({ sharedLsp: true }).openTools().shell) {
 	const { registered, register } = captureTools();
-	bindShellTools(register, localSession({ sharedLsp: true }).openTools().shell);
+	bindShellTools(register, shell);
+	return registered;
+}
+
+export function registeredShellTool(name: ShellName, registered = registeredShellTools()) {
 	const tool = registered.find((tool) => tool.name === name);
 	if (!tool) throw new Error(`未注册 ${name}`);
 	return tool;
@@ -34,6 +49,11 @@ export function registeredShellTool(name: ShellName) {
 export function loadedSkill(root: string): SessionEntry[] {
 	return [{ type: "custom", id: "load", parentId: null, timestamp: "t", customType: SKILL_CONTEXT_ENTRY,
 		data: { name: "demo", path: path.join(root, "SKILL.md"), root, contentHash: "hash", scope: "project", loadedBy: "manual" } }];
+}
+
+export function outputLog({ full_output_path }: Pick<ShellToolDetails, "full_output_path">) {
+	if (!full_output_path) throw new Error("缺少日志");
+	return full_output_path;
 }
 
 export async function runBash(cwd: string, command: string, options: Pick<ExecuteShellRuntime, "signal" | "onUpdate"> & {

@@ -5,7 +5,6 @@ import { renderMermaid } from "../../../../../src/gui/frontend/ui/content/mermai
 import { validateMermaidSource } from "../../../../../src/gui/frontend/ui/content/mermaid-source.ts";
 import { ImagePreviewProvider } from "../../../../../src/gui/frontend/ui/media/image-preview.tsx";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
-import { deferred } from "../../../../helpers/async.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 
 vi.mock("../../../../../src/gui/frontend/ui/content/mermaid-renderer.ts", () => ({ renderMermaid: vi.fn() }));
@@ -76,7 +75,7 @@ it("错误只影响当前图表，保留源码和相邻内容", async () => {
 });
 
 it("切换主题后忽略过期结果，卸载取消尚未完成的渲染", async () => {
-	const light = deferred<string>(), dark = deferred<string>(), pending = deferred<string>();
+	const light = Promise.withResolvers<string>(), dark = Promise.withResolvers<string>(), pending = Promise.withResolvers<string>();
 	engine.mockReturnValueOnce(light.promise).mockReturnValueOnce(dark.promise).mockReturnValueOnce(pending.promise);
 	await render(view(markdown()));
 	await vi.waitFor(() => expect(engine).toHaveBeenCalledOnce());

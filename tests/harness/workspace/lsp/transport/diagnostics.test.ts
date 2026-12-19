@@ -1,7 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { pathToFileUri } from "../../../../../src/harness/workspace/lsp/protocol/uri.ts";
-import { deferred } from "../../../../helpers/async.ts";
 import { createManager, createProtocolServer, diagnostic, send, useTransportFixture } from "./fixtures.ts";
 
 const transport = useTransportFixture();
@@ -28,8 +27,8 @@ describe("lsp transport diagnostics", () => {
 		const workspaceRoot = transport.workspace;
 		const filePath = path.join(workspaceRoot, "queued.ts");
 		const uri = pathToFileUri(filePath);
-		const reading = deferred<void>();
-		const release = deferred<void>();
+		const reading = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
 		const fake = await createProtocolServer(transport, {
 			capabilities: { textDocumentSync: 1, documentSymbolProvider: true },
 			routes: { "textDocument/documentSymbol": async (message, socket) => {
@@ -77,8 +76,8 @@ describe("lsp transport diagnostics", () => {
 	});
 
 	it("并行写入先同步全部文档，reload 等本批诊断返回后才关闭连接", async () => {
-		const started = deferred<void>();
-		const release = deferred<void>();
+		const started = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
 		let pulls = 0;
 		const fake = await createProtocolServer(transport, {
 			capabilities: { textDocumentSync: 1, diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false } },

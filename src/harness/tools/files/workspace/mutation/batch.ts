@@ -9,7 +9,7 @@ interface MutationBatch {
 
 export interface MutationBatchInvocation {
 	lsp(input: LspMutationInput): Promise<LspDiagnosticsSummary | undefined>;
-	settle(): void;
+	finish(): void;
 }
 
 /** 收齐并行修改，按提交顺序分发批量诊断。 */
@@ -45,7 +45,7 @@ export class MutationBatchCoordinator {
 				this.settle(batch, id);
 				return batch.diagnostics.promise.then(results => results[index]);
 			},
-			settle: () => this.settle(batch, id),
+			finish: () => this.ended(id),
 		};
 	}
 

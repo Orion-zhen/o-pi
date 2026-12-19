@@ -1,14 +1,17 @@
 import { Type, type Static } from "typebox";
 import { sourceRange, structureIssue } from "../../../workspace/code-index/result-schema.ts";
-import type { readParameters } from "./schema.ts";
+import type { fileParameters } from "../schema.ts";
 
-export type ReadParams = Static<typeof readParameters>;
+export type ReadParams = Static<typeof fileParameters.read>;
 
-const fileFields = {
+const fileFields = Type.Object({
 	path: Type.String(), size_bytes: Type.Number(), version: Type.String(),
-	ignored: Type.Optional(Type.Boolean()), ignore_source: Type.Optional(Type.String()),
 	skill_resource: Type.Optional(Type.Object({ skill: Type.String(), path: Type.String() })),
-};
+});
+const visibility = Type.Union([
+	Type.Object({ ignored: Type.Literal(true), ignore_source: Type.String() }),
+	Type.Object({ ignored: Type.Optional(Type.Literal(false)), ignore_source: Type.Optional(Type.Never()) }),
+]);
 const image = Type.Object({ data: Type.String(), mime_type: Type.String() });
 const hints = Type.Optional(Type.Array(Type.String()));
 
@@ -20,17 +23,16 @@ const structure = Type.Object({
 const segment = Type.Object({
 	content: Type.String(), start_line: Type.Number(), end_line: Type.Number(), structure: Type.Optional(structure),
 });
-const readTextResultSchema = Type.Object({
-	...fileFields,
+const readTextResultSchema = Type.Intersect([fileFields, visibility, Type.Object({
 	segments: Type.Array(segment), total_lines: Type.Number(), encoding: Type.Literal("utf-8"),
 	newline: Type.Enum(["lf", "crlf", "mixed", "none"]),
 	bom: Type.Boolean(), truncated: Type.Boolean(),
 	continuation: Type.Optional(Type.Object({ lines: Type.String() })),
-}, { additionalProperties: false });
+})], { unevaluatedProperties: false });
 
-const readImageResultSchema = Type.Object({
-	...fileFields, media_type: Type.Literal("image"), mime_type: Type.String(), content: Type.String(), image, hints,
-});
+const readImageResultSchema = Type.Intersect([fileFields, visibility, Type.Object({
+	media_type: Type.Literal("image"), mime_type: Type.String(), content: Type.String(), image, hints,
+})]);
 const metadata = Type.Object({
 	title: Type.Optional(Type.String()), author: Type.Optional(Type.String()), subject: Type.Optional(Type.String()),
 	keywords: Type.Optional(Type.String()), creator: Type.Optional(Type.String()), producer: Type.Optional(Type.String()),
@@ -40,11 +42,11 @@ const page = Type.Object({
 	number: Type.Number(), label: Type.Optional(Type.String()), width_points: Type.Number(), height_points: Type.Number(),
 	rotation: Type.Number(), image: Type.Object({ data: Type.String(), mime_type: Type.Literal("image/png") }),
 });
-const readPdfResultSchema = Type.Object({
-	...fileFields, media_type: Type.Literal("pdf"), mime_type: Type.Literal("application/pdf"),
+const readPdfResultSchema = Type.Intersect([fileFields, visibility, Type.Object({
+	media_type: Type.Literal("pdf"), mime_type: Type.Literal("application/pdf"),
 	total_pages: Type.Number(), truncated: Type.Boolean(), continuation: Type.Optional(Type.Object({ pages: Type.String() })),
 	metadata, pages: Type.Array(page),
-});
+})]);
 export const readResultSchema = Type.Union([readTextResultSchema, readImageResultSchema, readPdfResultSchema]);
 
 export type ReadStructureSummary = Static<typeof symbol>;

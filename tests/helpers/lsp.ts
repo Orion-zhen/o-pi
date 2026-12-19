@@ -1,7 +1,7 @@
 import type { LspFileOperations } from "../../src/harness/workspace/lsp/file-operations.ts";
 
 /** Pi 接入测试使用完整接口，未指定的增强不产生结果。 */
-export function lspOperations(overrides: Partial<LspFileOperations> = {}): LspFileOperations {
+export function lspOperations(overrides: Partial<LspFileOperations>): LspFileOperations {
 	return {
 		async prepareCodeAnalysis() {},
 		async documentAnalysis() { return undefined; },

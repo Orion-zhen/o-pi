@@ -1,4 +1,5 @@
 import { formatReadRanges, mergeReadRanges } from "../../../platform/text/read-ranges.ts";
+import { escapeXmlAttribute, escapeXmlText } from "../output/model-output.ts";
 import type {
 	ReadPdfPage,
 	ReadPdfSuccess,
@@ -17,7 +18,7 @@ export function formatReadModelResult(result: ReadSuccess): string {
 		`lines="${readTextRangeLabel(result)}/${result.total_lines}"`,
 	];
 	if (result.continuation !== undefined) attrs.push(`more="${result.continuation.lines}"`);
-	if (result.ignored) attrs.push(`ignored="${escapeXmlAttribute(result.ignore_source ?? "true")}"`);
+	if (result.ignored) attrs.push(`ignored="${escapeXmlAttribute(cleanXml(result.ignore_source))}"`);
 	if (result.bom) attrs.push('bom="true"');
 	if (result.newline !== "lf") attrs.push(`newline="${result.newline}"`);
 
@@ -55,7 +56,7 @@ export function formatReadPdfModelSummary(result: ReadPdfSuccess): string {
 		`pages="${readPdfRangeLabel(result.pages)}/${result.total_pages}"`,
 	];
 	if (result.continuation !== undefined) attrs.push(`more="${result.continuation.pages}"`);
-	if (result.ignore_source !== undefined) attrs.push(`ignored="${escapeXmlAttribute(cleanXml(result.ignore_source))}"`);
+	if (result.ignored) attrs.push(`ignored="${escapeXmlAttribute(cleanXml(result.ignore_source))}"`);
 
 	for (const [key, raw] of [["title", result.metadata.title], ["author", result.metadata.author]] as const) {
 		if (raw === undefined) continue;
@@ -106,15 +107,4 @@ function cleanXml(value: string): string {
 function truncateCodePoints(value: string, limit: number): string {
 	const codePoints = Array.from(value);
 	return codePoints.length <= limit ? value : codePoints.slice(0, limit).join("");
-}
-
-function escapeXmlText(value: string): string {
-	return value
-		.replace(/&/gu, "&amp;")
-		.replace(/</gu, "&lt;")
-		.replace(/>/gu, "&gt;");
-}
-
-function escapeXmlAttribute(value: string): string {
-	return escapeXmlText(value).replace(/"/gu, "&quot;");
 }

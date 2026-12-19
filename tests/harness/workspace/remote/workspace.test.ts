@@ -144,7 +144,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 				const files = new RemoteFileTools(ws.worker, () => loadLspConfigResult(ws.configProject));
 				try {
 					const result = await files.execute(["write", { path: "minimal.txt", content: "remote" }], {
-						sessionId: "minimal", config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] },
+						config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] },
 					});
 					expect(result).toMatchObject({ status: "written" });
 					expect(await readFile(path.join(ws.root, "minimal.txt"), "utf8")).toBe("remote");
@@ -162,7 +162,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		await copyFile(new URL("../../tools/files/fixtures/read/two-page.pdf", import.meta.url), path.join(root, "two-page.pdf"));
 		const files = new RemoteFileTools(workspace.worker, () => loadLspConfigResult(workspace.configProject));
 		try {
-			const options = { sessionId: "assets", config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] } };
+			const options = { config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] } };
 			expect(await files.execute(["grep", { path: ["syntax.ts"], mode: "regex", query: "greet.ng" }], options))
 				.toMatchObject({ regions: [{ kind: "function", symbol: "greeting" }] });
 			expect(await files.execute(["read", { path: "two-page.pdf", pages: "1" }], options))
@@ -610,7 +610,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const files = new RemoteFileTools(workspace.worker, () => loadLspConfigResult(workspace.configProject));
 		try {
 			expect(await files.execute(["write", { path: "rendezvous", content: "ok" }], {
-				sessionId: "concurrent", config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] },
+				config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] },
 			})).toMatchObject({ status: "written" });
 		} finally { await files.dispose(); }
 		expect(await command).toBe(0);

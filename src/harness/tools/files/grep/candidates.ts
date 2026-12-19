@@ -2,8 +2,6 @@ import { compactDisplayLine } from "./output/display.ts";
 import type { CodeAuthority, CodeNavigation, CodeRelationStatus } from "../../../workspace/code-index/types.ts";
 import type { GrepDisplayLine, GrepMatchedBy } from "./types.ts";
 
-export type SymbolRole = "definition" | "enclosing";
-
 export type RetrievalSource =
 	| "text-literal"
 	| "text-regex"
@@ -43,7 +41,7 @@ export interface RegionEvidence {
 	readonly rank: number;
 }
 
-export interface CodeRegionBase {
+interface CodeRegionBase {
 	readonly id: string;
 	readonly path: string;
 	readonly startLine: number;
@@ -58,7 +56,7 @@ export interface CodeRegionBase {
 	readonly declaration?: string;
 	/** Internal UTF-8 boundary used only to suppress declaration-duplicate hits. */
 	readonly declarationEndByte?: number;
-	readonly symbolRole?: SymbolRole;
+	readonly symbolRole?: "definition" | "enclosing";
 	readonly authority?: CodeAuthority;
 	readonly navigation?: readonly CodeNavigation[];
 	readonly relationStatus?: CodeRelationStatus;
@@ -89,14 +87,14 @@ export type RankedRegion = CodeRegion & {
 	readonly verifiedCoverage: number;
 };
 
-export type VerifiedRegionInput = Omit<CodeRegionBase, "displayLines">;
-type SemanticMainInput = Omit<CodeRegionBase, "displayLines"> & {
+type RegionInput = Omit<CodeRegionBase, "displayLines">;
+type SemanticMainInput = RegionInput & {
 	readonly displayLines?: readonly GrepDisplayLine[];
 };
 
 /** verified 主区域只能通过真实 TextHit 构造。 */
 export function createVerifiedCodeRegion(
-	input: VerifiedRegionInput,
+	input: RegionInput,
 	hits: readonly [TextHit, ...TextHit[]],
 ): VerifiedCodeRegion {
 	for (const hit of hits) {

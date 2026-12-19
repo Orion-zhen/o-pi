@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { LocalFileTools } from "../../../../src/harness/tools/files/workspace/local-tools.ts";
@@ -16,27 +16,33 @@ async function pendingWrite(path: string) {
 	const cwd = temp.path;
 	const config = await fileConfig(cwd);
 	const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-	const host = new LocalFileTools(lspOperations({ async beforeMutation() {
-		started.resolve();
-		await release.promise;
-		return undefined;
-	} }));
+	const baselines: string[] = [], commits: string[] = [];
+	const host = new LocalFileTools(lspOperations({
+		async beforeMutation({ filePath }) {
+			baselines.push(filePath);
+			started.resolve();
+			await release.promise;
+			return undefined;
+		},
+		async afterMutation({ filePath }) { commits.push(filePath); return undefined; },
+	}));
 	onTestFinished(() => { release.resolve(); host.dispose(); });
+	const options = { cwd, config };
 	const write = (content: string, signal?: AbortSignal) =>
-		host.execute(["write", { path, content }], { cwd, config, sessionId: "writes", ...(signal && { signal }) });
+		host.execute(["write", { path, content }], { ...options, ...(signal && { signal }) });
 	const active = write("active");
 	await started.promise;
-	return { active, write, release: release.resolve, shutdown: () => host.dispose() };
+	return { active, write, release: release.resolve, host, options, baselines, commits };
 }
 
 it("关闭宿主取消正在准备的写入和并发写入", async () => {
 	const path = join(temp.path, "same.txt");
 	await writeFile(path, "original");
-	const { active, write, release, shutdown } = await pendingWrite("same.txt");
+	const { active, write, release, host } = await pendingWrite("same.txt");
 	using queue = vi.spyOn(MutationQueue.prototype, "run");
 	const waiting = write("waiting");
 	await vi.waitUntil(() => queue.mock.calls.length === 1);
-	shutdown();
+	host.dispose();
 	release();
 	for (const result of await Promise.all([active, waiting])) expect(result).toMatchObject({ error: { code: "OPERATION_ABORTED" } });
 	expect(await readFile(path, "utf8")).toBe("original");
@@ -84,6 +90,20 @@ it("准备写入时文件被外部改写，不覆盖新内容，也不留下临�
 	expect(await readdir(temp.path)).toEqual(["stale.txt"]);
 });
 
+it("父目录被替换后，即使路径和文件内容相同也不提交", async () => {
+	const parent = join(temp.path, "parent"), file = join(parent, "file.txt");
+	await mkdir(parent);
+	await writeFile(file, "same");
+	const { active, release } = await pendingWrite("parent/file.txt");
+	try {
+		await rename(parent, join(temp.path, "old"));
+		await mkdir(parent);
+		await writeFile(file, "same");
+	} finally { release(); }
+	expect(await active).toMatchObject({ error: { code: "STALE_READ" } });
+	expect(await readFile(file, "utf8")).toBe("same");
+});
+
 it.skipIf(process.platform === "win32")("链接在提交前改指向内容相同的另一文件，不写入任一目标", async () => {
 	const first = join(temp.path, "one.txt"), second = join(temp.path, "two.txt");
 	const link = join(temp.path, "link.txt");
@@ -98,6 +118,37 @@ it.skipIf(process.platform === "win32")("链接在提交前改指向内容相同
 	expect(await active).toMatchObject({ error: { code: "STALE_READ" } });
 	expect(await readFile(first, "utf8")).toBe("same");
 	expect(await readFile(second, "utf8")).toBe("same");
+});
+
+it.skipIf(process.platform === "win32").each(["a.txt", "b.txt"])("排队期间链接从 A 改指内容相同的 B，编辑只采用 B 的观测和诊断，已读 %s", async observed => {
+	const root = await realpath(temp.path);
+	const a = join(root, "a.txt"), b = join(root, "b.txt"), link = join(root, "link.txt");
+	await writeFile(a, "same");
+	await writeFile(b, "same");
+	await symlink(a, link);
+	const { active, release, host, options, baselines, commits } = await pendingWrite("link.txt");
+	await host.execute(["read", { path: observed }], options);
+	using queue = vi.spyOn(MutationQueue.prototype, "run");
+	const waiting = host.execute(["edit", { path: "link.txt", edits: [{ old: "same", new: "changed" }] }], options);
+	try {
+		await vi.waitUntil(() => queue.mock.calls.length === 1);
+		await rm(link);
+		await symlink(b, link);
+	} finally { release(); }
+	expect(await active).toMatchObject({ error: { code: "STALE_READ" } });
+	const result = await waiting;
+	expect(await readFile(a, "utf8")).toBe("same");
+	if (observed === "a.txt") {
+		expect(result).toMatchObject({ error: { code: "READ_REQUIRED" } });
+		expect(await readFile(b, "utf8")).toBe("same");
+		expect(baselines).toEqual([a]);
+		expect(commits).toEqual([]);
+	} else {
+		expect(result).toMatchObject({ status: "applied" });
+		expect(await readFile(b, "utf8")).toBe("changed");
+		expect(baselines).toEqual([a, b]);
+		expect(commits).toEqual([b]);
+	}
 });
 
 it.skipIf(process.platform === "win32")("替换已有文件时保留文件权限", async () => {

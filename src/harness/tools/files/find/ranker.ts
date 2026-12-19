@@ -1,7 +1,7 @@
 import type { FindEntry } from "./types.ts";
 import type { FindQueryPlan, FindQueryTerm } from "./query.ts";
 
-export interface RankedFindEntry {
+interface RankedFindEntry {
 	readonly entry: FindEntry;
 	readonly score: number;
 	readonly basenameMatches: number;
@@ -32,16 +32,6 @@ interface CompiledFindQueryPlan {
 	readonly needsFoldedText: boolean;
 }
 
-export interface LimitedFindRanking {
-	readonly ranked: RankedFindEntry[];
-	readonly totalMatches: number;
-}
-
-export interface LimitedFindRanker {
-	add(entry: FindEntry): boolean;
-	result(): LimitedFindRanking;
-}
-
 const SCORE_MATCH = 16;
 const SCORE_GAP_START = -3;
 const SCORE_GAP_EXTENSION = -1;
@@ -53,13 +43,13 @@ const BONUS_FIRST_MULTIPLIER = 2;
 const NEGATIVE_INFINITY = Number.NEGATIVE_INFINITY;
 
 /** 流式保留相关性前缀和每个正向 OR 分支的最佳候选。 */
-export function createLimitedFindRanker(plan: FindQueryPlan, limit: number): LimitedFindRanker {
+export function createLimitedFindRanker(plan: FindQueryPlan, limit: number) {
 	const compiled = compileFindQueryPlan(plan);
 	const ranked: RankedFindEntry[] = [];
 	const branches = new Map<number, RankedFindEntry>();
 	let totalMatches = 0;
 	return {
-		add(entry) {
+		add(entry: FindEntry) {
 			const candidate = rankEntry(entry, compiled);
 			if (candidate === undefined) return false;
 			totalMatches += 1;
@@ -71,7 +61,8 @@ export function createLimitedFindRanker(plan: FindQueryPlan, limit: number): Lim
 			return true;
 		},
 		result() {
-			return { ranked: totalMatches > limit && branches.size > 0 ? coverBranches(ranked, branches) : [...ranked], totalMatches };
+			const selected = totalMatches > limit && branches.size > 0 ? coverBranches(ranked, branches) : ranked;
+			return { matches: selected.map(({ entry: { path, kind } }) => ({ path, kind })), totalMatches };
 		},
 	};
 }
@@ -114,7 +105,7 @@ function matchTerm(search: SearchText, term: CompiledFindQueryTerm): TermMatch |
 }
 
 function fuzzyMatch(search: SearchText, text: readonly string[], pattern: readonly string[]): TermMatch | undefined {
-	if (pattern.length === 0 || pattern.length > text.length || !isSubsequence(text, pattern)) {
+	if (pattern.length > text.length || !isSubsequence(text, pattern)) {
 		return undefined;
 	}
 	// 评分和连续奖励只依赖上一行；仅回溯前驱需要保留全部行。
@@ -209,7 +200,7 @@ function exactMatch(
 	pattern: readonly string[],
 	type: Exclude<FindQueryTerm["type"], "fuzzy">,
 ): TermMatch | undefined {
-	if (pattern.length === 0 || pattern.length > text.length) return undefined;
+	if (pattern.length > text.length) return undefined;
 	const starts: number[] = [];
 	if (type === "prefix" || type === "equal") starts.push(0);
 	else if (type === "suffix") starts.push(text.length - pattern.length);
@@ -264,7 +255,7 @@ function prepareSearchText(value: string, needsFoldedText: boolean): SearchText 
 		original,
 		folded: needsFoldedText ? sensitive.map((char) => char.toLocaleLowerCase()) : sensitive,
 		sensitive,
-		bonuses: original.map((char, index) => bonusFor(original[index - 1], char, index)),
+		bonuses: original.map((char, index) => bonusFor(original[index - 1], char)),
 	};
 }
 
@@ -277,8 +268,8 @@ function normalizeSensitiveChar(value: string): string {
 	return value.normalize("NFD").replace(/\p{M}/gu, "");
 }
 
-function bonusFor(previous: string | undefined, current: string, index: number): number {
-	if (index === 0 || previous === undefined || previous === "/") return BONUS_DELIMITER;
+function bonusFor(previous: string | undefined, current: string): number {
+	if (previous === undefined || previous === "/") return BONUS_DELIMITER;
 	if (isBoundary(previous, current)) return BONUS_BOUNDARY;
 	if (isLower(previous) && isUpper(current) || !isNumber(previous) && isNumber(current)) return BONUS_CAMEL_123;
 	return 0;
@@ -343,7 +334,6 @@ function insertRankedPrefix(
 	candidate: RankedFindEntry,
 	limit: number,
 ): void {
-	if (limit === 0) return;
 	let low = 0;
 	let high = ranked.length;
 	while (low < high) {

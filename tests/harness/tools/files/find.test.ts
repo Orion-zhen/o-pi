@@ -1,95 +1,43 @@
-import { executeFile } from "../../../helpers/file-invocation.ts";
-import { formatFindResult } from "../../../../src/harness/tools/files/find/presenter.ts";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import { LocalFileTools } from "../../../../src/harness/tools/files/workspace/local-tools.ts";
+import { beforeEach, describe, expect, it } from "vitest";
+import { formatFindResult } from "../../../../src/harness/tools/files/find/presenter.ts";
 import type { FindParams, FindDetails } from "../../../../src/harness/tools/files/find/types.ts";
-import { isFailed, type ToolOutcome } from "../../../../src/harness/tools/files/shared/result.ts";
-import { useTestConfigs, useTempDir } from "../../../helpers/lifecycle.ts";
-import { expectFailure } from "./result-fixtures.ts";
+import { createCrudTestContext } from "./crud-fixtures.ts";
+import { expectFailure, expectSuccess } from "./result-fixtures.ts";
 
-let host: LocalFileTools;
-let workspace: string;
-let outside: string;
-const workspaceTemp = useTempDir("o-pi-find-");
-const outsideTemp = useTempDir("o-pi-find-outside-");
-const configFile = useTestConfigs();
+const { file, external, seed, useConfig, find: search } = createCrudTestContext("find");
+const ignore = { builtin_profile: "none", gitignore: false };
+beforeEach(() => useConfig({ blocked_path: [".git/"], ignored_path: [], limits: { find_result_limit: 50 }, ignore }));
 
-beforeEach(async () => {
-	host = new LocalFileTools();
-	workspace = workspaceTemp.path;
-	outside = outsideTemp.path;
-	await useConfig({
-		blocked_path: [".git/"],
-		ignored_path: [],
-		limits: { find_result_limit: 50 },
-		ignore: { builtin_profile: "none", gitignore: false },
-	});
-});
+const find = async (query: string, options: Omit<FindParams, "query"> = {}) => expectSuccess(await search({ query, ...options }));
+const paths = (result: FindDetails) => result.matches.map(match => match.path);
+const findPaths = async (...args: Parameters<typeof find>) => paths(await find(...args));
 
-afterEach(() => host.dispose());
-
-function search(params: FindParams) {
-	return executeFile(["find", params], { host, cwd: workspace, sessionId: "find" });
-}
-
-function expectSuccess<T>(result: ToolOutcome<T>): T {
-	if (isFailed(result)) throw new Error(`find failed: ${result.error.code}`);
-	return result;
-}
-
-async function find(params: FindParams): Promise<FindDetails> {
-	return expectSuccess(await search(params));
-}
-
-async function findPaths(params: FindParams): Promise<string[]> {
-	return paths(await find(params));
-}
-
-function paths(result: FindDetails): string[] {
-	return result.matches.map((match) => match.path);
-}
-
-type Fixture = string | readonly [path: string, content: string];
-
-async function writeFixtures(...fixtures: Fixture[]): Promise<void> {
-	for (const fixture of fixtures) {
-		const [filePath, content] = typeof fixture === "string" ? [fixture, ""] : fixture;
-		const absolutePath = path.join(workspace, ...filePath.split("/"));
-		await mkdir(path.dirname(absolutePath), { recursive: true });
-		await writeFile(absolutePath, content);
-	}
-}
-
-async function useConfig(config: Record<string, unknown>): Promise<void> {
-	const configPath = configFile("file-tools");
-	await writeFile(configPath, JSON.stringify(config));
+async function writeFixtures(...fixtures: string[]) {
+	for (const path of fixtures) await seed(path);
 }
 
 describe("find", () => {
 	it("glob 前缀不扩大范围或重置深度，显式忽略目录仍可搜索", async () => {
 		await writeFixtures("src/one.ts", "src/nested/two.ts", "other/three.ts", "ignored/deep/four.ts");
-		await useConfig({
-			ignored_path: ["ignored/"], limits: { find_max_depth: 2 },
-			ignore: { builtin_profile: "none", gitignore: false },
-		});
-		expect(await findPaths({ query: ".ts$", glob: "src/**/*.ts" })).toEqual(["src/one.ts"]);
-		expect(await findPaths({ query: ".ts$", path: ["ignored"], glob: "deep/*.ts" })).toEqual(["ignored/deep/four.ts"]);
-		expect(await findPaths({ query: "src", glob: "src/*/" })).toEqual(["src/nested"]);
+		await useConfig({ ignore, ignored_path: ["ignored/"], limits: { find_max_depth: 2 } });
+		expect(await findPaths(".ts$", { glob: "src/**/*.ts" })).toEqual(["src/one.ts"]);
+		expect(await findPaths(".ts$", { path: ["ignored"], glob: "deep/*.ts" })).toEqual(["ignored/deep/four.ts"]);
+		expect(await findPaths("src", { glob: "src/*/" })).toEqual(["src/nested"]);
 	});
+
 	it("截断导航统计全部已扫描命中，排除忽略与非命中路径", async () => {
 		await writeFixtures("root/alpha/a.ts", "root/alpha/b.ts", "root/beta/c.ts", "root/hidden/secret.ts", "root/docs/readme.md");
 		await useConfig({ ignored_path: ["root/hidden/"], limits: { find_result_limit: 1 } });
-		const result = await find({ path: ["root"], query: ".ts$" });
+		const result = await find(".ts$", { path: ["root"] });
 		expect(result.navigation).toEqual({
 			narrow: [{ path: "root/alpha", count: 2 }, { path: "root/beta", count: 1 }],
 			incomplete: [],
 		});
 		expect(formatFindResult(result)).not.toContain("hidden");
 		expect(formatFindResult(result)).not.toContain("docs");
-		const complete = await find({ path: ["root/beta"], query: ".ts$" });
+		const complete = await find(".ts$", { path: ["root/beta"] });
 		expect(complete).not.toHaveProperty("navigation");
 		expect(formatFindResult(complete)).not.toContain("next:");
 	});
@@ -97,7 +45,7 @@ describe("find", () => {
 	it("零命中且深度截断时返回已知未搜索子目录", async () => {
 		await writeFixtures("root/deep/a.ts");
 		await useConfig({ limits: { find_max_depth: 1 } });
-		const result = await find({ path: ["root"], query: ".ts$" });
+		const result = await find(".ts$", { path: ["root"] });
 		expect(result.truncated_by).toContain("depth_limit");
 		expect(result.navigation?.incomplete).toEqual(["root/deep"]);
 		expect(formatFindResult(result)).toContain('incomplete: ["root/deep"]');
@@ -106,7 +54,7 @@ describe("find", () => {
 	it("共享遍历预算耗尽时指出尚未开始的后续范围", async () => {
 		await writeFixtures("one/a.ts", "one/b.ts", "two/c.ts");
 		await useConfig({ limits: { find_max_entries: 1 } });
-		const result = await find({ path: ["one", "two"], query: ".ts$" });
+		const result = await find(".ts$", { path: ["one", "two"] });
 		expect(result.navigation?.incomplete).toEqual(["one", "two"]);
 		expect(formatFindResult(result)).toContain('incomplete: ["one","two"]');
 	});
@@ -116,26 +64,19 @@ describe("find", () => {
 	});
 
 	it("校验 query 语法、NUL、换行和 glob 领域约束", async () => {
-		for (const params of [
-			{ query: " " },
-			{ query: "a\0b" },
-			{ query: "a\nb" },
-			{ query: "| auth" },
-			{ query: "auth |" },
-			{ query: "auth | | session" },
-			{ query: "x", glob: "a\0b" },
-			{ query: "x", glob: "a".repeat(65_536) + "*" },
-		]) {
-			expectFailure(await search(params), { code: expect.stringMatching(/^INVALID_/) });
+		const invalid = { code: expect.stringMatching(/^INVALID_/) };
+		for (const query of [" ", "a\0b", "a\nb", "| auth", "auth |", "auth | | session"]) {
+			expectFailure(await search({ query }), invalid);
 		}
+		for (const glob of ["a\0b", "a".repeat(65_536) + "*"]) expectFailure(await search({ query: "x", glob }), invalid);
 	});
 
 	it("普通 term 使用 fuzzy subsequence，多 term 为 AND", async () => {
 		await writeFixtures("src/auth/service.ts", "src/auth/session.ts", "src/billing/service.ts", "docs/authorization.md");
 
-		expect((await findPaths({ query: "asrv" }))[0]).toBe("src/auth/service.ts");
+		expect((await findPaths("asrv"))[0]).toBe("src/auth/service.ts");
 
-		const terms = await find({ query: "auth service" });
+		const terms = await find("auth service");
 		expect(paths(terms)).toEqual(["src/auth/service.ts"]);
 		expect(terms).toMatchObject({
 			total_candidates: 8,
@@ -145,35 +86,23 @@ describe("find", () => {
 	});
 
 	it("支持 fzf exact、boundary、prefix、suffix、equal、inverse 和 OR", async () => {
-		await writeFixtures(
-			"src/auth-service.ts", "src/auth/service.ts", "src/authorization.ts",
-			"src/auth_handler.ts", "src/session.ts", "tests/auth-service.test.ts",
-		);
+		const services = ["src/auth-service.ts", "src/auth/service.ts", "src/authorization.ts"];
+		const test = "tests/auth-service.test.ts";
+		await writeFixtures(...services, "src/auth_handler.ts", "src/session.ts", test);
 
-		expect(await findPaths({ query: "'auth-service" })).toEqual([
-			"src/auth-service.ts",
-			"tests/auth-service.test.ts",
-		]);
-		const boundaryPaths = await findPaths({ query: "'auth'" });
+		expect(await findPaths("'auth-service")).toEqual(["src/auth-service.ts", test]);
+		const boundaryPaths = await findPaths("'auth'");
 		expect(boundaryPaths).toContain("src/auth_handler.ts");
 		expect(boundaryPaths).not.toContain("src/authorization.ts");
-		expect(await findPaths({ query: "^src .ts$" })).toEqual(expect.arrayContaining([
-			"src/auth-service.ts",
-			"src/auth/service.ts",
-			"src/auth_handler.ts",
-			"src/authorization.ts",
-			"src/session.ts",
+		expect(await findPaths("^src .ts$")).toEqual(expect.arrayContaining([
+			...services, "src/auth_handler.ts", "src/session.ts",
 		]));
-		expect(await findPaths({ query: "^src/auth/service.ts$" })).toEqual(["src/auth/service.ts"]);
+		expect(await findPaths("^src/auth/service.ts$")).toEqual(["src/auth/service.ts"]);
 		for (const query of ["auth !test", "auth !'tst"]) {
-			expect(await findPaths({ query })).not.toContain("tests/auth-service.test.ts");
+			expect(await findPaths(query)).not.toContain(test);
 		}
-		expect(await findPaths({ query: "auth | session" })).toEqual(expect.arrayContaining([
-			"src/auth-service.ts",
-			"src/auth/service.ts",
-			"src/authorization.ts",
-			"src/session.ts",
-			"tests/auth-service.test.ts",
+		expect(await findPaths("auth | session")).toEqual(expect.arrayContaining([
+			...services, "src/session.ts", test,
 		]));
 	});
 
@@ -183,53 +112,53 @@ describe("find", () => {
 			"src/upper/AuthService.ts", "src/lower/authservice.ts",
 		);
 
-		expect(await findPaths({ query: "auth\\ service" })).toEqual(["src/auth service.ts"]);
-		expect(await findPaths({ query: "AuthService" })).toEqual(["src/upper/AuthService.ts"]);
-		expect(await findPaths({ query: "cafe" })).toEqual(["src/café.ts"]);
+		expect(await findPaths("auth\\ service")).toEqual(["src/auth service.ts"]);
+		expect(await findPaths("AuthService")).toEqual(["src/upper/AuthService.ts"]);
+		expect(await findPaths("cafe")).toEqual(["src/café.ts"]);
 	});
 
 	it("非 BMP 字符后按转义状态区分字面的 $ 和后缀操作符", async () => {
 		await writeFixtures("😀$", "😀tail", "tail😀");
-		expect(await findPaths({ query: "^😀\\$$" })).toEqual(["😀$"]);
-		expect(await findPaths({ query: "😀$" })).toEqual(["tail😀"]);
+		expect(await findPaths("^😀\\$$")).toEqual(["😀$"]);
+		expect(await findPaths("😀$")).toEqual(["tail😀"]);
 	});
 
 	it("path scheme 在同等相关性下优先 basename 命中", async () => {
 		await writeFixtures("src/auth/handler.ts", "src/core/auth.ts", "src/authentication.ts");
 
-		expect((await findPaths({ query: "auth", glob: "**/*.ts" }))[0]).toBe("src/core/auth.ts");
+		expect((await findPaths("auth", { glob: "**/*.ts" }))[0]).toBe("src/core/auth.ts");
 	});
 
 	it("glob 只筛候选，不从 query 推断", async () => {
 		await writeFixtures("src/auth.ts", "src/auth.tsx", "docs/auth.md");
 
-		const filtered = await find({ query: "auth", glob: "**/*.ts" });
+		const filtered = await find("auth", { glob: "**/*.ts" });
 		expect(filtered.glob).toBe("**/*.ts");
 		expect(paths(filtered)).toEqual(["src/auth.ts"]);
-		expect(await findPaths({ query: "auth", glob: "src/**/*.ts" })).toEqual(["src/auth.ts"]);
+		expect(await findPaths("auth", { glob: "src/**/*.ts" })).toEqual(["src/auth.ts"]);
 
-		const notInferred = await find({ query: "*.ts" });
+		const notInferred = await find("*.ts");
 		expect(notInferred.total_matches).toBe(0);
 	});
 
 	it("basename glob 递归筛选，文件和目录都可成为结果", async () => {
 		await writeFixtures("src/deep/auth.ts", "src/deep/auth.js");
-		await mkdir(path.join(workspace, "packages", "auth"), { recursive: true });
+		await mkdir(file("packages", "auth"), { recursive: true });
 
-		expect(await findPaths({ query: "auth", glob: "*.ts" })).toEqual(["src/deep/auth.ts"]);
+		expect(await findPaths("auth", { glob: "*.ts" })).toEqual(["src/deep/auth.ts"]);
 
-		const directory = await find({ query: "packages auth" });
+		const directory = await find("packages auth");
 		expect(formatFindResult(directory)).toBe("packages/auth/");
 	});
 
 	it("多个 scope 按 union 合并、scope-relative 评分并去重嵌套 scope", async () => {
 		await writeFixtures("src/lib/auth.ts", "src/session.ts", "tests/auth.test.ts");
 
-		const union = await find({ query: "auth", path: ["src", "tests"] });
+		const union = await find("auth", { path: ["src", "tests"] });
 		expect(union.paths).toEqual(["src", "tests"]);
 		expect(formatFindResult(union)).toBe("src/lib/auth.ts\ntests/auth.test.ts");
 
-		const nested = await find({ query: "ts", path: ["src/lib", "src", path.join(workspace, "src"), "src"] });
+		const nested = await find("ts", { path: ["src/lib", "src", file("src"), "src"] });
 		expect(nested.paths).toEqual(["src"]);
 		expect(new Set(paths(nested)).size).toBe(nested.matches.length);
 	});
@@ -237,13 +166,13 @@ describe("find", () => {
 	it("部分 scope 失败时保留结果，全部失败时返回结构化错误", async () => {
 		await writeFixtures("src/available.ts");
 
-		const partial = await find({ query: "available", path: ["src", "missing"] });
+		const partial = await find("available", { path: ["src", "missing"] });
 		expect(paths(partial)).toEqual(["src/available.ts"]);
 		expect(partial.scope_errors).toMatchObject([
 			{ path: "missing", error: { code: "PATH_NOT_FOUND" } },
 		]);
 
-		const empty = formatFindResult(await find({ query: "no-match", path: ["src", "missing"] }));
+		const empty = formatFindResult(await find("no-match", { path: ["src", "missing"] }));
 		expect(empty).toContain("missing:PATH_NOT_FOUND\nnone\nsearched=1");
 		expect(empty).toContain("next: refine query/path/glob");
 
@@ -254,13 +183,14 @@ describe("find", () => {
 	});
 
 	it("自动发现遵守 ignore，显式 scope 可进入 soft ignored 目录", async () => {
-		await writeFixtures([".piignore", "ignored/\n"], "ignored/auth.ts");
+		await seed(".piignore", "ignored/\n");
+		await seed("ignored/auth.ts");
 
-		const automatic = await find({ query: "auth" });
+		const automatic = await find("auth");
 		expect(automatic.matches).toEqual([]);
 		expect(automatic.stats.ignored_entries).toBeGreaterThan(0);
 
-		const explicit = await find({ query: "auth", path: ["ignored"] });
+		const explicit = await find("auth", { path: ["ignored"] });
 		expect(paths(explicit)).toEqual(["ignored/auth.ts"]);
 	});
 
@@ -275,36 +205,31 @@ describe("find", () => {
 				git_tracked_files_bypass: false,
 			},
 		});
+		await seed(".gitignore", "pkg/cache/\n*.tmp\n");
+		await seed("pkg/.gitignore", "!keep.tmp\nlocal.log\n");
+		await seed("pkg/cache/.piignore", "!revived.ts\n");
 		await writeFixtures(
-			[".gitignore", "pkg/cache/\n*.tmp\n"],
-			["pkg/.gitignore", "!keep.tmp\nlocal.log\n"],
-			["pkg/cache/.piignore", "!revived.ts\n"],
 			"pkg/drop.tmp", "pkg/keep.tmp", "pkg/local.log", "pkg/visible.ts",
 			"pkg/cache/revived.ts", "pkg/cache/hidden.ts",
 		);
 
-		const result = await find({ query: "pkg" });
-		expect(paths(result)).toEqual(expect.arrayContaining([
-			"pkg",
-			"pkg/keep.tmp",
-			"pkg/visible.ts",
-			"pkg/cache/revived.ts",
-		]));
+		const visible = await findPaths("pkg");
+		expect(visible).toEqual(expect.arrayContaining(["pkg", "pkg/keep.tmp", "pkg/visible.ts", "pkg/cache/revived.ts"]));
 		for (const ignored of ["pkg/drop.tmp", "pkg/local.log", "pkg/cache/hidden.ts"]) {
-			expect(paths(result)).not.toContain(ignored);
+			expect(visible).not.toContain(ignored);
 		}
 	});
 
 	it("blocked path 和 symlink 不进入候选，普通 dotfile 正常搜索", async () => {
 		await writeFixtures(".git/auth", ".env.auth", "real/auth.ts");
 		try {
-			await symlink(path.join(workspace, "real", "auth.ts"), path.join(workspace, "auth-link.ts"), "file");
-			await symlink(path.join(workspace, "real"), path.join(workspace, "real-link"), "dir");
+			await symlink(file("real", "auth.ts"), file("auth-link.ts"), "file");
+			await symlink(file("real"), file("real-link"), "dir");
 		} catch {
 			return;
 		}
 
-		const matches = await findPaths({ query: "auth" });
+		const matches = await findPaths("auth");
 		expect(matches).toContain(".env.auth");
 		expect(matches).toContain("real/auth.ts");
 		expect(matches).not.toContain(".git/auth");
@@ -314,21 +239,19 @@ describe("find", () => {
 	});
 
 	it("允许 workspace 外显式 scope，输出规范化绝对路径", async () => {
-		await mkdir(path.join(outside, "external"), { recursive: true });
-		await writeFile(path.join(outside, "external", "auth.ts"), "");
-		const expectedPath = path.join(outside, "external", "auth.ts").replace(/\\/gu, "/");
-
-		expect(await findPaths({ query: "auth", path: [path.join(outside, "external")] })).toEqual([expectedPath]);
-		expect(await findPaths({
-			query: "auth",
-			path: [path.relative(workspace, path.join(outside, "external"))],
-		})).toEqual([expectedPath]);
+		const directory = external("external");
+		const target = external("external", "auth.ts");
+		await mkdir(directory, { recursive: true });
+		await writeFile(target, "");
+		for (const scope of [directory, path.relative(file(), directory)]) {
+			expect(await findPaths("auth", { path: [scope] })).toEqual([target.replaceAll("\\", "/")]);
+		}
 	});
 
 	it("glob 未命中仍消耗跨目录预算，恰好用完不误报截断", async () => {
 		await useConfig({ blocked_path: ["blocked/"], limits: { find_max_entries: 2 } });
 		await writeFixtures("first/a.ts", "first/b.txt", "second/keep.ts", "other/blocked/keep.ts");
-		const search = (...path: string[]) => find({ query: ".ts$", glob: "*.ts", path });
+		const search = (...path: string[]) => find(".ts$", { glob: "*.ts", path });
 		expect(await search("first", "other")).toMatchObject({ matches: [{ path: "first/a.ts" }], truncated_by: [] });
 		const truncated = await search("first", "second", "other");
 		expect(truncated).toMatchObject({
@@ -339,13 +262,7 @@ describe("find", () => {
 	});
 
 	it("结果和深度限制来自配置，截断原因准确且顺序稳定", async () => {
-		await useConfig({
-			ignore: { builtin_profile: "none", gitignore: false },
-			limits: {
-				find_result_limit: 3,
-				find_max_depth: 2,
-			},
-		});
+		await useConfig({ ignore, limits: { find_result_limit: 3, find_max_depth: 2 } });
 		await writeFixtures(
 			...Array.from(
 				{ length: 20 },
@@ -354,8 +271,8 @@ describe("find", () => {
 			"many/deep/auth-hidden.ts",
 		);
 
-		const first = await find({ query: "auth" });
-		const second = await find({ query: "auth" });
+		const first = await find("auth");
+		const second = await find("auth");
 		expect(first).toEqual(second);
 		expect(first.total_matches).toBe(20);
 		expect(first.returned_matches).toBe(3);
@@ -364,21 +281,19 @@ describe("find", () => {
 	});
 
 	it("截断时保留相关性头部，并覆盖原本落在限制外的正向 OR 分支", async () => {
-		await useConfig({
-			ignore: { builtin_profile: "none", gitignore: false },
-			limits: { find_result_limit: 5 },
-		});
+		await useConfig({ ignore, limits: { find_result_limit: 5 } });
 		await writeFixtures(
 			...Array.from({ length: 8 }, (_, index) => `authentication-${index}.ts`),
 			"id.ts", "unrelated.ts", "id.test.ts",
 		);
-		const head = await findPaths({ query: "'authentication", glob: "*.ts" });
-		const result = await find({ query: "'authentication | 'id !test", glob: "*.ts" });
+		const head = await findPaths("'authentication", { glob: "*.ts" });
+		const query = "'authentication | 'id !test";
+		const result = await find(query, { glob: "*.ts" });
 		expect(paths(result).slice(0, 4)).toEqual(head.slice(0, 4));
 		expect(paths(result)[4]).toBe("id.ts");
 		expect(result.total_matches).toBe(9);
 		expect(result.truncated_by).toEqual(["result_limit"]);
-		expect(await findPaths({ query: "'authentication | 'id !test", glob: "*.ts" })).toEqual(paths(result));
+		expect(await findPaths(query, { glob: "*.ts" })).toEqual(paths(result));
 	});
 
 	it("结果截断时保留各组 OR 分支的路径", async () => {
@@ -388,7 +303,7 @@ describe("find", () => {
 			"id-handler.ts", "authentication-db.ts", "id-db.ts", "id-db.test.ts",
 		];
 		await writeFixtures(...names);
-		const result = await find({ query: "'authentication | 'id 'handler | 'db !test" });
+		const result = await find("'authentication | 'id 'handler | 'db !test");
 		expect(result.total_matches).toBe(11);
 		expect(paths(result)).toEqual(expect.arrayContaining(["id-handler.ts", "authentication-db.ts"]));
 		expect(new Set(paths(result)).size).toBe(6);

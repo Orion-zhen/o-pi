@@ -3,7 +3,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { LocalFileTools } from "../../../../src/harness/tools/files/workspace/local-tools.ts";
 import { invokeFile } from "../../../helpers/file-invocation.ts";
-import { deferred } from "../../../helpers/async.ts";
 import type { LspManager } from "../../../../src/harness/workspace/lsp/manager/manager.ts";
 import { pathToFileUri } from "../../../../src/harness/workspace/lsp/protocol/uri.ts";
 import { configuredManager, createProtocolServer, createWorkspaceSymbolServer, send, useTransportFixture } from "./transport/fixtures.ts";
@@ -24,7 +23,7 @@ async function search(manager: LspManager, query: string, files: Record<string, 
 	for (const [file, text] of Object.entries(files)) await writeFile(path.join(cwd, file), text);
 	const host = new LocalFileTools(manager);
 	try {
-		const result = await invokeFile(["grep", { query, path: Object.keys(files) }], { cwd, host, sessionId: "search", pathAccess: { mounts: [], managedSchemes: [] } });
+		const result = await invokeFile(["grep", { query, path: Object.keys(files) }], { cwd, host, pathAccess: { mounts: [], managedSchemes: [] } });
 		if (result.details.status === "failed") throw new Error(JSON.stringify(result.details));
 		expect(result.details.stats.text_hits).toBe(0);
 		return result.details.regions;
@@ -85,7 +84,7 @@ describe("工作区符号搜索", () => {
 	});
 
 	it("一台服务器查询失败时仍保留并行取得的另一种语言的定义", async () => {
-		const pythonRequested = deferred<void>();
+		const pythonRequested = Promise.withResolvers<void>();
 		const ts = await createWorkspaceSymbolServer(transport, async (message, socket) => {
 			await pythonRequested.promise;
 			send(socket, { id: message.id, result: [symbol("a.ts", "getTarget")] });

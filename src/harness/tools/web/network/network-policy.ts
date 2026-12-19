@@ -3,30 +3,25 @@ import type dns from "node:dns";
 import type { LookupAddress } from "node:dns";
 import ipaddr from "ipaddr.js";
 
+import type { PrivateNetworkGrant } from "./private-network-grant.ts";
 import type { ValidatedUrl } from "./types.ts";
 import type { WebFetchFailureDetails } from "../core/types.ts";
-import { redactUrl } from "./url-utils.ts";
+import { fetchFailure } from "../core/runtime-errors.ts";
+import { normalizeHostname, redactUrl } from "./url-utils.ts";
 
 const MAX_URL_LENGTH = 8192;
 
-export interface ResolvedAddress {
+interface ResolvedAddress {
 	address: string;
 	family: 4 | 6;
 }
 
 export type ResolvedAddresses = [ResolvedAddress, ...ResolvedAddress[]];
 
-export interface PinnedAddressSet {
-	hostname: string;
-	addresses: ResolvedAddresses;
-}
-
-export interface LookupOptions {
+interface LookupOptions {
 	allowedFakeIpRanges: readonly string[];
-	pinnedAddressSet?: PinnedAddressSet;
+	grant: PrivateNetworkGrant | undefined;
 }
-
-export type SecureLookupOptions = Omit<LookupOptions, "allowedFakeIpRanges">;
 
 export type NetworkScope = "public" | "private" | "loopback";
 
@@ -46,9 +41,9 @@ export function validateRequestUrl(
 	if ("status" in parsed) return parsed;
 	const hostname = normalizeHostname(parsed.url.hostname);
 	const approved = approvedPrivateOrigin === parsed.url.origin;
-	if (isLocalhostName(hostname) && !approved) return { ...failure("BLOCKED_ADDRESS", "localhost is not allowed."), requested_url: parsed.displayUrl };
-	if (ipaddr.isValid(hostname) && !isPublicAddress(hostname) && !approved) {
-		return { ...failure("BLOCKED_ADDRESS", "private or non-global address is not allowed."), requested_url: parsed.displayUrl };
+	if (isLocalhostName(hostname) && !approved) return { ...fetchFailure("BLOCKED_ADDRESS", "localhost is not allowed."), requested_url: parsed.displayUrl };
+	if (ipaddr.isValid(hostname) && ipaddr.process(hostname).range() !== "unicast" && !approved) {
+		return { ...fetchFailure("BLOCKED_ADDRESS", "private or non-global address is not allowed."), requested_url: parsed.displayUrl };
 	}
 	return parsed;
 }
@@ -65,7 +60,7 @@ export async function inspectWebFetchTarget(
 	try {
 		addresses = await resolveAddresses(hostname);
 	} catch (error) {
-		return failure("DNS_FAILED", error instanceof Error ? error.message : String(error));
+		return fetchFailure("DNS_FAILED", error instanceof Error ? error.message : String(error));
 	}
 	const localhost = isLocalhostName(hostname);
 	if ((localhost || ipaddr.isValid(hostname)) && addresses.every(({ address }) => ipaddr.parse(address).range() === "loopback")) {
@@ -77,46 +72,40 @@ export async function inspectWebFetchTarget(
 }
 
 function parseRequestUrl(rawUrl: string, base?: URL): ValidatedUrl | WebFetchFailureDetails {
-	if (!base && rawUrl.length > MAX_URL_LENGTH) return failure("INVALID_URL", "url is too long.");
+	if (!base && rawUrl.length > MAX_URL_LENGTH) return fetchFailure("INVALID_URL", "url is too long.");
 	const url = URL.parse(rawUrl, base);
-	if (!url) return failure("INVALID_URL", "url is not valid.");
+	if (!url) return fetchFailure("INVALID_URL", "url is not valid.");
 	const fragment = url.hash;
 	url.hash = "";
-	if (base && url.href.length > MAX_URL_LENGTH) return failure("INVALID_URL", "url is too long.");
+	if (base && url.href.length > MAX_URL_LENGTH) return fetchFailure("INVALID_URL", "url is too long.");
 	if (url.protocol !== "http:" && url.protocol !== "https:") {
-		return failure("INVALID_URL", "only http and https URLs are supported.");
+		return fetchFailure("INVALID_URL", "only http and https URLs are supported.");
 	}
 	if (url.username !== "" || url.password !== "") {
-		return failure("INVALID_URL", "URL userinfo is not allowed.");
+		return fetchFailure("INVALID_URL", "URL userinfo is not allowed.");
 	}
-	if (url.hostname === "") return failure("INVALID_URL", "URL hostname is required.");
+	if (url.hostname === "") return fetchFailure("INVALID_URL", "URL hostname is required.");
 	return { url, fragment, ...redactUrl(url) };
 }
 
 /** 解析全部地址并要求每个结果都是公网地址，或显式配置的本机代理 fake-ip。 */
 export async function resolveAllowedAddresses(hostname: string, options: LookupOptions): Promise<ResolvedAddresses> {
 	const normalizedHostname = normalizeHostname(hostname);
-	const pinned = options.pinnedAddressSet;
-	if (pinned?.hostname === normalizedHostname) return pinned.addresses;
+	if (options.grant?.hostname === normalizedHostname) return options.grant.addresses;
 	const resolved = await resolveAddresses(normalizedHostname);
 	// 字面 IP 不能借 DNS fake-ip 白名单放行。
-	const allowedFakeIpRanges = ipaddr.isValid(normalizedHostname) ? [] : options.allowedFakeIpRanges;
+	const literal = ipaddr.isValid(normalizedHostname);
+	const allowedFakeIpRanges = literal ? [] : options.allowedFakeIpRanges;
 	const blocked = resolved.find((item) => !isAllowedResolvedAddress(item.address, allowedFakeIpRanges));
-	if (blocked !== undefined) throw blockedAddressError(blocked.address, !ipaddr.isValid(normalizedHostname));
+	if (blocked !== undefined) throw blockedAddressError(blocked.address, !literal);
 	return resolved;
 }
 
-function isPublicAddress(address: string): boolean {
+function isAllowedResolvedAddress(address: string, allowedFakeIpRanges: readonly string[]): boolean {
 	if (!ipaddr.isValid(address)) return false;
 	const parsed = ipaddr.process(address);
-	return parsed.range() === "unicast";
-}
-
-function isAllowedResolvedAddress(address: string, allowedFakeIpRanges: readonly string[]): boolean {
-	if (isPublicAddress(address)) return true;
-	if (allowedFakeIpRanges.length === 0 || !ipaddr.isValid(address)) return false;
-	const parsed = ipaddr.process(address);
-	return allowedFakeIpRanges.some((range) => parsed.match(ipaddr.parseCIDR(range)));
+	return parsed.range() === "unicast"
+		|| parsed.kind() === "ipv4" && allowedFakeIpRanges.some(range => parsed.match(ipaddr.parseCIDR(range)));
 }
 
 export function createSecureLookup(options: LookupOptions) {
@@ -135,11 +124,7 @@ export function createSecureLookup(options: LookupOptions) {
 				const [first] = addresses;
 				callback(null, first.address, first.family);
 			})
-			.catch((error) => {
-				const err: NodeJS.ErrnoException = new Error(error instanceof Error ? error.message : String(error));
-				err.code = error instanceof Error && error.name === "BLOCKED_ADDRESS" ? "EACCES" : "ENOTFOUND";
-				callback(err, "", 0);
-			});
+			.catch(error => callback(lookupError(error), "", 0));
 	};
 }
 
@@ -168,12 +153,10 @@ function isLocalhostName(hostname: string): boolean {
 	return hostname === "localhost" || hostname.endsWith(".localhost");
 }
 
-function normalizeHostname(hostname: string): string {
-	return stripIpv6Brackets(hostname).toLowerCase().replace(/\.$/u, "");
-}
-
-function stripIpv6Brackets(hostname: string): string {
-	return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
+export function lookupError(error: unknown): NodeJS.ErrnoException {
+	const result: NodeJS.ErrnoException = new Error(error instanceof Error ? error.message : String(error));
+	result.code = error instanceof Error && error.name === "BLOCKED_ADDRESS" ? "EACCES" : "ENOTFOUND";
+	return result;
 }
 
 function blockedAddressError(address: string, dnsResult: boolean): Error {
@@ -182,8 +165,4 @@ function blockedAddressError(address: string, dnsResult: boolean): Error {
 		: `Target address ${address} is blocked.`);
 	error.name = "BLOCKED_ADDRESS";
 	return error;
-}
-
-function failure(code: WebFetchFailureDetails["error"]["code"], message: string): WebFetchFailureDetails {
-	return { status: "failed", error: { code, message } };
 }

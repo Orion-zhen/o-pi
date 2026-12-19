@@ -1,109 +1,78 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { contentHash as sha256Version } from "../../../../src/harness/workspace/filesystem/services/text.ts";
+import { contentHash } from "../../../../src/harness/workspace/filesystem/services/text.ts";
 import { createCrudTestContext } from "./crud-fixtures.ts";
 import { expectFailure } from "./result-fixtures.ts";
 
-const testContext = createCrudTestContext();
-let workspace: string;
-let outside: string;
-
-beforeEach(() => {
-	workspace = testContext.workspace;
-	outside = testContext.outside;
-});
+const { file, external, seed, text, useConfig, write, edit } = createCrudTestContext();
 
 describe("write", () => {
 	it("拒绝超过 write 单文件上限的输入和已有 snapshot，且不修改目标", async () => {
-		await testContext.useConfig({ limits: { write_max_file_bytes: 1024 } });
-		const existing = path.join(workspace, "existing-large.txt");
+		await useConfig({ limits: { write_max_file_bytes: 1024 } });
 		const original = "x".repeat(1025);
-		await writeFile(existing, original);
+		await seed("existing-large.txt", original);
+		const exceeded = { code: "OUTPUT_LIMIT_EXCEEDED", details: { limit: 1024, size: 1025 } } as const;
+		expectFailure(await write({ path: "new-large.txt", content: "y".repeat(1025) }), exceeded);
+		await expect(readFile(file("new-large.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+		expectFailure(await write({ path: "existing-large.txt", content: "small" }), exceeded);
+		expect(await text("existing-large.txt")).toBe(original);
 
-		expectFailure(await testContext.write({ path: "new-large.txt", content: "y".repeat(1025) }), {
-			code: "OUTPUT_LIMIT_EXCEEDED", details: { limit: 1024, size: 1025 },
-		});
-		await expect(readFile(path.join(workspace, "new-large.txt"))).rejects.toMatchObject({ code: "ENOENT" });
-
-		expectFailure(await testContext.write({ path: "existing-large.txt", content: "small" }), {
-			code: "OUTPUT_LIMIT_EXCEEDED", details: { limit: 1024, size: 1025 },
-		});
-		expect(await readFile(existing, "utf8")).toBe(original);
-
-		expect(await testContext.write({ path: "exact-limit.txt", content: "z".repeat(1024) })).toMatchObject({
-			status: "written",
-			after_size_bytes: 1024,
-		});
-		expect(await readFile(path.join(workspace, "exact-limit.txt"), "utf8")).toBe("z".repeat(1024));
+		const content = "z".repeat(1024);
+		expect(await write({ path: "exact-limit.txt", content })).toMatchObject({ status: "written", after_size_bytes: 1024 });
+		expect(await text("exact-limit.txt")).toBe(content);
 	});
 
-	it("创建缺失父目录并写入 UTF-8 内容", async () => {
-		const content = "hello\n你好\n";
-		const bytes = Buffer.from(content, "utf8");
-		const result = await testContext.write({ path: "new/dir/file.txt", content });
+	it.each([
+		{ name: "创建缺失父目录并写入 UTF-8 内容", path: "new/dir/file.txt", content: "hello\n你好\n", added: "+1 hello" },
+		{ name: "覆盖已有文件，不要求先 read", path: "a.txt", content: "new\n", added: "+1 new", original: "old\n" },
+	])("$name", async ({ path, content, added, original }) => {
+		const before = original === undefined ? undefined : Buffer.from(original);
+		if (before) await seed(path, before);
+		const bytes = Buffer.from(content);
+		const result = await write({ path, content });
 		expect(result).toMatchObject({
-			status: "written",
-			path: "new/dir/file.txt",
-			bytes: bytes.byteLength,
-			action: "create",
-			after_version: sha256Version(bytes),
-			after_size_bytes: bytes.byteLength,
-			diff: expect.stringContaining("+1 hello"),
+			status: "written", path, action: before ? "modify" : "create", bytes: bytes.byteLength,
+			after_version: contentHash(bytes), after_size_bytes: bytes.byteLength, diff: expect.stringContaining(added),
 		});
-		expect(result).not.toHaveProperty("before_version");
-		expect(result).not.toHaveProperty("before_size_bytes");
-		expect(await readFile(path.join(workspace, "new", "dir", "file.txt"), "utf8")).toBe("hello\n你好\n");
+		if (before) {
+			expect(result).toMatchObject({
+				before_version: contentHash(before), before_size_bytes: before.byteLength, diff: expect.stringContaining("-1 old"),
+			});
+		} else {
+			expect(result).not.toHaveProperty("before_version");
+			expect(result).not.toHaveProperty("before_size_bytes");
+		}
+		expect(await text(path)).toBe(content);
 	});
 
 	it("写入后允许直接 edit，并继续检测外部修改", async () => {
-		await testContext.write({ path: "a.txt", content: "old\n" });
-		expect(await testContext.edit({ path: "a.txt", edits: [{ old: "old", new: "new" }] })).toMatchObject({
-			status: "applied",
-			path: "a.txt",
-		});
-
-		await testContext.write({ path: "a.txt", content: "old\n" });
-		await writeFile(path.join(workspace, "a.txt"), "external\n");
-		expectFailure(await testContext.edit({ path: "a.txt", edits: [{ old: "old", new: "new" }] }), { code: "STALE_READ", path: "a.txt" });
+		const original = { path: "a.txt", content: "old\n" };
+		const change = { path: "a.txt", edits: [{ old: "old", new: "new" }] };
+		await write(original);
+		expect(await edit(change)).toMatchObject({ status: "applied", path: "a.txt" });
+		await write(original);
+		await seed("a.txt", "external\n");
+		expectFailure(await edit(change), { code: "STALE_READ", path: "a.txt" });
 	});
 
-	it("覆盖已有文件，不要求先 read", async () => {
-		const before = Buffer.from("old\n");
-		const after = Buffer.from("new\n");
-		await writeFile(path.join(workspace, "a.txt"), before);
-		const result = await testContext.write({ path: "a.txt", content: after.toString("utf8") });
-		expect(result).toMatchObject({
-			status: "written",
-			path: "a.txt",
-			action: "modify",
-			before_version: sha256Version(before),
-			after_version: sha256Version(after),
-			before_size_bytes: before.byteLength,
-			after_size_bytes: after.byteLength,
-			diff: expect.stringContaining("-1 old"),
-		});
-		expect(result).toMatchObject({ diff: expect.stringContaining("+1 new") });
-		expect(await readFile(path.join(workspace, "a.txt"), "utf8")).toBe("new\n");
-	});
+	async function checkAbsoluteWrite(absolute: string, content: string, expected: string) {
+		expect(await write({ path: absolute, content })).toMatchObject({ status: "written", path: expected });
+		expect(await readFile(absolute, "utf8")).toBe(content);
+	}
 
 	it("允许写入 cwd 外的绝对路径", async () => {
-		const externalFile = path.join(outside, "nested", "external.txt");
-		const result = await testContext.write({ path: externalFile, content: "external\n" });
-		expect(result).toMatchObject({ status: "written", path: path.normalize(externalFile) });
-		expect(await readFile(externalFile, "utf8")).toBe("external\n");
+		const target = external("nested/external.txt");
+		await checkAbsoluteWrite(target, "external\n", path.normalize(target));
 	});
 
 	it("workspace 内绝对写入路径返回 workspace-relative path", async () => {
-		const result = await testContext.write({ path: path.join(workspace, "nested", "inside.txt"), content: "inside\n" });
-		expect(result).toMatchObject({ status: "written", path: "nested/inside.txt" });
-		expect(await readFile(path.join(workspace, "nested", "inside.txt"), "utf8")).toBe("inside\n");
+		await checkAbsoluteWrite(file("nested/inside.txt"), "inside\n", "nested/inside.txt");
 	});
 
 	it("拒绝写入 blocked path", async () => {
-		await mkdir(path.join(workspace, ".git"));
-		expectFailure(await testContext.write({ path: ".git/config", content: "[core]\n" }), { code: "PROTECTED_PATH", path: ".git/config" });
+		await mkdir(file(".git"));
+		expectFailure(await write({ path: ".git/config", content: "[core]\n" }), { code: "PROTECTED_PATH", path: ".git/config" });
 	});
-
 });

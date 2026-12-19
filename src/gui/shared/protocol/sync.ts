@@ -14,7 +14,7 @@ type StreamingPatch = { kind: "replace"; value: SessionSnapshot["streamingMessag
 	metadata?: Omit<AssistantMessage, "content">;
 };
 interface Tail<T> { keep: number; items: T[] }
-export interface GuiPatch {
+interface GuiPatch {
 	type: "patch";
 	sessionId: string;
 	value: Partial<Omit<SessionSnapshot, "entries" | "streamingMessage">>;
@@ -74,7 +74,7 @@ export function diffSnapshot(before: SessionSnapshot, after: SessionSnapshot, ap
 	};
 }
 
-export function applyPatch(snapshot: SessionSnapshot, patch: GuiPatch): SessionSnapshot {
+function applyPatch(snapshot: SessionSnapshot, patch: GuiPatch): SessionSnapshot {
 	let streamingMessage = snapshot.streamingMessage;
 	const change = patch.streamingMessage;
 	if (change?.kind === "replace") streamingMessage = change.value;

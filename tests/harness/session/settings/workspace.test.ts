@@ -10,7 +10,7 @@ import { expect, it } from "vitest";
 import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/config/loader.ts";
 import type { SessionPreferences } from "../../../../src/harness/session/settings/types.ts";
 import { initialToolNames } from "../../../../src/harness/tools/defaults/config.ts";
-import { WorkspaceSettings } from "../../../../src/harness/session/settings/workspace.ts";
+import { openSettings } from "./fixture.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-settings-");
@@ -32,7 +32,7 @@ it("信任写入遵守已有文件锁，读取失败释放锁，修复后保留�
 	expect(trust).toThrow("Invalid trust store");
 	await writeFile(file, original);
 	trust();
-	expect(await readFile(file, "utf8")).toBe(`${JSON.stringify({ [first]: true, [second]: null }, null, 2)}\n`);
+	expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ [first]: true, [second]: null });
 });
 
 it("按原始模型标识合并项目压缩预算，保存默认模型使用下划线字段", async () => {
@@ -41,7 +41,7 @@ it("按原始模型标识合并项目压缩预算，保存默认模型使用下�
 	await writeConfigs(join(temp.path, ".pi"), { session: {
 		compaction: { model_overrides: { "myProvider/model-A": { reserve_tokens: 900 } } },
 	} });
-	const settings = new WorkspaceSettings(temp.path, true);
+	const settings = await openSettings(temp.path);
 	expect(settings.getCompactionSettings({ provider: "myProvider", id: "model-A" })).toMatchObject({ reserveTokens: 900, keepRecentTokens: 800 });
 	settings.setDefaultModel("myProvider", "model-A", "high");
 	expect(parse(await readFile(join(agent, "configs/model.jsonc"), "utf8"))).toEqual({
@@ -58,11 +58,11 @@ it("分层配置使用秒，传给 SDK 的请求和重试参数只转换一次",
 	await writeConfigs(join(temp.path, ".pi"), { model: {
 		retry: { provider: { timeout_seconds: 0.75, max_retry_delay_seconds: 0, max_retries: 1 } },
 	} });
-	const settings = new WorkspaceSettings(temp.path, false);
+	const settings = await openSettings(temp.path, false);
 	expect(modelRequestOptions(settings.model.value)).toEqual({ timeoutMs: 1001, websocketConnectTimeoutMs: 125 });
 	expect(settings.getRetrySettings()).toMatchObject({ baseDelayMs: 150, maxAgentDelayMs: 3500 });
-	settings.reload(true);
-	expect(modelRequestOptions(settings.model.value)).toEqual({ timeoutMs: 750, websocketConnectTimeoutMs: 125, maxRetryDelayMs: 0, maxRetries: 1 });
+	const trusted = await openSettings(temp.path);
+	expect(modelRequestOptions(trusted.model.value)).toEqual({ timeoutMs: 750, websocketConnectTimeoutMs: 125, maxRetryDelayMs: 0, maxRetries: 1 });
 });
 
 it("受信任的工作区只从自身根目录加载工具设置", async () => {
@@ -71,7 +71,7 @@ it("受信任的工作区只从自身根目录加载工具设置", async () => {
 	await mkdir(workspace);
 	await writeConfigs(agent, { tools: { default_tools: ["read"] } });
 	await writeConfigs(join(temp.path, ".pi"), { tools: { default_tools: ["write"] } });
-	const settings = new WorkspaceSettings(workspace, true);
+	const settings = await openSettings(workspace);
 	expect(settings.tools.value.default_tools).toEqual(["read"]);
 	await writeConfigs(join(workspace, ".pi"), { tools: { default_tools: ["grep"] } });
 	settings.reload();
@@ -87,22 +87,17 @@ it("信任决定控制项目覆盖，两次会话修改个人设置时保留另�
 	await writeConfigs(join(work, ".pi"), {
 		resources: { default_project_trust: "always" }, session: { cache_warming: "idle", images: { block_images: !block_images } },
 	});
-	expect(hasTrustRequiringProjectResources(work)).toBe(true);
-	const settings = new WorkspaceSettings(work, false), other = new WorkspaceSettings(work, false);
+	const settings = await openSettings(work, false), other = await openSettings(work);
 	expect(settings.session.value.images.block_images).toBe(block_images);
-	settings.reload(true);
-	expect(settings.session.value.images.block_images).toBe(!block_images);
-	expect(settings.session.value.images.auto_resize).toBe(!auto_resize);
-	expect(settings.session.global.cache_warming).toBe("off");
-	expect(settings.resources.global.default_project_trust).toBe("ask");
-	settings.reload(false);
-	expect(settings.session.value.images.block_images).toBe(block_images);
+	expect(other.session.value.images).toMatchObject({ block_images: !block_images, auto_resize: !auto_resize });
+	expect(other.session.global.cache_warming).toBe("off");
+	expect(other.resources.global.default_project_trust).toBe("ask");
 	settings.session.save([[["images", "block_images"], !block_images]]);
 	other.session.save([[["images", "auto_resize"], auto_resize]]);
 	const text = await readFile(file, "utf8");
 	expect(text).toContain("// 用户设置");
 	expect(parse(text)).toEqual({ images: { block_images: !block_images }, cache_warming: "off" });
-	await settings.reload();
+	settings.reload();
 	expect(settings.session.value.images.auto_resize).toBe(auto_resize);
 });
 
@@ -114,20 +109,20 @@ it("Pi 的用户和项目信息均不参与 opi 配置和信任判断", async ()
 	await writeFile(join(agent, "settings.json"), "{invalid");
 	const { block_images, auto_resize } = readDefaultJsoncConfigSync<SessionPreferences>(CONFIG_DEFINITIONS.session).images;
 	await writeFile(join(project, "settings.json"), JSON.stringify({ images: { block_images: !block_images } }));
-	const settings = new WorkspaceSettings(temp.path, true);
+	const settings = await openSettings(temp.path);
 	expect(settings.session.value.images.block_images).toBe(block_images);
 	expect(hasTrustRequiringProjectResources(temp.path)).toBe(false);
 	expect(hasRemoteSessionResources(temp.path, "worker")).toBe(false);
 	settings.session.save([[["images", "auto_resize"], !auto_resize]]);
 	expect(await readFile(join(agent, "settings.json"), "utf8")).toBe("{invalid");
-	expect(new WorkspaceSettings(temp.path, true).session.value.images.auto_resize).toBe(!auto_resize);
+	expect((await openSettings(temp.path)).session.value.images.auto_resize).toBe(!auto_resize);
 });
 
 it("项目可覆盖全局空工具列表，但不能关闭用户提醒", async () => {
 	const agent = process.env.PI_CODING_AGENT_DIR = join(temp.path, "agent");
 	await writeConfigs(agent, { tools: { default_tools: [] }, notices: { approval: { enabled: true } } });
 	await writeConfigs(join(temp.path, ".pi"), { tools: { default_tools: ["codemode"] }, notices: { approval: { enabled: false } } });
-	const settings = new WorkspaceSettings(temp.path, true);
+	const settings = await openSettings(temp.path);
 	expect(initialToolNames(settings.tools, false).filter(name => name !== "tool_search")).toEqual(["codemode"]);
 	expect(settings.notices.approval.enabled).toBe(true);
 });

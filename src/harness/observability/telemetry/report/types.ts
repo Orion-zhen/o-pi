@@ -63,6 +63,5 @@ export type GrepReport = TelemetryReport["grep"];
 export type GrepRankingReport = GrepReport["ranking"];
 export type GrepRankingAlgorithmStatistics = GrepRankingReport["by_algorithm"][string];
 export type GrepRankingBucketStatistics = GrepRankingAlgorithmStatistics["by_tier"][string];
-export type GrepCandidateChannelStatistics = GrepReport["by_result_kind"]["verified"];
 export type GrepSourceStatistics = GrepReport["by_source"][string];
 export type GrepPressureStatistics = GrepReport["capacity"]["dropped_text_hits"];

@@ -2,11 +2,12 @@ import { useRef, useState } from "react";
 import { ChevronUp, Pencil, Plus } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { Button } from "@/ui/button.tsx";
+import { equalConfigValues } from "../../../harness/config/values.ts";
 import { Textarea } from "@/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 
 export function SettingsListField({ label, value, disabled, change }: {
-	label: string; value: readonly unknown[]; disabled: boolean; change: (value: string[]) => void;
+	label: string; value: readonly string[]; disabled: boolean; change: (value: string[]) => void;
 }) {
 	const [expanded, setExpanded] = useState(false);
 	const input = useRef<HTMLTextAreaElement>(null);
@@ -29,7 +30,7 @@ export function SettingsListField({ label, value, disabled, change }: {
 		}}><div className="settings-list-editor">
 			<Textarea ref={input} aria-label={label} placeholder="每行一项" value={text} disabled={disabled}
 				onChange={(event) => change(event.target.value === "" ? [] : event.target.value.split("\n"))}
-				onBlur={() => { if (JSON.stringify(entries) !== JSON.stringify(value)) change(entries); }} />
+				onBlur={() => { if (!equalConfigValues(entries, value)) change(entries); }} />
 		</div></CollapsibleContent>
 	</Collapsible>;
 }

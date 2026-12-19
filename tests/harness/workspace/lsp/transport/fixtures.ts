@@ -7,15 +7,12 @@ import { StreamMessageReader, type Message } from "vscode-jsonrpc/node";
 import { LocalFileTools } from "../../../../../src/harness/tools/files/workspace/local-tools.ts";
 import { executeFile } from "../../../../helpers/file-invocation.ts";
 import { LspManager } from "../../../../../src/harness/workspace/lsp/manager/manager.ts";
-import { deferred } from "../../../../helpers/async.ts";
 import { useTestConfigs, useTempDir } from "../../../../helpers/lifecycle.ts";
 
 interface JsonRpcMessage extends Message {
 	method?: string;
 	id?: number;
 	params?: unknown;
-	result?: unknown;
-	error?: { code: number; message: string };
 }
 
 type MessageHandler = (message: JsonRpcMessage, socket: Socket) => void;
@@ -23,11 +20,9 @@ type MessageHandler = (message: JsonRpcMessage, socket: Socket) => void;
 interface ProtocolServerOptions {
 	readonly capabilities?: Record<string, unknown>;
 	readonly routes?: Readonly<Record<string, MessageHandler>>;
-	readonly onInitialized?: MessageHandler;
-	readonly onMessage?: MessageHandler;
 }
 
-export interface FakeServer {
+interface FakeServer {
 	readonly port: number;
 	readonly connections: number;
 	readonly methods: string[];
@@ -75,7 +70,7 @@ export async function prepareSymbolSearch(manager: LspManager, cwd: string) {
 		const host = new LocalFileTools(manager);
 		try {
 			return await executeFile(["grep", { path: ["target.ts"], query: "Target" }], {
-				host, cwd, sessionId: "search", ...(signal && { signal }),
+				host, cwd, ...(signal && { signal }),
 			});
 		} finally { host.dispose(); }
 	};
@@ -105,9 +100,7 @@ export function createProtocolServer(fixture: Pick<TransportFixture, "fakeServer
 			send(socket, { id: message.id, result: { capabilities: options.capabilities ?? {} } });
 			return;
 		}
-		if (message.method === "initialized") options.onInitialized?.(message, socket);
 		if (message.method !== undefined) options.routes?.[message.method]?.(message, socket);
-		options.onMessage?.(message, socket);
 	});
 }
 
@@ -118,10 +111,9 @@ export function createWorkspaceSymbolServer(fixture: TransportFixture, handler: 
 }
 
 export async function createFakeServer(fixture: Pick<TransportFixture, "fakeServers">, handler: MessageHandler): Promise<FakeServer> {
-	const methods: string[] = [];
 	const messages: JsonRpcMessage[] = [];
 	const sockets = new Set<Socket>();
-	const cancelled = deferred<void>();
+	const cancelled = Promise.withResolvers<void>();
 	let connections = 0;
 	const server = net.createServer((socket) => {
 		connections += 1;
@@ -130,7 +122,6 @@ export async function createFakeServer(fixture: Pick<TransportFixture, "fakeServ
 		reader.onError((error) => { throw error; });
 		reader.listen((message: JsonRpcMessage) => {
 			messages.push(message);
-			if (message.method !== undefined) methods.push(message.method);
 			if (message.method === "$/cancelRequest") cancelled.resolve();
 			if (message.method === "shutdown") {
 				send(socket, { id: message.id, result: null });
@@ -152,7 +143,9 @@ export async function createFakeServer(fixture: Pick<TransportFixture, "fakeServ
 	const address = server.address();
 	if (!address || typeof address === "string") throw new Error("fake server did not bind a TCP port");
 	const fake: FakeServer = {
-		port: address.port, get connections() { return connections; }, methods, messages, cancelled: cancelled.promise,
+		port: address.port, messages, cancelled: cancelled.promise,
+		get connections() { return connections; },
+		get methods() { return messages.flatMap(message => message.method ?? []); },
 		async close() {
 			for (const socket of sockets) socket.destroy();
 			if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));

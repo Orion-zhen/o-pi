@@ -23,35 +23,21 @@ export function resolveWebToolsConfig(raw: WebToolsConfig): WebToolsConfig {
 }
 
 function validateProxyConfig(proxy: WebToolsConfig["network"]["proxy"]): void {
-	const endpoints = [
-		["http_proxy", proxy.http_proxy, new Set(["http:", "https:"])],
-		["https_proxy", proxy.https_proxy, new Set(["http:", "https:"])],
-		["socks5_proxy", proxy.socks5_proxy, new Set(["socks5:"])],
-	] as const;
-	if (proxy.enabled && endpoints.every(([, value]) => value === "")) {
+	const fields = ["http_proxy", "https_proxy", "socks5_proxy"] as const;
+	if (proxy.enabled && fields.every(field => proxy[field] === "")) {
 		throw new ConfigError("network.proxy.enabled requires at least one proxy endpoint.", { field: "network.proxy.enabled" });
 	}
-	for (const [field, value, protocols] of endpoints) validateProxyUrl(field, value, protocols);
-}
-
-function validateProxyUrl(field: string, value: string, protocols: ReadonlySet<string>): void {
-	if (value === "") return;
-	const invalid = () => new ConfigError(`network.proxy.${field} must be a valid proxy URL.`, { field: `network.proxy.${field}` });
-	let url: URL;
-	try {
-		url = new URL(value);
-	} catch {
-		throw invalid();
-	}
-	if (
-		!protocols.has(url.protocol)
-		|| url.hostname === ""
-		|| url.port === "0"
-		|| (url.pathname !== "" && url.pathname !== "/")
-		|| url.search !== ""
-		|| url.hash !== ""
-	) {
-		throw invalid();
+	for (const field of fields) {
+		if (proxy[field] === "") continue;
+		const url = URL.parse(proxy[field]);
+		const validProtocol = field === "socks5_proxy"
+			? url?.protocol === "socks5:"
+			: url?.protocol === "http:" || url?.protocol === "https:";
+		if (!url || !validProtocol || !url.hostname || url.port === "0" || url.search || url.hash
+			|| (url.pathname !== "" && url.pathname !== "/")) {
+			const path = `network.proxy.${field}`;
+			throw new ConfigError(`${path} must be a valid proxy URL.`, { field: path });
+		}
 	}
 }
 

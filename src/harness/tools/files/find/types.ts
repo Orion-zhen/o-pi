@@ -1,9 +1,9 @@
 import { Type, type Static } from "typebox";
 import { scopeErrorSchema } from "../shared/errors.ts";
 import { searchNavigationSchema } from "../shared/search-navigation.ts";
-import type { findParameters } from "./schema.ts";
+import type { fileParameters } from "../schema.ts";
 
-export type FindParams = Static<typeof findParameters>;
+export type FindParams = Static<typeof fileParameters.find>;
 const match = Type.Object({ path: Type.String(), kind: Type.Enum(["file", "directory"]) });
 export type FindMatch = Static<typeof match>;
 export type FindScopeError = Static<typeof scopeErrorSchema>;

@@ -6,14 +6,22 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/ui/switch.tsx";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group.tsx";
 import { SettingsChoice, SettingsRow } from "@/forms/settings-controls.tsx";
+import type { ChangeConfig } from "./service-draft.ts";
 
 export const textValue = (value: unknown): string => typeof value === "string" || typeof value === "number" ? String(value) : "";
 const unset = "@unset";
 
+export function serviceFields<T extends object>(values: T, defaults: Partial<T>, disabled: boolean, change: ChangeConfig, ...path: string[]) {
+	return <K extends keyof T & string>(key: K) => ({
+		value: values[key], defaultValue: defaults[key], disabled,
+		change: (value: T[K] | undefined) => change([...path, key], value),
+	});
+}
+
 type FieldProps<T, Value = T> = {
 	label: string;
 	value: Value | undefined;
-	defaultValue?: Value | undefined;
+	defaultValue: Value | undefined;
 	change: (value: T | undefined) => void;
 	disabled: boolean;
 };
@@ -38,11 +46,11 @@ export function ServiceNumber({ change, ...props }: FieldProps<string | number, 
 	}} />;
 }
 
-export function ServiceChoice({ label, value, change, disabled, options, optionAvailable, radio = false, required = false, defaultValue, unsetLabel, placeholder, unavailable, hint }: FieldProps<string> & {
+export function ServiceChoice<T extends string>({ label, value, change, disabled, options, optionAvailable, radio = false, required = false, defaultValue, unsetLabel, placeholder, unavailable, hint }: FieldProps<T> & {
 	unavailable?: string | undefined;
 	hint?: string | undefined;
-	options: readonly string[];
-	optionAvailable?: (option: string) => boolean;
+	options: readonly T[];
+	optionAvailable?: (option: T) => boolean;
 	radio?: boolean;
 	required?: boolean;
 	unsetLabel?: string;
@@ -53,7 +61,7 @@ export function ServiceChoice({ label, value, change, disabled, options, optionA
 	const blocked = disabled || Boolean(unavailable);
 	const effective = value ?? defaultValue;
 	const current = effective ?? (unsetLabel ? unset : "");
-	const select = (next: string) => change(next === unset || next === defaultValue ? undefined : next);
+	const select = (next: string) => change(next === unset || next === defaultValue ? undefined : options.find(option => option === next));
 	return <SettingsRow label={label} layout={radio ? "choice" : "fluid"} disabled={disabled}
 		description={description && <span id={id}>{description}</span>}
 		{...(!required && { reset: { value: effective, defaultValue, apply: () => change(undefined) } })}>

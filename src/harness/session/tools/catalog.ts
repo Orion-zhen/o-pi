@@ -5,6 +5,7 @@ import type { ToolInfo } from "../../tools/discovery/directory.ts";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
 import { scriptTool } from "../../tools/discovery/codemode.ts";
 import { searchTool } from "../../tools/discovery/search-tool.ts";
+import { unavailablePowerShell } from "../../tools/shell/register.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 
 export type BoundTool = AgentState["tools"][number] & ToolInfo;
@@ -25,9 +26,16 @@ export function builtinEnabled({ settingsManager, cwd }: WorkspaceSession, name:
 	return user.some(e => e[0] === "+" && matches(e, userDir)) || !user.some(e => e[0] === "!" && matches(e, userDir));
 }
 
-export function bindDiscoveryTools(session: WorkspaceSession) {
+// 沿用旧会话的内置目录顺序，只绑定当前工作区提供的执行器。
+const builtinOrder = ["read", "bash", "powershell", "edit", "write", "grep", "find"];
+
+export function bindToolCatalog(session: WorkspaceSession, registered: ReadonlyMap<string, BoundTool>) {
 	const { sessionManager, loadout } = session;
 	const tools = new Map<string, BoundTool>();
+	for (const name of builtinOrder) {
+		const tool = registered.get(name);
+		if (tool) tools.set(name, tool);
+	}
 	if (builtinEnabled(session, "tool-search")) {
 		const tool = searchTool(loadout);
 		tools.set(tool.name, tool);
@@ -42,5 +50,8 @@ export function bindDiscoveryTools(session: WorkspaceSession) {
 		}));
 		tools.set(tool.name, tool);
 	}
-	return tools;
+	for (const [name, tool] of registered) tools.set(name, tool);
+	const builtinTools: ToolInfo[] = [...tools.values()];
+	if (!tools.has("powershell")) builtinTools.splice(builtinOrder.indexOf("powershell"), 0, unavailablePowerShell);
+	return { catalog: tools, builtinTools };
 }

@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { click, model, modelButton as button, openModel } from "./model-services-fixture.tsx";
+import { click } from "../../../forms/form-fixture.ts";
+import { model, modelButton as button, openModel } from "./model-services-fixture.tsx";
 
 const row = (name: string) => model().querySelector(`tr[aria-label="${name}"]`);
 

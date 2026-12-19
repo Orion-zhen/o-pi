@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent, type HTMLMotionProps } from "motion/react";
-import { fade, reveal, settle } from "./transitions.ts";
+import { dismiss, fade, reveal, settle } from "./transitions.ts";
+import { useTextWidth } from "./use-text-width.ts";
 
 export function Fade(props: HTMLMotionProps<"div">) {
 	const present = useIsPresent();
@@ -12,12 +13,14 @@ export function InlineFade(props: HTMLMotionProps<"span">) {
 	return <motion.span {...fade} {...props} inert={!present || props.inert} aria-hidden={present ? props["aria-hidden"] : true} />;
 }
 
-export function Crossfade({ value, children = value }: { value: string; children?: ReactNode }) {
-	return <motion.span className="crossfade" layout="size" layoutDependency={value} transition={settle}>
-		<AnimatePresence initial={false} mode="popLayout">
-			<InlineFade key={value} className="crossfade-content">{children}</InlineFade>
+export function Crossfade({ value, children = value, animateWidth }: { value: string; children?: ReactNode; animateWidth?: boolean }) {
+	const { text, width } = useTextWidth();
+	const label = <span className="crossfade" ref={animateWidth ? text : undefined}>
+		<AnimatePresence initial={false} mode={animateWidth ? "popLayout" : "sync"}>
+			<InlineFade key={value} className="crossfade-content" exit={{ opacity: 0, transition: dismiss }}>{children}</InlineFade>
 		</AnimatePresence>
-	</motion.span>;
+	</span>;
+	return animateWidth ? <span className="crossfade-width" style={{ width }}>{label}</span> : label;
 }
 
 export function ListItem(props: HTMLMotionProps<"li">) {

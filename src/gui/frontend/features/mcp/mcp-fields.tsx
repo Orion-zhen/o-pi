@@ -14,29 +14,43 @@ import { mcpId, type McpPair } from "./mcp-draft.ts";
 
 export const mcpText = (value: unknown): string => typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value);
 
-export function McpField({ label, field, issues = [], hint, children, inline = false }: {
-	label: string; field?: string; issues?: readonly McpIssue[]; hint?: string; children: ReactNode; inline?: boolean;
+type FieldProps = { label: string; field?: string; issues?: readonly McpIssue[]; hint?: string | undefined };
+
+export function McpField({ label, field, issues = [], hint, children, id, inline }: FieldProps & {
+	children: ReactNode; id?: string; inline?: boolean | undefined;
 }) {
-	return <div className={`mcp-field${inline ? " mcp-field-choice" : ""}`}><span className="mcp-field-label">{label}</span>{children}
+	const layout = inline ? id ? " mcp-field-inline" : " mcp-field-choice" : "";
+	return <div className={`mcp-field${layout}`}>
+		{id ? <label htmlFor={id}>{label}</label> : <span className="mcp-field-label">{label}</span>}
+		{children}
 		{hint && <p className="settings-description">{hint}</p>}
 		<Feedback message={issues.filter((issue) => issue.field === field).map((issue) => issue.message).join("\n")} tone="error" />
 	</div>;
 }
 
-export function McpTextField({ label, value, onChange, secret = false, hint, issues = [], field, placeholder, numeric = false, unit, inline = false }: {
-	label: string; value: unknown; onChange: (value: string) => void; secret?: boolean; hint?: string; issues?: readonly McpIssue[];
-	field: string; placeholder?: string; numeric?: boolean; unit?: string; inline?: boolean;
+export function McpChoice<T extends string>({ value, options, disabled, change, ...field }: FieldProps & {
+	value: string; options: readonly T[]; disabled: boolean; change: (value: T) => void;
+}) {
+	return <McpField {...field} inline>
+		<SettingsChoice label={field.label} value={value} options={options} disabled={disabled} change={change} />
+	</McpField>;
+}
+
+const commandWarning = (value: unknown) => typeof value === "string" && value.startsWith("!") ? "命令取值：连接时执行，编辑时不执行。" : "";
+
+export function McpTextField({ value, onChange, secret, placeholder, numeric, unit, ...props }: FieldProps & {
+	field: string; value: unknown; onChange: (value: string) => void; secret?: boolean;
+	placeholder?: string; numeric?: boolean; unit?: string; inline?: boolean;
 }) {
 	const id = useId();
-	return <div className={`mcp-field${inline ? " mcp-field-inline" : ""}`}><label htmlFor={id}>{label}</label>
+	const { label, field, issues = [] } = props;
+	const invalid = issues.some(issue => issue.field === field);
+	return <McpField {...props} id={id}>
 		{secret ? <McpSecret id={id} label={label} value={mcpText(value)} change={onChange} />
-			: numeric ? <McpNumberInput id={id} label={label} unit={unit} value={value} change={onChange} placeholder={placeholder} invalid={issues.some((issue) => issue.field === field)} />
-				: <Input id={id} aria-label={label} value={mcpText(value)} placeholder={placeholder}
-					aria-invalid={issues.some((issue) => issue.field === field)} onChange={(event) => onChange(event.target.value)} />}
-		<Feedback tone="warning" message={secret && typeof value === "string" && value.startsWith("!") ? "命令取值：连接时执行，编辑时不执行。" : ""} />
-		{hint && <p className="settings-description">{hint}</p>}
-		<Feedback message={issues.filter((issue) => issue.field === field).map((issue) => issue.message).join("\n")} tone="error" />
-	</div>;
+			: numeric ? <McpNumberInput id={id} label={label} unit={unit} value={value} change={onChange} placeholder={placeholder} invalid={invalid} />
+				: <Input id={id} aria-label={label} value={mcpText(value)} placeholder={placeholder} aria-invalid={invalid} onChange={(event) => onChange(event.target.value)} />}
+		<Feedback tone="warning" message={secret ? commandWarning(value) : ""} />
+	</McpField>;
 }
 
 function McpNumberInput({ id, label, value, change, placeholder, invalid, unit }: {
@@ -49,7 +63,7 @@ function McpNumberInput({ id, label, value, change, placeholder, invalid, unit }
 	return unit ? <div className="settings-number-control">{input}<span>{unit}</span></div> : input;
 }
 
-export function McpSecret({ id, label, value, change }: { id?: string; label: string; value: string; change: (value: string) => void }) {
+function McpSecret({ id, label, value, change }: { id?: string; label: string; value: string; change: (value: string) => void }) {
 	const [visible, setVisible] = useState(false);
 	return <div className="mcp-secret"><Input id={id} aria-label={label} type={visible ? "text" : "password"} autoComplete="off" spellCheck={false}
 		value={value} onChange={(event) => change(event.target.value)} />
@@ -72,7 +86,7 @@ export function McpPairs({ label, rows, change, disabled, kind = "secret", hidde
 				{kind === "exposure" && <ReorderButtons kind="规则" label={String(index + 1)} items={rows} index={index} disabled={disabled} change={change} />}
 				<IconButton size="icon-sm" label={`删除${label} ${index + 1}`} tooltip="删除条目" onClick={() => change(rows.filter(({ id }) => id !== row.id))}><Trash2 /></IconButton>
 			</div>
-			<Feedback tone="warning" message={typeof row.value === "string" && row.value.startsWith("!") ? "命令取值：连接时执行，编辑时不执行。" : ""} />
+			<Feedback tone="warning" message={commandWarning(row.value)} />
 		</div></Reveal>)}</AnimatePresence>
 		<Button variant="outline" size="sm" className="mcp-add-row" onClick={() => change([...rows, { id: mcpId(), key: "", value: kind === "exposure" ? MCP_EXPOSURES[0] : "" }])}><Plus />添加{label}</Button>
 	</div>;

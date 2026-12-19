@@ -13,7 +13,7 @@ export function connectGuiClient(client: HostConnection, send: (delivery: GuiDel
 }
 
 /** 有界发送窗口允许连续推送。窗口满时保留最新状态，不积压 token 事件。 */
-export class GuiChannel {
+class GuiChannel {
 	private current: Extract<HostEvent, { type: "snapshot" | "offlineHistory" }> = { type: "snapshot", value: null };
 	private sent: SessionSnapshot | null = null;
 	private sessions: SessionInfo[] | undefined;

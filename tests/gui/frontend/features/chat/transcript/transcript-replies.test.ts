@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { useChatFixture } from "../../../../helpers/render.ts";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
-import { assistant, call, manualSkill, replies, result, source, text, thinking, transcriptRows, user } from "../../../../../helpers/transcript-fixtures.ts";
+import { assistant, call, manualSkill, result, source, text, thinking, user } from "../../../../../helpers/transcript-fixtures.ts";
 
 const mount = useChatFixture();
 
@@ -99,21 +99,18 @@ describe("整轮处理过程折叠", () => {
 		expect(document.querySelector(".assistant-reply > .reply-content")?.getAttribute("data-state")).toBe("open");
 		expect([...document.querySelectorAll(".reply-activity")].map((activity) => activity.getAttribute("data-state"))).toEqual(["closed", "open"]);
 		expect(document.querySelector(".reply-process-section .reply-body article .streaming-markdown > p")?.textContent).toBe("我先检查");
-		const completed = replies(source({ messages: [user, assistant([...live.content, call]), result, assistant([text("最终报告")], "stop")] }));
-		expect(completed[0]?.lastAnswer?.text).toBe("最终报告");
+		const completed = source({ messages: [user, assistant([...live.content, call]), result, assistant([text("最终报告")], "stop")] });
+		await mount(createElement(Transcript, { source: completed }));
+		expect(document.querySelector(".reply-answer article")?.textContent).toBe("最终报告");
 	});
 
 	it("上一轮完成后手动加载，再开始下一轮，技能卡片保持在两轮之间", async () => {
 		const snapshot = source({ messages: [user, assistant([text("上一轮完成")], "stop"), manualSkill,
 			{ ...user, content: "下一轮任务", timestamp: 300 }], streamingMessage: assistant([text("下一轮回复")], "pending"), streaming: true });
-		const rows = transcriptRows(snapshot);
-		expect(rows.map((row) => row.kind)).toEqual(["message", "reply", "message", "message", "reply"]);
-		expect(rows[1]).toMatchObject({ state: "completed", process: { count: 0 }, messageIndices: [1] });
-		expect(rows[4]).toMatchObject({ state: "running", process: { count: 0 }, messageIndices: [4] });
 		await mount(createElement(Transcript, {
 			source: snapshot, entryIds: ["user-1", "reply-1", "skill-1", "user-2", "reply-2"],
 		}));
-		expect(document.querySelectorAll(".assistant-reply .skill-message")).toHaveLength(0);
-		expect(document.querySelector(".transcript-row > .skill-message")?.getAttribute("data-entry-id")).toBe("skill-1");
+		expect([...document.querySelectorAll(".reply-answer article, .transcript-row > .skill-message")].map(node => node.getAttribute("data-entry-id")))
+			.toEqual(["reply-1", "skill-1", "reply-2"]);
 	});
 });

@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Select as SelectPrimitive, Tabs } from "radix-ui";
 import { motion } from "motion/react";
-import type { ReadySession } from "@/features/sessions/session-state.ts";
+import type { SessionView } from "@/features/sessions/session-state.ts";
 import type { Query, GlobalQuery, WorkspaceQuery } from "../../../../protocol/queries.ts";
 import type { GuiConfigDocument } from "../../../../protocol/config/preferences.ts";
 import type { ModuleConfigId } from "../../../../protocol/config/modules.ts";
@@ -29,10 +29,10 @@ import "./settings.css";
 type Selection = { category: SettingsCategory; direction: number; visited: Set<SettingsCategory> };
 const categories = settingsCategories.map(({ id }) => id);
 
-export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, connected, refreshGuiConfig, coordinator }: {
-	session: ReadySession | null; guiConfig: GuiConfigDocument | undefined;
+export function Settings({ session, guiConfig, dispatch, globalQuery, navigating, connected, refreshGuiConfig, coordinator }: {
+	session: SessionView | null; guiConfig: GuiConfigDocument | undefined;
 	dispatch: GlobalSend; globalQuery: Query<GlobalQuery | WorkspaceQuery>;
-	disabled: boolean; connected: boolean; refreshGuiConfig: () => Promise<void>;
+	navigating: boolean; connected: boolean; refreshGuiConfig: () => Promise<void>;
 	coordinator: ReturnType<typeof useSettingsCoordinator>;
 }) {
 	useEffect(() => { void refreshGuiConfig(); }, [refreshGuiConfig]);
@@ -41,7 +41,9 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 		category: initial, direction: 0, visited: new Set([initial]),
 	}));
 	const highlightId = useId();
-	const snapshot = session?.snapshot;
+	const ready = session?.state === "ready" ? session : null;
+	const snapshot = ready?.snapshot ?? null;
+	const active = connected && !navigating ? ready : null;
 	const { setDraft, saving, dirtyPages } = coordinator;
 	const state = useMemo(() => ({ setDraft, saving }), [setDraft, saving]);
 	const selectCategory = (value: string) => {
@@ -60,14 +62,14 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 			case "appearance": return <GuiSettings title="界面外观" section="appearance" />;
 			case "conversation": return <>
 				<GuiSettings title="消息输入" section="conversation" />
-				{session ? <AgentSettings key={session.target.id} settings={session.snapshot.settings} models={session.snapshot.models} currentModel={session.snapshot.model}
-					send={session.send} query={session.query} disabled={disabled} />
+				{session ? <AgentSettings key={session.target.id} snapshot={snapshot}
+					send={session.send} query={session.query} disabled={!active?.snapshot.canChangeSession} />
 					: <SettingsSection title="会话行为"><p className="settings-empty">未选择工作区</p></SettingsSection>}
 				{module("autoTitle", "自动标题")}
 			</>;
 			case "notices": return <>{module("notices", "消息通知")}{!window.opi && <NotificationSettings />}</>;
 			case "desktop": return <GuiSettings title="桌面应用" section="desktop" />;
-			case "models": return <ModelServicesSettings globalQuery={globalQuery} send={dispatch} disabled={!connected} session={session} />;
+			case "models": return <ModelServicesSettings globalQuery={globalQuery} send={dispatch} disabled={!connected} session={active} />;
 			case "model": return module("model", "模型偏好");
 			case "tools": return <>{module("tools", "工具选择")}{module("shellTools", "终端执行")}</>;
 			case "files": return <>{module("fileTools", "文件访问")}{module("lsp", "代码智能")}
@@ -76,7 +78,7 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, disabled, 
 			case "web": return module("webTools", "网络访问");
 			case "agents": return <>
 				{module("subagent", "子代理")}
-				<SubagentProfilesSettings query={globalQuery} send={dispatch} disabled={!connected || saving}
+				<SubagentProfilesSettings query={globalQuery} send={dispatch} disabled={!connected}
 					models={snapshot?.models ?? []} tools={snapshot?.tools ?? []} />
 			</>;
 			case "resources": return module("resources", "项目资源");

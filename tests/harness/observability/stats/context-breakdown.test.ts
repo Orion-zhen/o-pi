@@ -31,23 +31,25 @@ it("上下文报告区分空会话、手动加载技能、工具对话和压缩�
 	const { session, workspace, dispose } = await openTestSession(createTestSession(temp.path));
 	onTestFinished(dispose);
 	const { signal } = new AbortController();
-	const report = async () => (await sessionStats(session, workspace, signal)).context;
-	expect(await report()).toMatchObject({ percent: 0, contextWindow: 128000 });
+	const report = () => sessionStats(session, workspace, signal);
+	const empty = await report();
+	expect(empty).toMatchObject({ turns: null, cache: {}, context: { percent: 0, contextWindow: 128000 } });
+	expect(empty.usage.costUsd).toBeUndefined();
 
 	await session.prompt({ kind: "skill", name: "review", task: "" });
-	const skills = (await report()).items.map(item => item.id);
+	const skills = (await report()).context.items.map(item => item.id);
 	expect(skills).toContain("skills");
 	expect(skills).not.toContain("conversation_history");
 
 	await session.prompt("阅读项目说明");
-	const stats = await report();
+	const { context: stats } = await report();
 	expect(stats).toMatchObject({ confidence: "mixed", totalTokens: 16000, remainingTokens: 112000, percent: 12.5 });
 	expect(stats.items.map(item => item.id)).toEqual(expect.arrayContaining([
 		"system", "project_context", "tool_definitions", "skills", "conversation_history",
 		"tool_calls", "tool_outputs", "current_user", "unknown_delta",
 	]));
 	await session.recovery.compact();
-	const compacted = await report();
+	const { context: compacted } = await report();
 	expect(compacted.confidence).toBe("estimated");
 	expect(compacted).not.toHaveProperty("percent");
 });

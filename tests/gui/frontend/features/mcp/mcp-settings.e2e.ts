@@ -178,6 +178,8 @@ test("表单添加本地服务、字段校验、跨分类草稿与无损保存",
 	await expect(form(page).getByLabel("服务名称", { exact: true })).toHaveValue("filesystem");
 	await expect(form(page).getByRole("button", { name: "高级设置", exact: true })).toHaveAttribute("aria-expanded", "true");
 	await form(page).getByLabel("服务名称", { exact: true }).fill("unsaved-name");
+	const saveStatus = settings(page).locator(".settings-save-status");
+	await expect(saveStatus).toHaveAccessibleName("1 个页面未保存");
 	await settings(page).getByRole("button", { name: "放弃", exact: true }).click();
 	await expect(form(page).getByLabel("服务名称", { exact: true })).toHaveValue("filesystem");
 	await expect(form(page).getByRole("button", { name: "高级设置", exact: true })).toHaveAttribute("aria-expanded", "true");
@@ -187,7 +189,7 @@ test("表单添加本地服务、字段校验、跨分类草稿与无损保存",
 	await mcp(page).getByRole("button", { name: "编辑 docs", exact: true }).click();
 	await expect(form(page).getByLabel("Bearer Token", { exact: true })).toHaveValue("${DOCS_TOKEN}");
 	await expect(form(page).getByLabel("Bearer Token", { exact: true })).toHaveAttribute("type", "password");
-	await expect(settings(page).locator(".settings-save-status")).toBeEmpty();
+	await expect(saveStatus).toHaveCount(0);
 	await expect(save).toBeDisabled();
 	await form(page).getByLabel("Bearer Token", { exact: true }).scrollIntoViewIfNeeded();
 	await mcp(page).evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)));

@@ -10,7 +10,7 @@ import { normalizeSearchPaths, searchScopeFailure, type SearchPaths } from "../s
 import { recordIncomplete, SearchScopeCounts } from "../shared/search-navigation.ts";
 import type { FindParams, FindScopeError, FindDetails } from "./types.ts";
 
-export interface FindCommandContext {
+interface FindCommandContext {
 	readonly filesystem: WorkspaceFileSystem;
 	readonly operation: FsOperationContext;
 	readonly limits: Pick<FileToolLimits, "find_result_limit" | "find_max_depth" | "find_max_entries">;
@@ -83,8 +83,7 @@ export async function findFiles(params: FindParams, { filesystem, operation, lim
 	const first = paths[0];
 	if (first === undefined) return searchScopeFailure(inputs, scopeErrors);
 
-	const { ranked, totalMatches } = ranker.result();
-	const matches = ranked.map(({ entry }) => ({ path: entry.path, kind: entry.kind }));
+	const { matches, totalMatches } = ranker.result();
 	const truncatedBy: FindDetails["truncated_by"] = [];
 	if (depthLimited) truncatedBy.push("depth_limit");
 	if (entryLimited) truncatedBy.push("entry_limit");

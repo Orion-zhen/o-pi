@@ -58,7 +58,7 @@ export function ServiceCost({ model, disabled, change }: {
 		<AnimatePresence initial={false}>{selected === "manual" && <Reveal key="rates">
 			{rates.map(([key, label]) => <SettingsRow key={key} label={label} disabled={disabled}
 				reset={{ value: effective[key], defaultValue: defaults?.[key], apply: () => setRate(key, override ? undefined : 0) }}>
-				<SettingsNumber label={label} value={effective[key] ?? (local ? 0 : undefined)} min={0} unit="$ / 1M Token"
+				<SettingsNumber label={label} value={effective[key] ?? (local ? 0 : undefined)} limits={{ minimum: 0 }} unit="$ / 1M Token"
 					disabled={disabled} change={(next) => setRate(key, next)} />
 			</SettingsRow>)}
 		</Reveal>}</AnimatePresence>

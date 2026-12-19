@@ -15,7 +15,7 @@ async function openScan(input: string) {
 	const host = new FileToolsHost();
 	onTestFinished(() => host.dispose());
 	const cwd = workspace.path;
-	const opened = await host.open({ cwd, sessionId: "scan", config: await fileConfig(cwd) });
+	const opened = await host.open({ cwd, config: await fileConfig(cwd) });
 	if (isFailed(opened)) throw new Error(opened.error.message);
 	const { filesystem, dispose } = opened;
 	const file = fsValue(await filesystem.paths.resolveExisting(input, { expected: "file", followFinalSymlink: false }));

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "../../../../../../src/gui/frontend/features/chat/composer/composer.tsx";
 import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { SessionViews } from "../../../../../../src/gui/frontend/features/sessions/session-views.ts";
+import { click, requireButton as button } from "../../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 import { modelFixture, sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
 import type { ClientQueryResults, Query } from "../../../../../../src/protocol/queries.ts";
@@ -18,7 +19,7 @@ beforeEach(() => {
 	query.mockReset();
 });
 
-async function composer(draft = "", connected = true) {
+async function composer(draft = "") {
 	const model = modelFixture();
 	const initial = { ...sessionSnapshot(), model, models: [model] };
 	const views = new SessionViews();
@@ -29,20 +30,15 @@ async function composer(draft = "", connected = true) {
 	const render = async (snapshot: ReturnType<typeof sessionSnapshot>) => {
 		const target = { id: snapshot.sessionId, cwd: snapshot.cwd, path: `${snapshot.sessionId}.jsonl` };
 		const current = views.open(target);
-		const gui = { connected, canSubmit: connected && snapshot.canSubmit, workspaceMissing: false, views, editor, setPanel() {} };
+		const gui = { workspaceMissing: false, views, editor, setPanel() {} };
 		await renderRoot(<TooltipProvider><Composer key={target.id} ref={null} style={{}} gui={gui} contextCount={0}
 			session={{ state: "ready", target, view: current, snapshot, send, query: query as Query, dialogs: [], notices: [], stats: undefined, telemetry: undefined }}
 			preferences={undefined} referenceVersion={0} onSubmit={() => {}} /></TooltipProvider>);
 		return current;
 	};
 	await render(initial);
-	return { view, views, send, render, initial };
-}
-
-function button(label: string) {
-	const element = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
-	if (!element) throw new Error(`缺少按钮 ${label}`);
-	return element;
+	const write = (value: string) => act(async () => views.writeDraft(view.id, value));
+	return { view, views, send, render, initial, write };
 }
 
 async function dropFiles(files: File[]) {
@@ -60,11 +56,11 @@ async function dropFiles(files: File[]) {
 
 describe("文件拖入", () => {
 	async function drop(files: File[], plan?: DesktopDrop) {
-		const { view, views, send } = await composer("草稿");
+		const fixture = await composer("草稿");
 		if (plan) Object.defineProperty(window, "opi", { configurable: true, value: { prepareDrop: async () => plan } });
 		await dropFiles(files);
 		expect(document.querySelector('[role="alert"]')).toBeNull();
-		return { view, views, send };
+		return fixture;
 	}
 
 	it("混合拖入文件和目录时，文件保留为附件，目录插入引用，不自动发送", async () => {
@@ -102,21 +98,21 @@ describe("文件拖入", () => {
 		const submit = button("发送");
 		expect(submit.disabled).toBe(false);
 		send.mockRejectedValueOnce(new Error("发送失败"));
-		await act(async () => submit.click());
+		await click(submit);
 		expect(send).toHaveBeenCalledExactlyOnceWith({ action: "prompt", text: "", images: [], files: [{ name: "notes.md", text: content }], behavior: "steer" });
 		expect(view.draft.text).toBe("");
 		expect(view.draft.files).toMatchObject([{ name: "notes.md", text: content }]);
-		await act(async () => submit.click());
+		await click(submit);
 		expect(view.draft.files).toEqual([]);
 	});
 	it("发送期间继续编辑并拖入附件，失败后保留新输入并恢复旧附件", async () => {
-		const { view, views, send } = await drop([new File(["旧附件"], "old.txt")]);
+		const { view, write, send } = await drop([new File(["旧附件"], "old.txt")]);
 		const failure = Promise.withResolvers<void>();
 		send.mockReturnValueOnce(failure.promise);
 		const submit = button("发送");
-		await act(async () => submit.click());
+		await click(submit);
 		expect(view.draft.files).toEqual([]);
-		await act(async () => views.writeDraft(view.id, "新输入"));
+		await write("新输入");
 		await dropFiles([new File(["新附件"], "new.txt")]);
 		await act(async () => { failure.reject(new Error("发送失败")); });
 		expect(view.draft.text).toBe("新输入");
@@ -135,12 +131,12 @@ describe("读取附件", () => {
 	}
 
 	it("并发读取文件时保留新输入，所有附件处理完才允许发送", async () => {
-		const { view, views } = await composer("草稿");
+		const { view, write } = await composer("草稿");
 		const first = delayedFile("first.txt", "first");
 		const second = delayedFile("second.txt", "second");
 		await dropFiles([first.file]);
 		await dropFiles([second.file]);
-		await act(async () => views.writeDraft(view.id, "读取期间编辑"));
+		await write("读取期间编辑");
 		await second.finish();
 		expect(button("发送").disabled).toBe(true);
 		await first.finish();
@@ -192,50 +188,55 @@ describe("输入补全", () => {
 	}
 
 	it("选中模板后在输入参数时保留用法提示，切换命令后隐藏", async () => {
-		const { view, views, render, initial } = await composer("/review");
+		const { view, write, render, initial } = await composer("/review");
 		await render({ ...initial, commands: [{ name: "review", description: "审查代码", argumentHint: "<范围> [关注点]" }] });
 		const hint = () => document.querySelector(":not([inert]) > .composer-command-hint")?.textContent;
 		expect(hint()).toBeUndefined();
-		await act(async () => document.querySelector<HTMLButtonElement>(".suggestions button")?.click());
+		await click(document.querySelector<HTMLButtonElement>(".suggestions button"));
 		expect(view.draft.text).toBe("/review ");
 		expect(hint()).toBe("/review <范围> [关注点]");
-		await act(async () => views.writeDraft(view.id, "/review src"));
+		await write("/review src");
 		expect(hint()).toBe("/review <范围> [关注点]");
-		await act(async () => views.writeDraft(view.id, "/other src"));
+		await write("/other src");
 		expect(hint()).toBeUndefined();
 	});
 
 	it("普通草稿留在本地，停止输入后仅补全最后的命令", async () => {
 		vi.useFakeTimers();
-		const { view, views } = await composer("普通文本");
+		const { write } = await composer("普通文本");
 		await act(() => vi.advanceTimersByTimeAsync(300));
 		expect(query).not.toHaveBeenCalled();
 		query.mockResolvedValueOnce([]);
-		await act(async () => views.writeDraft(view.id, "/l"));
-		await act(async () => views.writeDraft(view.id, "/lsp"));
+		await write("/l");
+		await write("/lsp");
 		await act(() => vi.advanceTimersByTimeAsync(250));
 		expect(query).toHaveBeenCalledExactlyOnceWith({ query: "complete", text: "/lsp" });
 	});
 
-	it("断开连接时跳过文件补全", async () => {
-		await composer("@file", false);
+	it("同一前缀等待文件补全时重复按 Tab 只请求一次", async () => {
+		const pending = Promise.withResolvers<ClientQueryResults["files"]>();
+		query.mockReturnValueOnce(pending.promise);
+		await composer("@file");
 		await tab();
-		expect(query).not.toHaveBeenCalled();
+		await tab();
+		expect(query).toHaveBeenCalledExactlyOnceWith({ query: "files", prefix: "file" });
+		await act(async () => pending.resolve([{ label: "file.ts", value: "file.ts" }]));
+		expect(document.querySelector(".suggestions")?.textContent).toBe("file.ts");
 	});
 
 	it("编辑后重新查询相同前缀，旧请求失败不覆盖新候选", async () => {
 		const first = Promise.withResolvers<ClientQueryResults["files"]>();
 		query.mockReturnValueOnce(first.promise).mockResolvedValueOnce([{ label: "file one.ts", value: "src/file one.ts" }]);
-		const { view, views } = await composer("@src/file");
+		const { view, write } = await composer("@src/file");
 		await tab();
-		await act(async () => views.writeDraft(view.id, "@src/files"));
-		await act(async () => views.writeDraft(view.id, "@src/file"));
+		await write("@src/files");
+		await write("@src/file");
 		await tab();
 		await act(async () => first.reject(new Error("过时的读取失败")));
 		const suggestion = document.querySelector<HTMLButtonElement>(".suggestions button");
 		expect(suggestion?.textContent).toBe("src/file one.ts");
 		expect(document.body.textContent).not.toContain("过时的读取失败");
-		await act(async () => suggestion?.click());
+		await click(suggestion);
 		expect(view.draft.text).toBe('@"src/file one.ts" ');
 	});
 
@@ -253,31 +254,31 @@ describe("输入补全", () => {
 });
 
 it("首次请求暂停，等待期间即使有草稿也可强制停止", async () => {
-	const { view, views, render, initial, send } = await composer();
+	const { view, write, render, initial, send } = await composer();
 	const running = { ...initial, streaming: true, running: true, canChangeSession: false };
 	await render(running);
-	await act(async () => button("暂停").click());
+	await click(button("暂停"));
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "pause" });
-	await act(async () => views.writeDraft(view.id, "退回的草稿"));
+	await write("退回的草稿");
 	await render({ ...running, pausing: true, canSubmit: false });
-	await act(async () => button("停止").click());
+	await click(button("停止"));
 	expect(send).toHaveBeenLastCalledWith({ action: "abort" });
 	expect(view.draft.text).toBe("退回的草稿");
 });
 
 it("暂停后输入新指令，发送新消息而非继续原任务", async () => {
-	const { view, views, render, initial, send } = await composer();
+	const { write, render, initial, send } = await composer();
 	await render({ ...initial, canResume: true });
 	expect(button("继续").disabled).toBe(false);
-	await act(async () => views.writeDraft(view.id, "改做别的"));
-	await act(async () => button("发送").click());
+	await write("改做别的");
+	await click(button("发送"));
 	expect(send).toHaveBeenCalledWith(expect.objectContaining({ action: "prompt", text: "改做别的" }));
 });
 
 it.each(["", "保留这份草稿"])("压缩期间停止优先，结束后保留草稿 %j", async (draft) => {
 	const { render, initial, view, send } = await composer(draft);
 	await render({ ...initial, running: true, canChangeSession: false, compacting: { kind: "compaction", retry: null } });
-	await act(async () => button("停止压缩").click());
+	await click(button("停止压缩"));
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "abort" });
 	await render(initial);
 	expect(view.draft.text).toBe(draft);

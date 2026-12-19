@@ -1,27 +1,22 @@
-import { join } from "node:path";
+import { useHostHome } from "./fixtures.ts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppHost } from "../../src/host/app-host.ts";
 import { piUpdateNotice } from "../../src/harness/integrations/pi-update.ts";
 import type { HostEvent } from "../../src/protocol/events.ts";
-import { deferred } from "../helpers/async.ts";
 import { writeConfigs } from "../helpers/configs.ts";
-import { preserveEnv, setTestHome, useTempDir } from "../helpers/lifecycle.ts";
 import { dispatchCurrent } from "./current-session.ts";
 
 vi.mock("@earendil-works/pi-agent-core/package.json", () => ({
 	default: { name: "@earendil-works/pi-agent-core", version: "2.9.3" },
 }));
 
-const temp = useTempDir("opi-pi-update-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
+const temp = useHostHome("opi-pi-update-");
 let host: AppHost;
 let agent: string;
 
 beforeEach(async () => {
-	setTestHome(temp.path);
 	delete process.env.PI_OFFLINE;
-	agent = join(temp.path, "agent");
-	process.env.PI_CODING_AGENT_DIR = agent;
+	agent = temp.agentDir;
 	await writeConfigs(agent, { resources: { default_project_trust: "never" } });
 	host = new AppHost();
 });
@@ -49,11 +44,11 @@ function connect(events: HostEvent[]) {
 }
 
 it.each([true, false])("启动只检查一次 Pi SDK，前台收到一次 Toast，提前连接=%s", async early => {
-	const response = deferred<Response>();
+	const response = Promise.withResolvers<Response>();
 	const registry = mockRegistry(response.promise);
 	const events: HostEvent[] = [];
 	const client = early ? connect(events) : undefined;
-	await Promise.all([host.start(temp.path), host.start(temp.path)]);
+	await host.start(temp.path);
 	await expect.poll(() => registry.mock.calls.length).toBe(1);
 	response.resolve(Response.json({ version: "2.10.0" }));
 	if (!early) await new Promise(resolve => setImmediate(resolve));

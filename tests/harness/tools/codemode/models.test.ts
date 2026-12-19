@@ -66,10 +66,11 @@ it("脚本按注册的地址分类和生成图片，恢复会话后只计一次�
 	const file = label?.type === "text" && /\[Image saved to (.+?) \(image\/png,/.exec(label.text)?.[1];
 	if (!file) throw new Error("缺少图片文件路径");
 	expect((await readFile(file)).toString("base64")).toBe(png);
-	expect(summarizeSessionUsage(restored.getEntries()).usage).toMatchObject({ totalObservedTokens: 131, imageOutputTokens: 100, costUsd: 0.05 });
 	code = 'return load("score")';
 	const resumed = await openTestSession(restored);
-	try { await resumed.session.prompt("读取保存的分数"); }
-	finally { await resumed.dispose(); }
+	try {
+		expect(summarizeSessionUsage(restored.getEntries(), resumed.session.modelRuntime).usage).toMatchObject({ totalObservedTokens: 131, imageOutputTokens: 100, costUsd: 0.05 });
+		await resumed.session.prompt("读取保存的分数");
+	} finally { await resumed.dispose(); }
 	expect(chat.requests.at(-1)?.messages.findLast(m => m.role === "tool")?.content).toContain("0.9");
 });

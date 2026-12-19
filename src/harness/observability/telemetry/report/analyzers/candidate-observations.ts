@@ -21,15 +21,18 @@ interface NormalizedCandidate extends Candidate {
 	novel: boolean;
 }
 
-export interface CandidateObservation {
+interface CandidateActions {
 	producer: CallRecord;
-	candidate: NormalizedCandidate;
-	consumer?: CallRecord;
 	immediate: boolean;
 	pre_refinement: boolean;
 	productive: boolean;
 	inspection: boolean;
 	mutation: boolean;
+}
+
+export interface CandidateObservation extends CandidateActions {
+	candidate: NormalizedCandidate;
+	consumer?: CallRecord;
 }
 
 interface CandidateFact {
@@ -38,17 +41,11 @@ interface CandidateFact {
 	region?: CandidateObservation;
 }
 
-export interface CandidateAttribution {
-	producer: CallRecord;
+export interface CandidateAttribution extends CandidateActions {
 	file: CandidateObservation;
 	region?: CandidateObservation;
 	consumer: CallRecord;
-	immediate: boolean;
-	pre_refinement: boolean;
 	broad: boolean;
-	inspection: boolean;
-	mutation: boolean;
-	productive: boolean;
 	region_unknown: boolean;
 }
 

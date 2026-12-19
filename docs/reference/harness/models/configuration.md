@@ -8,6 +8,8 @@ provider 使用 Pi 原生 `baseUrl`、`api`、`apiKey`、`headers`、`compat`、
 
 `api` 支持 `pi-ai` 提供的协议，例如 `anthropic-messages` 和 `google-generative-ai`。模型可覆盖 provider 的 `api` 和 `baseUrl`。内置服务继续按模型目录规则继承连接配置、模型目录和认证，opi 不替换 provider。
 
+使用 `"oauth": "radius"` 时必须在服务上填写 `baseUrl`。保存配置和预览连接时都会检查。打开会话或重载资源时，如果某个服务的配置无效或目录构建失败，opi 会报告错误并跳过这个服务的全部覆盖，包括请求参数。其他有效服务仍可使用。
+
 模型常用字段：
 
 | 字段 | 含义 |
@@ -27,7 +29,7 @@ provider 使用 Pi 原生 `baseUrl`、`api`、`apiKey`、`headers`、`compat`、
 
 对于配置文件中的服务，Chat Completions 和 Responses 普通聊天仅在模型定义或覆盖显式设置 `maxTokens` 时发送输出上限。未设置时由服务端决定。GUI 和原生会话的缓存保温使用 `pi-ai` 适配器为保温请求生成的最小输出上限，不沿用普通聊天预算。如果 `dropParams` 明确删除适配器使用的上限字段，则不发送保温请求。独立标题和压缩请求继续使用各自预算。
 
-图片进入历史时由会话按 `inputLimits.images` 处理，切换模型保留已有历史。
+会话按 `inputLimits.images` 处理新附件和工具返回的图片。图片无法转换，或开启自动缩放后仍超过限制时，会话用文字提示代替原图。切换模型保留已有历史。
 
 ## 扩展字段
 

@@ -6,7 +6,6 @@ import { openTestSession, type TestSession } from "../../../helpers/session.ts";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadAutoTitleConfig, type AutoTitleConfig } from "../../../../src/harness/session/auto-title/config.ts";
 import { startModelServer, type ModelRequest, type ModelResponse } from "../../../helpers/model-server.ts";
-import { deferred } from "../../../helpers/async.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-auto-title-session-");
@@ -45,12 +44,12 @@ beforeEach(async () => {
 	});
 	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { "title-fixture": {
 		baseUrl: server.url, api: "openai-completions", apiKey: "fixture",
-		models: ["plain", "off", "minimal", "low", "vendor/model"].map((id) => ({
+		models: ["plain", "off", "vendor/model", "low"].map((id) => ({
 			id, name: id, reasoning: id !== "plain", input: ["text"], contextWindow: 128000, maxTokens: 4096,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 			compat: { supportsReasoningEffort: true },
 			...(id === "off" ? { thinkingLevelMap: { off: "none" } } : {}),
-			...(id === "minimal" ? { thinkingLevelMap: { off: null } } : {}),
+			...(id === "vendor/model" ? { thinkingLevelMap: { off: null } } : {}),
 			...(id === "low" ? { thinkingLevelMap: { off: null, minimal: null } } : {}),
 		})),
 	} } }));
@@ -63,7 +62,7 @@ afterEach(async () => {
 });
 
 async function start(manager = SessionManager.create(cwd, path.join(temp.path, "sessions")), kind: "interactive" | "subagent" = "interactive") {
-	runtime = await openTestSession(manager, kind);
+	runtime = await openTestSession(manager, { kind });
 	return runtime.session;
 }
 
@@ -73,11 +72,11 @@ async function config(value: Partial<AutoTitleConfig> = {}) {
 
 describe("共享会话 自动标题", () => {
 	it("首条请求在后台生成并持久化，事件通知宿主且不污染对话", async () => {
-		const reply = deferred<ModelResponse>();
+		const reply = Promise.withResolvers<ModelResponse>();
 		answerTitle = () => reply.promise;
 		const current = await start();
 		const names: Array<string | undefined> = [];
-		current.subscribe((event) => { if (event.type === "session_info_changed") names.push(event.name); });
+		current.subscribe((event) => { if (event.type === "session_info_changed") names.push(current.sessionName); });
 		await current.prompt("修复登录接口的 500 错误");
 		await expect.poll(() => titleRequests.length).toBe(1);
 		expect(current.sessionName).toBeUndefined();
@@ -97,6 +96,8 @@ describe("共享会话 自动标题", () => {
 		expect(reopened.getEntries().filter(entry => entry.type === "usage")).toMatchObject([
 			{ kind: "auto_title", provider: "title-fixture", model: "test" },
 		]);
+		assert(runtime);
+		await runtime.reload(new AbortController().signal);
 		await current.prompt("接着优化查询");
 		expect(titleRequests).toHaveLength(1);
 	});
@@ -120,23 +121,15 @@ describe("共享会话 自动标题", () => {
 		]);
 	});
 
-	it.each(["off", "minimal", "low"])("所选模型使用最低思考等级 %s，保留主会话设置", async (id) => {
+	it.each([["off", "none"], ["vendor/model", "minimal"], ["low", "low"]])("按完整 ID 使用标题模型 %s 的最低思考等级，保留主会话设置", async (id, effort) => {
 		await config({ model: `title-fixture/${id}` });
 		const current = await start();
 		const thinking = current.thinkingLevel;
 		await current.prompt("处理登录问题");
 		await expect.poll(() => current.sessionName).toBe("修复登录错误");
-		expect(titleRequests[0]).toMatchObject({ model: id, reasoning_effort: id === "off" ? "none" : id });
+		expect(titleRequests[0]).toMatchObject({ model: id, reasoning_effort: effort });
 		expect(current.model?.id).toBe("plain");
 		expect(current.thinkingLevel).toBe(thinking);
-	});
-
-	it("模型 ID 中的斜杠保留", async () => {
-		await config({ model: "title-fixture/vendor/model" });
-		const current = await start();
-		await current.prompt("处理登录问题");
-		await expect.poll(() => current.sessionName).toBe("修复登录错误");
-		expect(titleRequests[0]).toMatchObject({ model: "vendor/model" });
 	});
 
 	it("同名模型按指定提供方选择", async () => {
@@ -177,7 +170,7 @@ describe("共享会话 自动标题", () => {
 	});
 
 	it("生成期间手动改名保留用户名称", async () => {
-		const reply = deferred<ModelResponse>();
+		const reply = Promise.withResolvers<ModelResponse>();
 		answerTitle = () => reply.promise;
 		const current = await start();
 		await current.prompt("处理登录问题");
@@ -190,7 +183,7 @@ describe("共享会话 自动标题", () => {
 	});
 
 	it("关闭旧会话后生成结果不会写入新会话", async () => {
-		const reply = deferred<ModelResponse>();
+		const reply = Promise.withResolvers<ModelResponse>();
 		answerTitle = () => reply.promise;
 		const old = await start();
 		await old.prompt("旧任务");
@@ -210,7 +203,7 @@ describe("共享会话 自动标题", () => {
 		const timer = new AbortController();
 		const nativeTimeout = AbortSignal.timeout;
 		const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => ms === 30_000 ? timer.signal : nativeTimeout(ms));
-		const reply = deferred<ModelResponse>();
+		const reply = Promise.withResolvers<ModelResponse>();
 		answerTitle = () => reply.promise;
 		try {
 			await current.prompt("第一次请求");
@@ -253,18 +246,8 @@ describe("共享会话 自动标题", () => {
 		expect(titleRequests).toHaveLength(0);
 	});
 
-	it("用户请求共享命名逻辑，已有标题重载后不再命名", async () => {
-		const current = await start();
-		await current.prompt("用户请求");
-		await expect.poll(() => current.sessionName).toBe("修复登录错误");
-		assert(runtime);
-		await runtime.reload(new AbortController().signal);
-		await current.prompt("继续");
-		expect(titleRequests).toHaveLength(1);
-	});
-
 	it("生成期间重载取消旧请求，不给历史消息补标题", async () => {
-		const reply = deferred<ModelResponse>();
+		const reply = Promise.withResolvers<ModelResponse>();
 		answerTitle = () => reply.promise;
 		const current = await start();
 		await current.prompt("旧任务");

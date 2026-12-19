@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { WorkspaceInfo } from "../protocol.ts";
+import { isRecord } from "../../../platform/record.ts";
 import { isFullyQualifiedPath } from "../../../platform/storage/paths.ts";
 
 function readRemotePathString(value: unknown): string {
@@ -14,16 +15,14 @@ export function readRemoteAbsolutePath(value: unknown, paths: typeof path): stri
 }
 
 export function readWorkspaceInfo(value: unknown) {
-	if (!value || typeof value !== "object" || !("platform" in value && "homeDirectory" in value && "root" in value && "temporaryDirectory" in value && "hasPowerShell" in value)) {
-		throw new Error("Invalid remote workspace");
-	}
-	const { platform } = value;
+	if (!isRecord(value) || typeof value.hasPowerShell !== "boolean") throw new Error("Invalid remote workspace");
+	const { platform, hasPowerShell } = value;
 	if (platform !== "linux" && platform !== "darwin" && platform !== "win32") throw new Error("Invalid remote workspace platform");
 	const paths = platform === "win32" ? path.win32 : path.posix;
 	const root = readRemoteAbsolutePath(value.root, paths);
 	if (/[\r\n]/u.test(root)) throw new Error("Invalid remote workspace directory");
 	return {
-		paths, platform, root, hasPowerShell: value.hasPowerShell === true,
+		paths, platform, root, hasPowerShell,
 		homeDirectory: readRemoteAbsolutePath(value.homeDirectory, paths),
 		temporaryDirectory: readRemotePathString(value.temporaryDirectory),
 	} satisfies WorkspaceInfo & { paths: typeof path };

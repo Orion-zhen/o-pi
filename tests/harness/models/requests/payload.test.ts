@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
-import { providerConfig } from "../fixtures.ts";
+import { captureModelRequests, providerConfig } from "../fixtures.ts";
 import { startModelSession } from "../session-fixture.ts";
 import { useModelServicesTestSetup } from "../test-support.ts";
 
@@ -16,11 +16,7 @@ it.each(["openai-completions", "openai-responses"] as const)("%s 会话请求应
 		models: [{ id: "m", maxTokens: 8192, samplingParams: { temperature: 0.2 }, headers: { "X-Value": "model" }, dropParams: ["top_p"] }],
 		modelOverrides: { m: { dropParams: ["top_k"] } },
 	}));
-	const requests: { headers: Headers; body: unknown }[] = [];
-	vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
-		requests.push({ headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
-		return new Response('{"error":"stop after payload"}', { status: 400 });
-	});
+	const requests = captureModelRequests();
 	try {
 		await runtime.session.prompt("test");
 		expect(requests).toHaveLength(1);
@@ -42,12 +38,12 @@ it("会话请求的模型头从存储凭据读取变量并覆盖服务头", asyn
 		headers: { "x-tenant": "provider", "X-Template": "${TENANT}/$$TENANT/$!/${invalid:$TENANT}" },
 		models: [{ id: "m", headers: { "X-Tenant": "$TENANT" } }],
 	}));
-	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response('{"error":"stop after payload"}', { status: 400 }));
+	const requests = captureModelRequests();
 	try {
 		await runtime.session.prompt("test");
-		const headers = new Headers(fetch.mock.calls[0]?.[1]?.headers);
-		expect(headers.get("Authorization")).toBe("Bearer stored");
-		expect(headers.get("X-Tenant")).toBe("from-credential");
-		expect(headers.get("X-Template")).toBe("from-credential/$TENANT/!/${invalid:$TENANT}");
+		const headers = requests[0]?.headers;
+		expect(headers?.get("Authorization")).toBe("Bearer stored");
+		expect(headers?.get("X-Tenant")).toBe("from-credential");
+		expect(headers?.get("X-Template")).toBe("from-credential/$TENANT/!/${invalid:$TENANT}");
 	} finally { await runtime.dispose(); }
 });

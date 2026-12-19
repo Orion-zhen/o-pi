@@ -24,7 +24,6 @@ interface SnapshotState {
 }
 
 type PrepareMutation<T> = (snapshot: MutationSnapshot) => Promise<PreparedMutation<T>>;
-const REKEY = Symbol("rekey");
 const MAX_CANONICAL_KEY_ATTEMPTS = 4;
 
 /** 按规范目标串行提交，准备与提交前都重新验证路径和快照。 */
@@ -41,16 +40,16 @@ export class WorkspaceMutationService implements MutationOperations {
 		if (initialIdentity === undefined) {
 			throw new FileSystemError({ code: "invalid-path", message: "Mutation target does not belong to this filesystem.", path: target.displayPath });
 		}
+		let queueKey = initialIdentity.canonicalPath;
 		try {
 			for (let attempt = 0; attempt < MAX_CANONICAL_KEY_ATTEMPTS; attempt += 1) {
-				const keyed = await this.prepareTarget(initialIdentity.namespacePath, options.createParents);
-				const queueKey = keyed.identity.canonicalPath;
-				const committed = await this.queue.run(queueKey, this.namespace.context.signal, async () => {
-					const current = await this.prepareTarget(initialIdentity.namespacePath, options.createParents);
-					if (path.relative(current.identity.canonicalPath, queueKey) !== "") return REKEY;
-					return this.runLocked(current, initialIdentity.namespacePath, options, prepare);
+				const result = await this.queue.run(queueKey, this.namespace.context.signal, async () => {
+					const current = await this.prepareTarget(initialIdentity.namespacePath, queueKey, options.createParents);
+					if (path.relative(current.identity.canonicalPath, queueKey) !== "") return { requeue: current.identity.canonicalPath };
+					return this.runLocked(current, options, prepare);
 				});
-				if (committed !== REKEY) return committed;
+				if (!("requeue" in result)) return result;
+				queueKey = result.requeue;
 			}
 			throw new FileSystemError({
 				code: "changed-during-read", message: "Mutation target could not be stabilized before locking.",
@@ -65,7 +64,6 @@ export class WorkspaceMutationService implements MutationOperations {
 
 	private async runLocked<T>(
 		current: PreparedTarget,
-		lexicalPath: string,
 		options: MutationOptions,
 		prepare: PrepareMutation<T>,
 	): Promise<CommittedMutation<T>> {
@@ -82,12 +80,11 @@ export class WorkspaceMutationService implements MutationOperations {
 		}
 		const bytes = prepared.bytes.slice();
 		this.checkAborted(current.target.displayPath);
-		let target: TargetRef;
 		try {
-			target = await this.namespace.native.atomicReplace(current.identity.nativePath, bytes, {
+			await this.namespace.native.atomicReplace(current.identity.nativePath, bytes, {
 				...context,
 				...(metadata === undefined ? {} : { mode: metadata.mode }),
-				beforeCommit: () => this.validateBeforeCommit(lexicalPath, options, current, parent, snapshot),
+				beforeCommit: () => this.validateBeforeCommit(options, current, parent, snapshot),
 			});
 		} catch (error) {
 			if (error instanceof FileSystemError) throw error;
@@ -95,7 +92,7 @@ export class WorkspaceMutationService implements MutationOperations {
 			throw new FileSystemError(mapped.code === "aborted" ? mapped : { ...mapped, code: "write-failed", message: "File could not be written." });
 		}
 		const receipt: MutationReceipt = {
-			hash: contentHash(bytes), sizeBytes: bytes.byteLength, target, created: !snapshot.exists,
+			hash: contentHash(bytes), sizeBytes: bytes.byteLength, target: snapshot.target, created: !snapshot.exists,
 			...(snapshot.exists ? { before: { hash: snapshot.hash, sizeBytes: snapshot.sizeBytes } } : {}),
 		};
 		this.onCommitted(receipt);
@@ -103,14 +100,13 @@ export class WorkspaceMutationService implements MutationOperations {
 	}
 
 	private async validateBeforeCommit(
-		lexicalPath: string,
 		options: MutationOptions,
 		current: PreparedTarget,
 		parentBefore: NativeMetadata,
 		snapshot: MutationSnapshot,
-	): Promise<TargetRef> {
+	): Promise<void> {
 		this.checkAborted(current.target.displayPath);
-		const finalTarget = fsValue(await this.namespace.resolveTargetPath(lexicalPath));
+		const finalTarget = fsValue(await this.namespace.resolveTargetPath(current.identity.namespacePath));
 		if (path.relative(finalTarget.identity.canonicalPath, current.identity.canonicalPath) !== "") {
 			throw changed(current.target.displayPath, snapshot, undefined);
 		}
@@ -121,13 +117,12 @@ export class WorkspaceMutationService implements MutationOperations {
 			throw changed(current.target.displayPath, snapshot, undefined);
 		}
 		this.checkAborted(current.target.displayPath);
-		return finalTarget.target;
 	}
 
-	private async prepareTarget(lexicalPath: string, createParents: boolean): Promise<PreparedTarget> {
+	private async prepareTarget(lexicalPath: string, queueKey: string, createParents: boolean): Promise<PreparedTarget> {
 		const context = this.namespace.context;
 		const prepared = fsValue(await this.namespace.resolveTargetPath(lexicalPath));
-		if (!createParents) return prepared;
+		if (!createParents || prepared.existing || path.relative(prepared.identity.canonicalPath, queueKey) !== "") return prepared;
 		const parentPath = path.dirname(prepared.identity.nativePath);
 		try {
 			const parentMetadata = await this.namespace.native.lstat(parentPath, context);
@@ -157,13 +152,13 @@ export class WorkspaceMutationService implements MutationOperations {
 		return metadata;
 	}
 
-	private async readSnapshot(target: PreparedTarget, maxBytes: number): Promise<SnapshotState> {
-		if (!target.existing) return { snapshot: { exists: false } };
-		if (target.existing.kind !== "file") {
-			throw new FileSystemError({ code: "not-file", message: "Mutation target is not a regular file.", path: target.target.displayPath });
+	private async readSnapshot({ target, existing }: ResolvedTargetPath, maxBytes: number): Promise<SnapshotState> {
+		if (!existing) return { snapshot: { target, exists: false } };
+		if (existing.kind !== "file") {
+			throw new FileSystemError({ code: "not-file", message: "Mutation target is not a regular file.", path: target.displayPath });
 		}
-		const { bytes, metadata } = fsValue(await readStableFile(this.namespace, target.existing, { maxBytes }));
-		return { snapshot: { exists: true, bytes, hash: contentHash(bytes), sizeBytes: bytes.byteLength }, metadata };
+		const { bytes, metadata } = fsValue(await readStableFile(this.namespace, existing, { maxBytes }));
+		return { snapshot: { target, exists: true, bytes, hash: contentHash(bytes), sizeBytes: bytes.byteLength }, metadata };
 	}
 
 	private checkAborted(path: string): void {

@@ -1,4 +1,7 @@
-import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
+import { app, dialog, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { ClientQueryResults } from "../../protocol/queries.ts";
 import type { BackendClient } from "../backend/client.ts";
 import type { DesktopDiagnostics } from "../diagnostics/recorder.ts";
 import type { DesktopTaskStatus } from "../native/task-status.ts";
@@ -67,6 +70,13 @@ export function installDesktopIpc(
 	contents.on("render-process-gone", disconnect);
 	on("unsubscribe", disconnect);
 	handle("directory", () => chooseDirectory(window));
+	handle("export", async (sessionId, format) => {
+		const { name, content } = await client.request({ kind: "query", value: { sessionId, value: { query: "export", format } } }) as ClientQueryResults["export"];
+		const result = await dialog.showSaveDialog({ defaultPath: path.join(app.getPath("downloads"), path.basename(name)) });
+		if (result.canceled) return null;
+		await writeFile(result.filePath, content, { mode: 0o600 });
+		return path.basename(result.filePath);
+	});
 	handle("external", (url) => {
 		if (typeof url !== "string") throw new Error("无效 URL");
 		return openExternal(url);

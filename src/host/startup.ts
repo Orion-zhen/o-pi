@@ -7,7 +7,7 @@ import { withWorkspaceLocation, type TakeRemoteWorkspace } from "./workspace/ope
 /** 先发布会话身份供界面订阅，再等待可能要求信任答复的装配。 */
 export async function withInitialSession<T>(
 	cwd: string, signal: AbortSignal,
-	attach: (manager: SessionManager, takeRemote?: TakeRemoteWorkspace) => Promise<T> | T,
+	attach: (manager: SessionManager, takeRemote?: TakeRemoteWorkspace) => Promise<T>,
 ) {
 	return withWorkspaceLocation(cwd, process.cwd(), signal, async (workspace, takeRemote) => {
 		if (!isRemoteLocation(workspace.cwd) && !(await stat(workspace.sdkCwd)).isDirectory()) throw new Error("工作目录不是文件夹。");

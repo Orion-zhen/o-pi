@@ -20,10 +20,10 @@ export interface NativeOperationOptions {
 	readonly signal?: AbortSignal;
 }
 
-export interface NativeAtomicReplaceOptions<TCommit> extends NativeOperationOptions {
+export interface NativeAtomicReplaceOptions extends NativeOperationOptions {
 	readonly mode?: number;
 	/** 临时文件关闭后、重命名前调用。 */
-	readonly beforeCommit: () => Promise<TCommit>;
+	readonly beforeCommit: () => Promise<void>;
 }
 
 export interface PreviewSource {
@@ -48,7 +48,7 @@ export interface NativeFileSystem {
 	readlink(path: string, options?: NativeOperationOptions): Promise<string>;
 	read(path: string, options?: NativeOperationOptions): Promise<Uint8Array>;
 	open(path: string, options?: NativeOperationOptions): Promise<NativeOpenFile>;
-	atomicReplace<T>(path: string, bytes: Uint8Array, options: NativeAtomicReplaceOptions<T>): Promise<T>;
+	atomicReplace(path: string, bytes: Uint8Array, options: NativeAtomicReplaceOptions): Promise<void>;
 	mkdirParents(path: string, options?: NativeOperationOptions): Promise<void>;
 }
 

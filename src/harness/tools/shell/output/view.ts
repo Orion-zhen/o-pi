@@ -2,6 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import { countLogicalLines, renderTruncatedPreview, renderSplitPreview } from "./preview.ts";
 import { decodeUtf8Prefix, trimLeadingUtf8Continuation } from "./utf8.ts";
+import type { ShellOutcome } from "../execute.ts";
 import type { CapturedPreview, ShellOutputFormat, ShellToolDetails } from "../types.ts";
 
 export function renderModelPreview(preview: CapturedPreview, binary: boolean, budget: number, failed: boolean) {
@@ -52,14 +53,17 @@ function detectOutputFormat(text: string): ShellOutputFormat {
 	return "text";
 }
 
-export function formatHeader(details: ShellToolDetails): string {
+export function formatHeader(
+	outcome: ShellOutcome,
+	details: Pick<ShellToolDetails, "duration_ms" | "output_state" | "full_output_path" | "full_output_error">,
+): string {
 	const duration = (details.duration_ms / 1000).toFixed(2);
 	const outputTruncated = details.output_state === "truncated" || details.output_state === "capture_truncated";
 	const fullPart = details.full_output_error !== undefined ? ` full_error=${JSON.stringify(details.full_output_error)}`
 		: outputTruncated && details.full_output_path ? ` full=${details.full_output_path}` : "";
-	const status = details.status === "timed_out" ? "timeout" : details.status === "aborted" ? "aborted" : `exit=${details.exit_code ?? "null"}`;
-	const shellExit = details.shell_exit_after_seconds === undefined ? ""
-		: ` shell_exit=${details.exit_code} shell_exit_after=${details.shell_exit_after_seconds}s background_output=true`;
+	const status = outcome.status === "exited" ? `exit=${outcome.exit_code}` : outcome.status === "timed_out" ? "timeout" : "aborted";
+	const shellExit = "shell_exit_after_seconds" in outcome
+		? ` shell_exit=${outcome.exit_code} shell_exit_after=${outcome.shell_exit_after_seconds}s background_output=true` : "";
 	return `[${status}${shellExit} duration=${duration}s output=${details.output_state}${fullPart}]`;
 }
 

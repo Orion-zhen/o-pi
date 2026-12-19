@@ -4,12 +4,14 @@ import type { SessionManager } from "../../src/harness/session/history/manager.t
 
 export type TestSession = Awaited<ReturnType<typeof openWorkspaceSession>>;
 
-export async function openTestSession(manager: SessionManager, kind: "interactive" | "subagent" = "interactive") {
-	const ui = { notify() {}, async select() { return "仅本次信任"; }, async input() { return undefined; } };
+export async function openTestSession(manager: SessionManager, {
+	kind = "interactive", signal = new AbortController().signal, select = async () => "仅本次信任",
+}: { kind?: "interactive" | "subagent"; signal?: AbortSignal; select?: () => Promise<string> } = {}) {
+	const ui = { notify() {}, select, async input() { return undefined; } };
 	const runtime = await openWorkspaceSession(manager, {
-		event: { type: "session_start", reason: "startup" }, signal: new AbortController().signal,
+		event: { type: "session_start", reason: "startup" }, signal,
 		remote: undefined, cachedScope: undefined,
-		trust: new Map(), onModels() {},
+		trust: new Map(), onModels(_config, error) { if (error) throw new Error(error); },
 		mcp: { changed() {}, openUrl() {} },
 		host: kind === "subagent" ? { kind, ui, parentApproval: async () => ({ kind: "denied" }), tools: [], selection: {} } : {
 			kind, ui, title: { changed() {} }, resourceWarnings() {}, attention() {},

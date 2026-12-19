@@ -4,7 +4,7 @@ import { summarizeCandidateRanking } from "./analyzers/candidate-ranking.ts";
 import { analyzeEdits } from "./analyzers/edit.ts";
 import { summarizeGrep } from "./analyzers/grep.ts";
 import { summarizeSearchEffectiveness } from "./analyzers/search-effectiveness.ts";
-import { compare, frequency, numericField, numericSummary, rateSummary, type RunCalls } from "./shared.ts";
+import { compare, frequency, matchingRate, numericField, numericSummary, rateSummary, type RunCalls } from "./shared.ts";
 import type { TelemetryReportQuery } from "./types.ts";
 
 interface AggregateTelemetryOptions {
@@ -56,6 +56,7 @@ export function aggregateTelemetry(records: readonly TelemetryRecord[], options:
 }
 
 function summarizeTool(tool: string, calls: readonly CallRecord[]) {
+	const errors = calls.filter(call => call.status === "error");
 	const repairs = calls.flatMap(call => call.repair ?? []);
 	const fanouts = repairs.flatMap(repair => repair.fanout ?? []);
 	const scopeErrors = calls.map(call => numericField(call, "scope_error_count") ?? 0);
@@ -64,12 +65,12 @@ function summarizeTool(tool: string, calls: readonly CallRecord[]) {
 	return {
 		tool,
 		calls: calls.length,
-		success_rate: rateSummary(calls.filter((call) => call.status === "success").length, calls.length),
-		error_rate: rateSummary(calls.filter((call) => call.status === "error").length, calls.length),
+		success_rate: matchingRate(calls, call => call.status === "success"),
+		error_rate: rateSummary(errors.length, calls.length),
 		duration_ms: numericSummary(calls.flatMap((call) => call.duration_ms ?? [])),
 		output_chars: numericSummary(calls.map((call) => call.output_chars)),
-		truncation_rate: rateSummary(calls.filter((call) => call.truncated === true).length, calls.length),
-		error_codes: frequency(calls.filter((call) => call.status === "error").flatMap((call) => call.error?.code ?? [])),
+		truncation_rate: matchingRate(calls, call => call.truncated === true),
+		error_codes: frequency(errors.flatMap(call => call.error?.code ?? [])),
 		input_path_count: numericFieldSummary(calls, "input_path_count"),
 		scope_count: numericFieldSummary(calls, "scope_count"),
 		multi_scope_calls: calls.filter(multiScope).length,
@@ -77,7 +78,7 @@ function summarizeTool(tool: string, calls: readonly CallRecord[]) {
 		scope_errors: scopeErrors.reduce((sum, value) => sum + value, 0),
 		repair: {
 			observed_calls: repairs.length,
-			repaired_rate: rateSummary(repairs.filter(repair => repair.status === "repaired").length, repairs.length),
+			repaired_rate: matchingRate(repairs, repair => repair.status === "repaired"),
 			operations: frequency(repairs.flatMap(repair => repair.operations)),
 			fanout_calls: fanouts.length,
 			fanout_scopes: numericSummary(fanouts.map(fanout => fanout.count)),

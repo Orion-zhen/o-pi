@@ -1,4 +1,4 @@
-import { normalizeText, positiveDimension } from "./html-values.ts";
+import { normalizeText, positiveDimension, schemaType } from "./html-values.ts";
 
 const PROFILE_ROUTE_ROOTS = new Set([
 	"author",
@@ -43,57 +43,50 @@ export function createAvatarClassifier(baseUrl?: string): (image: HTMLImageEleme
 function isAvatarImage(image: HTMLImageElement, baseUrl: string | undefined, textLinks: WeakMap<Element, ReadonlySet<string>>): boolean {
 	const link = image.closest("a[href]");
 	const imageOnlyLink = link !== null && hasOnlyImageContent(link, image);
-	const structuredAuthor = hasStructuredAuthorContext(image);
-	const profileLink = link !== null && isProfileDestination(link.getAttribute("href"), baseUrl);
-	const portraitGeometry = hasCompactPortraitGeometry(image);
 	const avatarRole = hasAvatarRoleAttribute(image);
-	const accessibleAvatar = hasAccessibleAvatarLabel(image);
-
-	if (structuredAuthor && (imageOnlyLink || avatarRole || portraitGeometry)) return true;
-	if (profileLink && imageOnlyLink && (portraitGeometry || avatarRole || accessibleAvatar
-		|| hasNearbyTextLinkToSameTarget(link, baseUrl, textLinks))) return true;
-	return avatarRole && (link === null || imageOnlyLink);
+	if (avatarRole && (link === null || imageOnlyLink)) return true;
+	if (hasStructuredAuthorContext(image) && (imageOnlyLink || avatarRole || hasCompactPortraitGeometry(image))) return true;
+	return imageOnlyLink && isProfileDestination(link.getAttribute("href"), baseUrl)
+		&& (hasCompactPortraitGeometry(image) || hasAccessibleAvatarLabel(image)
+			|| hasNearbyTextLinkToSameTarget(link, baseUrl, textLinks));
 }
 
 function hasStructuredAuthorContext(image: Element): boolean {
-	const imageClasses = attributeTokens(image.getAttribute("class"));
-	let current: Element | null = image;
-	while (current !== null) {
+	const photo = attributeTokens(image.getAttribute("class")).has("u-photo");
+	for (let current: Element | null = image; current; current = current.parentElement) {
 		const rel = attributeTokens(current.getAttribute("rel"));
 		if (rel.has("author") || rel.has("me")) return true;
-		const itemProperties = attributeTokens(current.getAttribute("itemprop"));
-		if (itemProperties.has("author")) return true;
+		if (attributeTokens(current.getAttribute("itemprop")).has("author")) return true;
 		for (const itemType of whitespaceTokens(current.getAttribute("itemtype"))) {
 			if (schemaType(itemType) === "person") return true;
 		}
-		const classes = attributeTokens(current.getAttribute("class"));
-		if (classes.has("h-card") && imageClasses.has("u-photo")) return true;
-		current = current.parentElement;
+		if (photo && attributeTokens(current.getAttribute("class")).has("h-card")) return true;
 	}
 	return false;
 }
 
 function hasAvatarRoleAttribute(image: Element): boolean {
-	const nodes = [image, image.closest("picture"), image.parentElement]
-		.filter((node): node is Element => node !== null);
-	for (const node of nodes) {
-		const tokens = new Set<string>();
-		const explicitRoles = new Set<string>();
+	for (const node of [image, image.closest("picture"), image.parentElement]) {
+		if (!node) continue;
+		let identity = false;
+		let imageRole = false;
 		for (const name of ["id", "class", "name", "slot", "part", "data-testid", "data-role"]) {
 			const value = node.getAttribute(name);
-			for (const token of attributeTokens(value)) tokens.add(token);
-			for (const role of whitespaceTokens(value)) explicitRoles.add(role.normalize("NFKC").toLowerCase());
+			if (!value) continue;
+			if (whitespaceTokens(value).some(isExplicitAvatarRole)) return true;
+			for (const token of attributeTokens(value)) {
+				if (token === "userpic" || token === "headshot") return true;
+				identity ||= IDENTITY_TOKENS.has(token);
+				imageRole ||= IMAGE_TOKENS.has(token);
+			}
+			if (identity && imageRole) return true;
 		}
-		if ([...explicitRoles].some(isExplicitAvatarRole)) return true;
-		if (tokens.has("userpic") || tokens.has("headshot")) return true;
-		const identity = [...tokens].some((token) => IDENTITY_TOKENS.has(token));
-		const imageRole = [...tokens].some((token) => IMAGE_TOKENS.has(token));
-		if (identity && imageRole) return true;
 	}
 	return false;
 }
 
-function isExplicitAvatarRole(value: string): boolean {
+function isExplicitAvatarRole(role: string): boolean {
+	const value = role.normalize("NFKC").toLowerCase();
 	if (EXPLICIT_AVATAR_ROLES.has(value)) return true;
 	const tokens = [...attributeTokens(value)];
 	const first = tokens[0];
@@ -103,15 +96,12 @@ function isExplicitAvatarRole(value: string): boolean {
 }
 
 function hasAccessibleAvatarLabel(image: Element): boolean {
-	const tokens = new Set([
-		...attributeTokens(image.getAttribute("alt")),
-		...attributeTokens(image.getAttribute("aria-label")),
-	]);
-	return [...tokens].some((token) => ACCESSIBLE_AVATAR_TOKENS.has(token));
+	return ["alt", "aria-label"].some(name =>
+		[...attributeTokens(image.getAttribute(name))].some(token => ACCESSIBLE_AVATAR_TOKENS.has(token)));
 }
 
 function hasOnlyImageContent(link: Element, image: Element): boolean {
-	const images = [...link.querySelectorAll("img")];
+	const images = link.querySelectorAll("img");
 	if (images.length !== 1 || images[0] !== image) return false;
 	if (normalizeText(link.textContent)) return false;
 	return link.querySelector("video, audio, svg, canvas") === null;
@@ -148,12 +138,9 @@ function hasNearbyTextLinkToSameTarget(
 function isProfileDestination(value: string | null, baseUrl: string | undefined): boolean {
 	const url = parseUrl(value, baseUrl);
 	if (url === undefined) return false;
-	const segments = url.pathname
-		.split("/")
-		.filter((segment) => segment.length > 0)
-		.map((segment) => safeDecode(segment).normalize("NFKC").toLowerCase());
-	const first = segments[0];
-	if (first === undefined) return false;
+	const segments = url.pathname.split("/").filter(Boolean);
+	if (!segments[0]) return false;
+	const first = safeDecode(segments[0]).normalize("NFKC").toLowerCase();
 	if (first.startsWith("@") && first.length > 1) return true;
 	if (!PROFILE_ROUTE_ROOTS.has(first)) return false;
 	return segments.length >= 2 || url.searchParams.has("id") || url.searchParams.has("user");
@@ -203,10 +190,6 @@ function attributeTokens(value: string | null): Set<string> {
 
 function whitespaceTokens(value: string | null): string[] {
 	return (value ?? "").trim().split(/\s+/u).filter((token) => token.length > 0);
-}
-
-function schemaType(value: string): string {
-	return value.toLowerCase().split(/[/:#]/u).filter((part) => part.length > 0).at(-1) ?? "";
 }
 
 function safeDecode(value: string): string {

@@ -3,27 +3,29 @@ import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import type { SessionEntry } from "../../../../src/harness/session/history/types.ts";
 import { describe, it, expect } from "vitest";
 import { findPowerShell } from "../../../../src/harness/platform/process/shell-config.ts";
-import { localSession } from "../../../../src/harness/runtime/workspace-bindings/local.ts";
-import { bindShellTools } from "../../../../src/harness/tools/shell/register.ts";
-import { captureTools } from "../../../helpers/tools.ts";
 import { preserveEnv } from "../../../helpers/lifecycle.ts";
-import { loadedSkill, registeredShellTool, useShellWorkspace } from "./fixture.ts";
+import { loadedSkill, registeredShellTool, registeredShellTools, useShellWorkspace } from "./fixture.ts";
 
 const temp = useShellWorkspace("opi-shell-ps-");
 preserveEnv("OPI_TEST_TOKEN");
 function run(command: string, params: { workdir?: string; timeout?: number } = {}, branch: SessionEntry[] = [], signal?: AbortSignal, onUpdate?: () => void) {
 	const tool = registeredShellTool("powershell");
-	return tool.execute("ps-test", { command, ...params }, signal, onUpdate, { cwd: temp.path,
-		sessionManager: { getSessionId: () => path.basename(temp.path), getSessionFile: () => path.join(temp.path, "session.jsonl"), getBranch: () => branch } });
+	return tool.execute("ps-test", { command, ...params }, signal, onUpdate, temp.context(path.basename(temp.path), branch));
 }
 
 it("根据 PATH 注册 PowerShell 工具", () => {
-	const { registered, register } = captureTools();
-	bindShellTools(register, localSession({ sharedLsp: true }).openTools().shell);
+	const registered = registeredShellTools();
 	expect(registered.map((tool) => tool.name).sort()).toEqual(findPowerShell() ? ["bash", "powershell"] : ["bash"]);
 });
 
 describe.runIf(findPowerShell())("PowerShell 本地后端", () => {
+	async function expectSkillDenied(root: string, command: string, code: string) {
+		const result = await run(`Set-Content started.txt started; ${command}`, {}, loadedSkill(root));
+		expect(result.content[0]?.text).toContain(`<error tool="powershell" code="${code}">`);
+		expect(result.structuredContent).toMatchObject({ exit_code: 126 });
+		await expect(readFile(path.join(temp.path, "started.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+	}
+
 	it.each([
 		["Get-Content 'skill://absent/README.md'", "SKILL_RESOURCE_ACCESS_DENIED"],
 		['Get-Content skill://demo/SKILL.md; Get-Content "skill://demo/$file"', "INVALID_SKILL_RESOURCE"],
@@ -32,14 +34,11 @@ describe.runIf(findPowerShell())("PowerShell 本地后端", () => {
 		["pwsh -Command { Get-Content 'skill://demo/SKILL.md' }", "INVALID_SKILL_RESOURCE"],
 	])("技能路径不被允许时拒绝整条命令：%s", async (command, code) => {
 		await writeFile(path.join(temp.path, "SKILL.md"), "demo");
-		const result = await run(`Set-Content started.txt started; ${command}`, {}, loadedSkill(temp.path));
-		expect(result.content[0]?.text).toContain(`<error tool="powershell" code="${code}">`);
-		expect(result.structuredContent).toMatchObject({ exit_code: 126 });
-		await expect(readFile(path.join(temp.path, "started.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+		await expectSkillDenied(temp.path, command, code);
 	});
 
 	it("Bash 路径无效时 PowerShell 仍按原生命令退出状态判断成败", async () => {
-		await writeFile(path.join(temp.path, "agent/configs/shell-tools.jsonc"), '{"bash_path":"missing-opi-bash"}');
+		await temp.configure({ bash_path: "missing-opi-bash" });
 		const success = await run(`Write-Output '中文'; node -e "console.error('notice')" 2>&1`);
 		expect(success.structuredContent).toMatchObject({ exit_code: 0, output: expect.stringContaining("中文") });
 		expect(success.structuredContent).toMatchObject({ output: expect.stringContaining("notice") });
@@ -48,7 +47,7 @@ describe.runIf(findPowerShell())("PowerShell 本地后端", () => {
 
 	it("按 workdir、过滤环境和预算执行真实命令，失败保留完整日志", async () => {
 		process.env.OPI_TEST_TOKEN = "private-value";
-		await writeFile(path.join(temp.path, "agent", "configs", "shell-tools.jsonc"), '{"limits":{"failure_output_bytes":1024}}');
+		await temp.configure({ limits: { failure_output_bytes: 1024 } });
 		await mkdir(path.join(temp.path, "sub"));
 		const result = await run("(Get-Location).Path; $env:PI_SESSION_ID; $env:OPI_TEST_TOKEN; 'x' * 2048; [Console]::Error.WriteLine('stderr'); exit 7", { workdir: "sub" });
 		expect(result.isError).toBe(true);
@@ -94,17 +93,11 @@ describe.runIf(findPowerShell())("PowerShell 本地后端", () => {
 		await Promise.all([mkdir(root), mkdir(other)]);
 		await symlink(other, path.join(root, "linked"), "junction");
 		await writeFile(path.join(other, "report.ps1"), "'outside'");
-		for (const name of ["report[1].txt", "report1.txt"]) await writeFile(path.join(root, name), "before");
-		for (const [script, code] of [
-			["Write-Output changed > 'skill://demo/report[1].txt'", "INVALID_SKILL_RESOURCE"],
-			[". 'skill://demo/linked/report.ps1'", "SKILL_RESOURCE_ACCESS_DENIED"],
-		]) {
-			const result = await run(`Set-Content started.txt started; ${script}`, {}, loadedSkill(root));
-			expect(result.content[0]?.text).toContain(`code="${code}"`);
-			expect(result.structuredContent).toMatchObject({ exit_code: 126 });
-		}
-		await expect(readFile(path.join(temp.path, "started.txt"))).rejects.toMatchObject({ code: "ENOENT" });
-		for (const name of ["report[1].txt", "report1.txt"]) expect(await readFile(path.join(root, name), "utf8")).toBe("before");
+		const files = ["report[1].txt", "report1.txt"];
+		for (const name of files) await writeFile(path.join(root, name), "before");
+		await expectSkillDenied(root, "Write-Output changed > 'skill://demo/report[1].txt'", "INVALID_SKILL_RESOURCE");
+		await expectSkillDenied(root, ". 'skill://demo/linked/report.ps1'", "SKILL_RESOURCE_ACCESS_DENIED");
+		for (const name of files) expect(await readFile(path.join(root, name), "utf8")).toBe("before");
 	});
 
 	it("超时和流式输出后的主动取消有不同的结构化状态", async () => {

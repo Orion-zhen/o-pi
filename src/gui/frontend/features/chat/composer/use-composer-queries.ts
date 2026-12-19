@@ -3,27 +3,25 @@ import type { ClientQueryResults, Query } from "../../../../../protocol/queries.
 import { trailingFileReference } from "../../../../../client/file-reference.ts";
 import { LatestRequest, type Remote } from "../../../../../client/latest-request.ts";
 
-export function useComposerQueries({ draft, connected, query }: {
-	draft: string; connected: boolean; query: Query;
-}) {
+export function useComposerQueries(draft: string, query: Query) {
 	const [completions, setCompletions] = useState<Remote<ClientQueryResults["complete"]>>();
 	const [files, setFiles] = useState<Remote<ClientQueryResults["files"]>>();
 	const [fileRequest] = useState(() => new LatestRequest());
 	useLayoutEffect(() => {
 		setFiles(undefined);
 		return () => fileRequest.cancel();
-	}, [draft, connected, query, fileRequest]);
+	}, [draft, query, fileRequest]);
 	useLayoutEffect(() => {
 		setCompletions(undefined);
-		if (!connected || !/^\/\S+/.test(draft)) return;
+		if (!/^\/\S+/.test(draft)) return;
 		const completion = new LatestRequest();
 		const timer = setTimeout(() => {
 			void completion.run(() => query({ query: "complete", text: draft }), setCompletions);
 		}, 250);
 		return () => { clearTimeout(timer); completion.cancel(); };
-	}, [draft, connected, query]);
+	}, [draft, query]);
 	const requestFiles = () => {
-		if (!connected || files) return false;
+		if (files) return false;
 		const match = trailingFileReference.exec(draft);
 		if (!match) return false;
 		const prefix = match[0].replace(/^@["']?/, "");

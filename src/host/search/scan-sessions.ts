@@ -4,7 +4,7 @@ import { compileSearchTerms } from "../../protocol/match-search-terms.ts";
 import { readSessionFile } from "../../harness/session/history/summary-reader.ts";
 import { readSessionIndex, sessionSummaries, type SessionSummaryCache } from "../../harness/session/history/catalog.ts";
 
-export type SearchBatch = Omit<SessionSearchPage, "done">;
+type SearchBatch = Omit<SessionSearchPage, "done">;
 const concurrency = Math.max(4, Math.min(8, Math.floor(availableParallelism() / 2)));
 const batchSize = 32;
 
@@ -46,7 +46,7 @@ export class SessionSearch {
 		finally { this.active--; this.waiting.values().next().value?.(); }
 	}
 
-	async *search(cwd: string, text: string, signal: AbortSignal): AsyncGenerator<SearchBatch, void> {
+	async *search(cwd: string, text: string, signal: AbortSignal): AsyncGenerator<SearchBatch, SearchBatch> {
 		const match = compileSearchTerms(text);
 		const sessions = sessionSummaries(await readSessionIndex([cwd], signal, {
 			cache: this.summaries,
@@ -63,10 +63,10 @@ export class SessionSearch {
 			if (excerpt) {
 				hits.push({ path: session.path, source: "title", excerpt }); scanned++;
 			} else remaining.push(session.path);
-			if (hits.length === batchSize) { yield { hits, scanned, total }; hits = []; }
+			if (hits.length === batchSize && scanned < total) { yield { hits, scanned, total }; hits = []; }
 		}
+		if (!remaining.length) return { hits, scanned, total };
 		if (hits.length || !scanned) yield { hits, scanned, total };
-		if (!remaining.length) return;
 		hits = [];
 
 		// 至多保留一批结果，在途文件不超过并发预算。暂停拉取时不会继续启动扫描。
@@ -96,7 +96,7 @@ export class SessionSearch {
 				}
 				fill();
 			}
-			yield { hits, scanned, total };
+			return { hits, scanned, total };
 		} finally {
 			controller.abort();
 			await Promise.allSettled(pending.values());

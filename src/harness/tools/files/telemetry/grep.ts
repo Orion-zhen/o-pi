@@ -1,6 +1,7 @@
 import { fields } from "../../../observability/telemetry/projection.ts";
 import type { Candidate, Fields, ToolTelemetry } from "../../../observability/telemetry/types.ts";
-import type { GrepParams, GrepRegionRanking, GrepDetails } from "../grep/types.ts";
+import type { GrepParams, GrepDetails } from "../grep/types.ts";
+import { skippedCount } from "../grep/scan/skipped.ts";
 import { isFailed, type ToolOutcome } from "../shared/result.ts";
 import { failureFields, failureScopeFields, projectFileInput } from "./common.ts";
 
@@ -55,7 +56,8 @@ function grepResultFields(details: GrepDetails): Fields {
 
 function grepCandidates(details: GrepDetails): Candidate[] {
 	return details.regions.map((region, index) => {
-		const ranking = rankingRegion(details, index);
+		const ranking = details.ranking.regions[index];
+		if (!ranking) throw new Error("Grep ranking does not match displayed regions");
 		return {
 			kind: "region",
 			value: region.path,
@@ -71,19 +73,4 @@ function grepCandidates(details: GrepDetails): Candidate[] {
 			selection: ranking.selection,
 		};
 	});
-}
-
-function rankingRegion(details: GrepDetails, index: number): GrepRegionRanking {
-	const region = details.ranking.regions[index];
-	if (region === undefined) throw new Error("Grep ranking does not match displayed regions");
-	return region;
-}
-
-function skippedCount(skipped: GrepDetails["stats"]["skipped_files"]): number | undefined {
-	if (skipped === undefined) return undefined;
-	let total = 0;
-	for (const value of Object.values(skipped)) {
-		if (value !== undefined) total += value;
-	}
-	return total;
 }

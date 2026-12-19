@@ -32,6 +32,10 @@ export function countField(call: CallRecord, key: string): number | undefined {
 	return value !== undefined && value >= 0 ? value : undefined;
 }
 
+export function observedCounts(calls: readonly CallRecord[], key: string): number[] {
+	return calls.flatMap(call => countField(call, key) ?? []);
+}
+
 export function frequency(values: readonly string[]): Record<string, number> {
 	const counts = new Map<string, number>();
 	for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -54,6 +58,10 @@ export function numericSummary(values: readonly number[]): NumericSummary {
 
 export function rateSummary(numerator: number, samples: number): RateSummary {
 	return { numerator, samples, ...(samples === 0 ? {} : { value: numerator / samples }) };
+}
+
+export function matchingRate<T>(items: readonly T[], matches: (item: T) => boolean): RateSummary {
+	return rateSummary(items.filter(matches).length, items.length);
 }
 
 export function ratio(numerator: number, denominator: number): number {

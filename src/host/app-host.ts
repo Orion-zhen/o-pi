@@ -48,7 +48,6 @@ export class AppHost {
 		reportError: (error) => { if (!this.closed) this.reportError(error); },
 	});
 	readonly sessionSearch = new SessionSearch(this.catalog.summaries);
-	private startup: Promise<void> | undefined;
 	private startupError: string | null = null;
 	private pendingPiUpdate: string | undefined;
 	workspaceRoot = "";
@@ -94,7 +93,7 @@ export class AppHost {
 	}
 	async start(cwd: string, startupConfig?: Promise<GuiConfigDocument>): Promise<void> {
 		if (this.closed) throw new Error("宿主已关闭。");
-		return this.startup ??= this.startInitial(cwd, startupConfig).catch(error => {
+		return this.track(this.startInitial(cwd, startupConfig)).catch(error => {
 			if (!this.signal.aborted || error !== this.signal.reason) throw error;
 		});
 	}
@@ -347,7 +346,7 @@ export class AppHost {
 		clearTimeout(this.timer);
 		for (const client of [...this.clients]) client.close();
 		const results = await Promise.allSettled([...this.sessions.values()].map((session) => session.close(this.signal.reason)));
-		await Promise.allSettled([this.startup, ...this.tasks]);
+		await Promise.allSettled(this.tasks);
 		results.push(...await Promise.allSettled([catalogClosed, lspManager.reload()]));
 		this.sessions.clear();
 		const errors = results.filter((result) => result.status === "rejected").map((result) => result.reason);

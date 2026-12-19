@@ -20,14 +20,16 @@ function parseUsage(billing: Record<string, unknown>, settings: Record<string, u
 	const periodEnd = optionalDate(period?.end);
 	const usedPercent = optionalNumber(config.creditUsagePercent);
 	if (period || usedPercent !== undefined) {
-		windows.push(usageWindow(periodLabel(period?.type), durationMinutes(periodStart, periodEnd), { usedPercent }, periodEnd));
+		validatePeriod(periodStart, periodEnd);
+		windows.push(usageWindow(periodLabel(period?.type), { usedPercent }, periodEnd));
 	}
 	const used = optionalNumber(optionalRecord(config.used)?.val);
 	const limit = optionalNumber(optionalRecord(config.monthlyLimit)?.val);
 	const start = optionalDate(config.billingPeriodStart);
 	const end = optionalDate(config.billingPeriodEnd);
 	if (period?.type !== "USAGE_PERIOD_TYPE_MONTHLY" && limit !== undefined && limit > 0) {
-		windows.push(usageWindow("Month (included allowance)", durationMinutes(start, end), { used, limit }, end));
+		validatePeriod(start, end);
+		windows.push(usageWindow("Month (included allowance)", { used, limit }, end));
 	}
 	if (used !== undefined) {
 		const value = limit !== undefined && limit > 0
@@ -45,9 +47,6 @@ function periodLabel(value: unknown): string {
 	return invalidResponse();
 }
 
-function durationMinutes(start: Date | undefined, end: Date | undefined): number | undefined {
-	if (!start || !end) return undefined;
-	const duration = (end.getTime() - start.getTime()) / 60_000;
-	if (duration < 0) invalidResponse();
-	return duration;
+function validatePeriod(start: Date | undefined, end: Date | undefined): void {
+	if (start && end && start > end) invalidResponse();
 }

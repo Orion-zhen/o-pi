@@ -16,7 +16,7 @@ export interface ImageCandidate {
 }
 
 const MIN_PRIMARY_SCORE = 2_800;
-const DECORATIVE_PATTERN = /(?:^|[^a-z])(logo|icon|sprite|emoji|badge|decorative|decoration)(?:[^a-z]|$)/iu;
+export const DECORATIVE_PATTERN = /(?:^|[^a-z])(logo|icon|sprite|emoji|badge|decorative|decoration)(?:[^a-z]|$)/iu;
 
 /** 合并同图声明，按原有规则选择至多一张主图。 */
 export function selectPrimaryImage(candidates: ImageCandidate[], selectedUrls: ReadonlySet<string>): ImageCandidate | undefined {
@@ -53,14 +53,13 @@ function parseImageSrcset(value: string | null): Array<{ url: string; width?: nu
 	if (value === null) return [];
 	return value.split(",").flatMap((entry) => {
 		const [url, descriptor] = entry.trim().split(/\s+/u);
-		if (url === undefined || url.length === 0) return [];
-		const widthMatch = /^(\d+)w$/u.exec(descriptor ?? "");
-		const width = widthMatch?.[1] === undefined ? undefined : Number(widthMatch[1]);
-		return [{ url, ...(width !== undefined && width > 0 ? { width } : {}) }];
+		if (!url) return [];
+		const width = Number(/^(\d+)w$/u.exec(descriptor ?? "")?.[1]);
+		return [width > 0 ? { url, width } : { url }];
 	});
 }
 
-function deduplicateCandidates(candidates: ImageCandidate[]): ImageCandidate[] {
+function deduplicateCandidates(candidates: ImageCandidate[]) {
 	const deduplicated = new Map<string, ImageCandidate>();
 	for (const candidate of candidates) {
 		const url = candidate.secureUrl ?? candidate.url;
@@ -83,7 +82,7 @@ function deduplicateCandidates(candidates: ImageCandidate[]): ImageCandidate[] {
 			...(titleDistance !== undefined ? { titleDistance } : {}),
 		});
 	}
-	return [...deduplicated.values()];
+	return deduplicated.values();
 }
 
 function imageScore(candidate: ImageCandidate, selectedUrls: ReadonlySet<string>): number {

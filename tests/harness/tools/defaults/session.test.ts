@@ -67,7 +67,7 @@ describe("工具选择与分支状态", () => {
 		expect(requestedTools()).toContain("powershell");
 	});
 
-	it.runIf(findPowerShell())("导航到首次请求前的节点保留手动选择的 PowerShell", async () => {
+	it("未配置默认工具时导航到首次请求前的节点保留手动选择", async () => {
 		const file = path.join(agentDir, "configs/tools.jsonc");
 		const { default_tools: _defaults, ...settings } = JSON.parse(await readFile(file, "utf8"));
 		await writeFile(file, JSON.stringify(settings));
@@ -78,10 +78,11 @@ describe("工具选择与分支状态", () => {
 		expect(requestedTools()).toContain("bash");
 		expect(requestedTools()).not.toContain("powershell");
 		controller.set("bash", false);
-		controller.set("powershell", true);
+		const powershell = findPowerShell();
+		if (powershell) controller.set("powershell", true);
 		await session.recovery.navigateTree(beforeRequest, { summarize: false });
 		await session.prompt("使用手动选择的工具");
-		expect(requestedTools()).toContain("powershell");
+		if (powershell) expect(requestedTools()).toContain("powershell");
 		expect(requestedTools()).not.toContain("bash");
 	});
 

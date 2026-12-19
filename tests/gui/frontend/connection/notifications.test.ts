@@ -4,7 +4,7 @@ import type { Attention } from "../../../../src/harness/integrations/attention.t
 import type { GuiControl } from "../../../../src/gui/shared/protocol/connection.ts";
 import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { assistant } from "../../../helpers/transcript-fixtures.ts";
-import { GuiChannel } from "../../../../src/gui/backend/channel.ts";
+import { connectReplay } from "../../helpers/gui-connection.ts";
 import { connectGui } from "../../../../src/gui/frontend/connection/connection.ts";
 import { notificationDestination, showBrowserNotification } from "../../../../src/gui/frontend/connection/notifications.ts";
 
@@ -29,7 +29,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); electron.instance
 it("Web 后台页面暂停绘制、发送窗口已满时，通知仍立即到达", async () => {
 	let receive: ((event: { data: string }) => void) | undefined;
 	let draw: FrameRequestCallback | undefined;
-	const channel = new GuiChannel((delivery) => receive?.({ data: JSON.stringify(delivery) }));
+	const channel = connectReplay(delivery => receive?.({ data: JSON.stringify(delivery) }), "fixture-server");
 	function send(data: string) {
 		const control = JSON.parse(data) as GuiControl;
 		if (control.kind === "ack") channel.acknowledge(control.id);
@@ -48,7 +48,8 @@ it("Web 后台页面暂停绘制、发送窗口已满时，通知仍立即到达
 	vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { draw = callback; return 1; });
 	vi.stubGlobal("cancelAnimationFrame", vi.fn());
 	const listener = vi.fn();
-	const connection = connectGui(vi.fn(), listener);
+	const status = vi.fn();
+	const connection = connectGui(status, listener);
 	try {
 		const snapshot = { ...sessionSnapshot(), running: true, streaming: true };
 		channel.accept({ type: "snapshot", value: snapshot });
@@ -60,6 +61,7 @@ it("Web 后台页面暂停绘制、发送窗口已满时，通知仍立即到达
 		channel.accept({ type: "notification", value });
 		expect(listener).toHaveBeenCalledExactlyOnceWith({ type: "notification", value });
 		draw?.(0);
+		expect(status).toHaveBeenLastCalledWith("connected");
 		await Promise.resolve();
 		draw?.(1);
 		expect(listener.mock.calls.at(-1)?.[0]).toMatchObject({
@@ -116,21 +118,17 @@ it("Desktop 关注状态随原生窗口焦点、最小化和隐藏更新", () =>
 	const reportAttention = trackDesktopAttention(window, report);
 	reportAttention();
 	expect(report).toHaveBeenLastCalledWith({ focused: true, destination: "desktop" });
-	focused.mockReturnValue(false);
-	window.emit("blur");
-	expect(report).toHaveBeenLastCalledWith({ focused: false, destination: "desktop" });
-	focused.mockReturnValue(true);
-	window.emit("focus");
-	expect(report).toHaveBeenLastCalledWith({ focused: true, destination: "desktop" });
-	minimized.mockReturnValue(true);
-	window.emit("minimize");
-	expect(report).toHaveBeenLastCalledWith({ focused: false, destination: "desktop" });
-	minimized.mockReturnValue(false);
-	window.emit("restore");
-	expect(report).toHaveBeenLastCalledWith({ focused: true, destination: "desktop" });
-	visible.mockReturnValue(false);
-	window.emit("hide");
-	expect(report).toHaveBeenLastCalledWith({ focused: false, destination: "desktop" });
+	for (const [event, state, value, expected] of [
+		["blur", focused, false, false],
+		["focus", focused, true, true],
+		["minimize", minimized, true, false],
+		["restore", minimized, false, true],
+		["hide", visible, false, false],
+	] as const) {
+		state.mockReturnValue(value);
+		window.emit(event);
+		expect(report, event).toHaveBeenLastCalledWith({ focused: expected, destination: "desktop" });
+	}
 });
 
 it("后台任务完成不闪烁，审批请求提醒窗口，回到前台后不再闪烁", () => {

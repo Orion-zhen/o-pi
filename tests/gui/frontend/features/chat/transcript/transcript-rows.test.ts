@@ -2,15 +2,25 @@ import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
 import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
-import { assistant, call, result, source } from "../../../../../helpers/transcript-fixtures.ts";
+import { assistant, call, result, source, text, user } from "../../../../../helpers/transcript-fixtures.ts";
+import { modelFixture } from "../../../../../helpers/snapshot-fixture.ts";
 
-const user = { role: "user", content: "检查文件", timestamp: 1 } as const;
 const render = useChatFixture();
 
 describe("流式历史分组", () => {
+	it("模型目录更新时历史和流式正文同步更名，保留实际响应模型", async () => {
+		const snapshot = source({ messages: [user, assistant([text("完成")], "stop"), { ...user, timestamp: 200 }],
+			streaming: true, streamingMessage: { ...assistant([text("继续")], "pending"), responseModel: "actual" } });
+		for (const name of ["Original", "Renamed"]) {
+			await render(createElement(Transcript, { source: { ...snapshot, models: [modelFixture({ name })] } }));
+			expect([...document.querySelectorAll(".reply-answer .message-identity strong")].map(node => node.textContent))
+				.toEqual([name, `${name} → actual`]);
+		}
+	});
+
 	it("上下文压缩只影响当前回复，结束后保留两轮正文", async () => {
-		const initial = source({ messages: [user, assistant([{ type: "text", text: "上一轮" }], "stop"),
-			{ ...user, timestamp: 200 }, assistant([{ type: "text", text: "本轮完成" }], "stop")] });
+		const initial = source({ messages: [user, assistant([text("上一轮")], "stop"),
+			{ ...user, timestamp: 200 }, assistant([text("本轮完成")], "stop")] });
 		await render(createElement(Transcript, { source: initial }));
 		await render(createElement(Transcript, { source: { ...initial, compacting: { kind: "compaction", retry: null } } }));
 		const replies = document.querySelectorAll(".assistant-reply");
@@ -38,10 +48,10 @@ describe("流式历史分组", () => {
 		await render(createElement(Transcript, { source: initial }));
 		await clickButton(".reply-activity > .disclosure-trigger");
 		await clickButton(".activity-summary");
-		for (const text of ["继续", "继续检查"]) {
-			const streamingMessage = assistant([{ type: "text", text }], "pending");
+		for (const answer of ["继续", "继续检查"]) {
+			const streamingMessage = assistant([text(answer)], "pending");
 			await render(createElement(Transcript, { source: { ...initial, streamingMessage } }));
-			expect(document.querySelector(".reply-answer article")?.textContent).toBe(text);
+			expect(document.querySelector(".reply-answer article")?.textContent).toBe(answer);
 			const summary = document.querySelector(".activity-summary");
 			expect(summary?.textContent).toContain("已停止");
 			expect(summary?.getAttribute("aria-expanded")).toBe("true");

@@ -1,11 +1,7 @@
 const DISPLAY_CODE_POINT_LIMIT = 240;
 
 /** 在 Unicode code point 边界围绕相关位置截取单行证据。 */
-export function compactDisplayLine(
-	text: string,
-	focusStart = 0,
-	focusEnd = focusStart,
-): string {
+export function compactDisplayLine(text: string, focusStart: number, focusEnd: number): string {
 	const limit = DISPLAY_CODE_POINT_LIMIT;
 	if (text.length <= limit) return text;
 	const points = [...text];

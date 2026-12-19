@@ -11,15 +11,13 @@ function render(text: string, cwd = "/workspace") {
 }
 
 describe("聊天文件链接", () => {
-	it("带行号的源码链接和文件 URI 指向工作区内的文件", () => {
-		const doc = render("查看 [源文件](src/main.ts:42:3) 和 [本地文件](file:///workspace/README.md#L1)。");
-		const links = [...doc.querySelectorAll("a")];
-		expect(links.map(link => link.getAttribute("href"))).toEqual(["./src/main.ts", "./README.md"]);
-	});
-
-	it("本机上级目录和主目录链接指向工作区外的文件", () => {
-		const doc = render("[日志](../server.log) [配置](~/.pi/settings.json)");
-		expect([...doc.querySelectorAll("a")].map(link => link.getAttribute("href"))).toEqual(["file:///server.log", "file:///home/me/.pi/settings.json"]);
+	it.each([
+		["带行号的源码链接和文件 URI 指向工作区内的文件", "查看 [源文件](src/main.ts:42:3) 和 [本地文件](file:///workspace/README.md#L1)。",
+			["./src/main.ts", "./README.md"]],
+		["本机上级目录和主目录链接指向工作区外的文件", "[日志](../server.log) [配置](~/.pi/settings.json)",
+			["file:///server.log", "file:///home/me/.pi/settings.json"]],
+	] as const)("%s", (_, text, expected) => {
+		expect(Array.from(render(text).querySelectorAll("a"), link => link.getAttribute("href"))).toEqual(expected);
 	});
 
 	it("Windows 链接区分工作区路径和其他盘符", () => {

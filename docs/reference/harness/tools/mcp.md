@@ -10,9 +10,13 @@ GUI“设置 → 服务集成 → MCP 服务”编辑用户配置。修改加入
 
 [远程工作区](../../remote-worker.md#连接与执行位置)的项目服务必须用 `command` 或 `url` 完整定义。仅设置 `enabled` 或 `exposure` 会报配置错误，不影响全局服务。GUI 对远端项目配置只开放读取，需在远端编辑 `.pi/mcp.json`。
 
-本地服务填写程序、逐项参数、环境变量和工作目录。“粘贴启动命令”按 POSIX 引号与转义拆分参数，不执行 Shell 展开、管道或重定向。
+加载时按 `pi-mcp` 的校验结果选择传输方式。显式指定 `type: "stdio"` 时，即使保留了 `url`，也按 `command` 启动程序。省略 `type` 且同时提供 `command` 和字符串 `url` 时，按 HTTP 校验。加载不会改写配置文件。
 
-远程 HTTP 服务填写地址、OAuth、Bearer Token、自定义请求头或已登录提供方凭据。OAuth 高级参数和其他字段可通过表单或 JSON 编辑。
+stdio 服务填写程序、逐项参数、环境变量和工作目录。“粘贴启动命令”按 POSIX 引号与转义拆分参数，不执行 Shell 展开、管道或重定向。
+
+HTTP 服务填写地址、OAuth、Bearer Token、自定义请求头或已登录提供方凭据。OAuth 高级参数和其他字段可通过表单或 JSON 编辑。
+
+`timeout` 以秒为单位，默认 60 秒。工具调用、资源读取和每一页列表请求各自计时。等待工具就绪另有时限。协议协商失败后，如果需要重启 stdio 进程，重试握手的超时取 `timeout` 和 10 秒中的较小值。
 
 协议版本默认自动协商。选择 `2026-07-28` 会直接使用无状态协议，适用于同时支持两种协议的服务。手动编辑配置时，可在顶层添加 `"$schema": "https://pi.dev/schemas/mcp.schema.json"` 获取编辑器提示。
 
@@ -24,7 +28,9 @@ GUI“设置 → 服务集成 → MCP 服务”编辑用户配置。修改加入
 
 凭据可使用 `${ENV_NAME}`，编辑阶段保留引用。`!command` 在运行时取值。表单遮蔽密钥，文件和 JSON 编辑器仍保存明文或引用。
 
-使用提供方凭据会把该提供方的令牌发送给配置的 MCP 地址。
+只有全局服务可以用 `auth.provider` 将提供方令牌发送给配置的 MCP 地址。
+
+`/mcp login` 仅适用于宿主直接连接的 HTTP 服务。已配置 `auth.provider` 或 `Authorization` 请求头的服务不使用 OAuth。远端项目服务由 worker 解析配置并发送请求，宿主不提供凭据，也不代为登录。
 
 `oauth.clientRegistration` 默认 `auto`，由 `pi-mcp` 选择 CIMD 或动态客户端注册。显式 `dcr` 强制动态注册，`cimd` 强制使用客户端元数据文档。GUI 省略字段表示 `auto`。
 

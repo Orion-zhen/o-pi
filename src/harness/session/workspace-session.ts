@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { AssistantPerformanceTracker } from "../observability/message-performance/tracker.ts";
+import { recordModelUsage } from "../observability/stats/background-usage.ts";
+import type { UsageRecorder } from "./contracts.ts";
 import { WorkspaceMcpRuntime } from "./tools/mcp.ts";
 import { ThinkingLevelPreferences } from "../models/selection/thinking-preferences.ts";
 import { SessionTitle } from "./auto-title/session.ts";
@@ -34,13 +36,13 @@ import type { PromptOptions, SessionConfig } from "./options.ts";
 
 export class WorkspaceSession {
 	tools: ReturnType<typeof bindWorkspaceExecution>;
-	readonly loadout: SessionTools;
+	readonly loadout = new SessionTools(this);
 	readonly selection: SessionSelection;
 	readonly recovery = new SessionRecovery(this);
 	readonly suspension = new SessionPause(this);
 	readonly title: SessionTitle | undefined;
 	readonly mcp: WorkspaceMcpRuntime;
-	readonly input: SessionInput;
+	readonly input = new SessionInput(this);
 	readonly bash = new SessionShell(this);
 	readonly bindings: SessionBindings;
 	readonly agent: Agent;
@@ -65,9 +67,7 @@ export class WorkspaceSession {
 
 	constructor(private readonly config: SessionConfig) {
 		const { host, workspace, cacheWarmer } = config;
-		this.input = new SessionInput(this);
 		this.agent = config.agent;
-		this.loadout = new SessionTools(this);
 		this.sessionManager = config.sessionManager;
 		this.settingsManager = config.settingsManager;
 		this.resources = config.resources;
@@ -75,30 +75,28 @@ export class WorkspaceSession {
 		this.modelRuntime = config.modelRuntime;
 		this.mcp = new WorkspaceMcpRuntime(this, workspace.mcp, config.mcp);
 		cacheWarmer.onStatusChanged = () => this.emit({ type: "cache_warming_changed" });
-		cacheWarmer.onWarmed = (entry) => this.emit({ type: "entry_appended", entry });
+		cacheWarmer.onWarmed = this.emitEntry;
 
 		this.bindings = new SessionBindings(this, config);
 		if (host.kind === "interactive") this.title = new SessionTitle({
 			name: () => this.sessionName, rename: name => this.setSessionName(name),
 			hasUserHistory: () => this.sessionManager.getEntries().some(entry => entry.type === "message" && entry.message.role === "user"),
 			branchMessages: () => this.sessionManager.getBranch().flatMap(entry => entry.type === "message" ? [entry.message] : []),
-			generate: (options, messages, signal) => generateTitle(options, messages, this.tools.context(), signal, message => {
-				const entry = this.sessionManager.appendUsage("auto_title", message.provider, message.responseModel ?? message.model, message.usage);
-				this.emit({ type: "entry_appended", entry });
-			}),
+			generate: (options, messages, signal) => generateTitle(options, messages, this.tools.context(), signal,
+				message => recordModelUsage(this, "auto_title", message)),
 			warn: message => this.bindings.notify(message, "warning"),
 		}, host.title, config.signal);
 		this.tools = bindWorkspaceExecution(this, this.config);
-		this.selection = new SessionSelection(this, workspace, host.ui);
+		this.selection = new SessionSelection(this, workspace, host);
 
 		this.unsubscribeAgent = this.agent.subscribe(this.handleAgentEvent);
 		this.installAgentHooks();
-		this.bindRuntime(config.initialActiveToolNames);
+		this.selection.bind(config.initialActiveToolNames);
 	}
 
 	async start(event = this.config.sessionStartEvent, previousTools?: string[]) {
 		await this.bindings.start(event);
-		if (this.config.host.kind === "interactive") await this.selection.initialize(previousTools);
+		await this.selection.initialize(previousTools);
 	}
 
 	private recordThinkingLevel(branch: SessionEntry[]): void {
@@ -135,6 +133,12 @@ export class WorkspaceSession {
 	emit(event: AgentSessionEvent): void {
 		for (const listener of this.eventListeners) listener(event);
 	}
+
+	readonly emitEntry = (entry: SessionEntry) => this.emit({ type: "entry_appended", entry });
+
+	readonly appendUsage: UsageRecorder["appendUsage"] = ({ kind, provider, model, usage, note }) => {
+		this.emitEntry(this.sessionManager.appendUsage(kind, provider, model, usage, note));
+	};
 
 	resolveIdle(): void {
 		if (!this.isIdle) return;
@@ -213,20 +217,14 @@ export class WorkspaceSession {
 		}
 		await this.publish(event);
 
-		if (event.type === "message_end") {
-			const { message } = event;
-			if (message.role === "user" || message.role === "system" || message.role === "assistant") {
-				const entry = this.sessionManager.appendMessage(message);
-				if (message.role === "assistant") {
-					if (!this.modelCalls?.prepare(message, entry.id, signal)) this.modelCalls = undefined;
-					this.recovery.acceptAssistant(message, entry.id);
-				}
-			}
-		}
-
-		if (event.type === "turn_end") {
-			this.flushPendingCustomMessages();
-		}
+		if (event.type === "turn_end") this.flushPendingCustomMessages();
+		if (event.type !== "message_end") return;
+		const { message } = event;
+		if (message.role !== "user" && message.role !== "system" && message.role !== "assistant") return;
+		const entry = this.sessionManager.appendMessage(message);
+		if (message.role !== "assistant") return;
+		if (!this.modelCalls?.prepare(message, entry.id, signal)) this.modelCalls = undefined;
+		this.recovery.acceptAssistant(message, entry.id);
 	};
 
 	findLastAssistantMessage(): AssistantMessage | undefined {
@@ -308,7 +306,7 @@ export class WorkspaceSession {
 	editContext(edits: ContextEdit[]) {
 		const entries = this.sessionManager.appendContextEdits(edits);
 		const projection = this.refreshContext();
-		for (const entry of entries) this.emit({ type: "entry_appended", entry });
+		for (const entry of entries) this.emitEntry(entry);
 		return projection;
 	}
 
@@ -539,13 +537,8 @@ export class WorkspaceSession {
 		if (effective === this.thinkingLevel) return;
 		this.agent.state.thinkingLevel = effective;
 		this.sessionManager.appendThinkingLevelChange(effective);
-		this.emit({ type: "thinking_level_changed", level: effective });
+		this.emit({ type: "thinking_level_changed" });
 		this.thinkingPreferences.selectLevel();
-	}
-
-	private bindRuntime(activeToolNames: string[]): void {
-		this.loadout.bindDiscovery();
-		this.loadout.refreshRegistry(activeToolNames);
 	}
 
 	async reload(signal: AbortSignal, trusted: boolean): Promise<void> {
@@ -557,10 +550,9 @@ export class WorkspaceSession {
 		}
 
 		await this.loadout.nestedToolCalls.settle();
-		const previousTools = this.loadout.selectionForReload();
+		const previousTools = this.selection.namesForReload();
 		this.settingsManager.reload(trusted);
 		this.title?.close();
-		await this.mcp.close();
 		await this.bindings.close("reload");
 		this.applyPreferences();
 		const current = this.model;
@@ -568,7 +560,7 @@ export class WorkspaceSession {
 		this.config.loadResources();
 
 		this.tools = bindWorkspaceExecution(this, this.config);
-		this.bindRuntime(previousTools);
+		this.selection.bind(previousTools);
 
 		const result = await this.modelRuntime.refresh({ allowNetwork: false, signal });
 		signal.throwIfAborted();
@@ -587,15 +579,14 @@ export class WorkspaceSession {
 	}
 
 	appendEntry(customType: string, data: unknown): void {
-		this.emit({ type: "entry_appended", entry: this.sessionManager.appendCustomEntry(customType, data) });
+		this.emitEntry(this.sessionManager.appendCustomEntry(customType, data));
 	}
 
 	setSessionName(name: string): void {
 		this.title?.rename();
 		this.sessionManager.appendSessionInfo(name);
-		const event = { type: "session_info_changed", name: this.sessionManager.getSessionName() } as const;
-		this.emit(event);
-		this.bindings.presence?.onSessionName(event.name);
+		this.emit({ type: "session_info_changed" });
+		this.bindings.presence?.onSessionName(this.sessionName);
 	}
 
 	getLastAssistantText(): string | undefined {

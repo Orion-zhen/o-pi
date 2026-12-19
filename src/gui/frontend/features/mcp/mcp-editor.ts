@@ -3,7 +3,7 @@ import { DEFAULT_MCP_TIMEOUT_SECONDS, resolveExposureAlias } from "../../../../h
 import { configDraftText } from "@/forms/config-text.ts";
 import { equalConfigValues } from "../../../../harness/config/values.ts";
 import { mcpDefaultRegistration, parseMcpConfig, type McpConfig } from "../../../../harness/tools/mcp/editor.ts";
-import { createMcpDraft, mcpDraftSerializable, mcpDraftValue, type McpDraft } from "./mcp-draft.ts";
+import { createMcpDraft, mcpDraftSerializable, mcpDraftValue, remoteMcpTransport, type McpDraft } from "./mcp-draft.ts";
 
 type ParsedMcp = { state: "parsed"; value: McpConfig } | { state: "invalid"; message: string };
 export type McpEditor = { sourceEdited: boolean } & (
@@ -47,7 +47,7 @@ function comparableConfig({ mcpServers, ...root }: McpConfig): unknown {
 		if (value.enabled === true) delete value.enabled;
 		if (value.timeout === DEFAULT_MCP_TIMEOUT_SECONDS) delete value.timeout;
 		if (resolveExposureAlias(value.exposure) === "codemode") delete value.exposure;
-		if (value.type === "streamable-http" || value.type === undefined && typeof value.url === "string") value.type = "http";
+		if (remoteMcpTransport(value)) value.type = "http";
 		else if (value.type === undefined && typeof value.command === "string") value.type = "stdio";
 		for (const field of ["cwd", "description"]) if (value[field] === "") delete value[field];
 		if (Array.isArray(value.args) && !value.args.length) delete value.args;

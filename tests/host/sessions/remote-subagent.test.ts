@@ -1,3 +1,4 @@
+import { useHostHome, disableBackground, expectMissing, writeModel } from "../fixtures.ts";
 import { writeConfigs } from "../../helpers/configs.ts";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -5,19 +6,15 @@ import { expect, it } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
 import { prepareRemoteSessionDir, remoteSessionStorageKey } from "../../../src/harness/workspace/remote/session-state/directory.ts";
 import { startModelServer } from "../../helpers/model-server.ts";
-import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import { startTestSshd } from "../../helpers/sshd.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent, queryCurrent } from "../current-session.ts";
 import { readSnapshot } from "../read-snapshot.ts";
 
-const temp = useTempDir("opi-remote-child-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
+const temp = useHostHome("opi-remote-child-");
 
 it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 子任务读取远端子目录，宿主保存独立历史，断线重连不改变执行位置", async () => {
-	setTestHome(temp.path);
-	const agentDir = process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
-	process.env.PI_OFFLINE = "1";
+	const agentDir = temp.agentDir;
 	const sshd = await startTestSshd();
 	const target = { protocol: "ssh", authority: "fixture", path: sshd.root } as const;
 	const location = `ssh://fixture${sshd.root}`;
@@ -41,15 +38,13 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 子任务读取远端子目录�
 			await writeFile(path.join(dir, ".pi/SYSTEM.md"), `${marker}_ROLE`);
 			await writeFile(path.join(dir, "input.txt"), `${marker}_FILE`);
 		}
-		await mkdir(path.join(agentDir, "configs"));
-		for (const name of ["auto-title", "discord-presence"]) await writeFile(path.join(agentDir, "configs", `${name}.jsonc`), '{"enabled":false}');
+		await disableBackground(agentDir);
 		await writeFile(path.join(agentDir, "AGENTS.md"), "PERSONAL_RULE");
 		await writeConfigs(agentDir, {
 			resources: { default_project_trust: "always" },
 			model: { default_provider: "fixture", default_model: "test" },
 		});
-		await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: { api: "openai-completions",
-			apiKey: "fixture", baseUrl: server.url, models: [{ id: "test" }] } } }));
+		await writeModel(agentDir, server.url, "fixture", { models: [{ id: "test" }] });
 		await writeConfigs(path.join(sshd.root, ".pi"), { tools: { default_tools: ["read", "subagent"] } });
 		const script = path.resolve("tests/helpers/slow-mcp.mjs");
 		const command = { command: process.execPath, args: [script, script], exposure: "direct" };
@@ -78,7 +73,7 @@ it.runIf(process.env.OPI_TEST_SSHD === "1")("SSH 子任务读取远端子目录�
 		const id = readSnapshot(host).sessionId;
 		await host.selected?.interactive?.remote?.dispose();
 		await expect(dispatchCurrent(host, prompt("!touch host-leak"))).rejects.toThrow();
-		await expect(readFile(path.join(state, "host-leak"))).rejects.toMatchObject({ code: "ENOENT" });
+		await expectMissing(path.join(state, "host-leak"));
 		await dispatchCurrent(host, { action: "workspace", path: location });
 		expect(readSnapshot(host).sessionId).toBe(id);
 		await dispatchCurrent(host, prompt("!pwd"));

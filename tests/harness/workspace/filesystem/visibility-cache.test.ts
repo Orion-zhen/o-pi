@@ -5,12 +5,12 @@ import { promisify } from "node:util";
 import { expect, it } from "vitest";
 
 import { createCrudTestContext } from "../../tools/files/crud-fixtures.ts";
-import { hasGit } from "./visibility-fixtures.ts";
 
 const git = promisify(execFile);
+const hasGit = await git("git", ["--version"]).then(() => true, () => false);
 const files = createCrudTestContext();
 
-it.skipIf(!await hasGit())("同一会话中，后续读取使用最新的忽略设置、Git 配置和索引", async () => {
+it.runIf(hasGit)("同一会话中，后续读取使用最新的忽略设置、Git 配置和索引", async () => {
 	const cwd = files.workspace;
 	await git("git", ["init"], { cwd });
 	await writeFile(path.join(cwd, ".piignore"), "item.txt\n");

@@ -1,9 +1,11 @@
 import { ReorderButtons } from "@/forms/reorder-buttons.tsx";
 import { useState, type ReactNode } from "react";
-import { ChevronRight, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import type { ModuleConfigChoice } from "./module-schema.ts";
 import { validSearchProviderGroups } from "../../../../harness/tools/web/search-providers/groups.ts";
 import { invalidSearchGroups } from "./module-draft.ts";
+import { searchGroupPaths } from "./module-fields.ts";
+import { SettingsExpandButton } from "@/forms/settings-controls.tsx";
 import { ListItem } from "@/ui/motion/animated.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -22,8 +24,7 @@ const providerWebsites: Readonly<Record<string, string | undefined>> = {
 	anysearch: "https://anysearch.com",
 };
 
-export function SearchProviderSettings({ path, choices, valueAt, defaultAt, change, changeGroups, disabled, renderDetails }: {
-	path: string;
+export function SearchProviderSettings({ choices, valueAt, defaultAt, change, changeGroups, disabled, renderDetails }: {
 	choices: readonly ModuleConfigChoice[] | undefined;
 	valueAt: (path: string) => unknown;
 	defaultAt: (path: string) => unknown;
@@ -33,13 +34,10 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 	renderDetails: (prefix: string) => ReactNode;
 }) {
 	const [expanded, setExpanded] = useState<string>();
-	const providersPath = path.slice(0, path.lastIndexOf("."));
-	const auxiliaryPath = `${providersPath}.auxiliary_providers`;
+	const [path, auxiliaryPath] = searchGroupPaths;
 	const primary = readOrder(valueAt(path), choices);
 	const auxiliary = readOrder(valueAt(auxiliaryPath), choices);
-	if (!primary || !auxiliary || !validSearchProviderGroups({
-		primary_providers: primary.map(c => c.value), auxiliary_providers: auxiliary.map(c => c.value),
-	})) {
+	if (!primary || !auxiliary || !validSearchProviderGroups({ primary_providers: primary.ids, auxiliary_providers: auxiliary.ids })) {
 		return <Feedback message={invalidSearchGroups} tone="error" />;
 	}
 	const groups = [
@@ -47,12 +45,12 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 		{ path: auxiliaryPath, label: "辅助搜索引擎", order: auxiliary, otherPath: path, other: primary, target: "主" },
 	];
 	return <div className="search-provider-settings">{groups.map((group) => {
-		const order = group.order.map((choice) => choice.value);
+		const { ids, items } = group.order;
 		return <div key={group.path}>
 			<h4>{group.label}</h4>
 			<ul className="search-provider-list" aria-label={`${group.label}顺序`}>
-				{group.order.map(({ value: provider, label }, index) => {
-					const prefix = `${providersPath}.${provider}`;
+				{items.map(({ value: provider, label }, index) => {
+					const prefix = `websearch.${provider}`;
 					const enabledPath = `${prefix}.enabled`;
 					const enabled = valueAt(enabledPath);
 					const open = expanded === provider;
@@ -70,12 +68,12 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 								</div>
 								<div className="search-provider-actions">
 									<Button variant="ghost" size="sm" aria-label={`设为${group.target}引擎 ${label}`} disabled={disabled} onClick={() => changeGroups({
-										[group.path]: order.toSpliced(index, 1),
-										[group.otherPath]: [...group.other.map((choice) => choice.value), provider],
+										[group.path]: ids.toSpliced(index, 1),
+										[group.otherPath]: [...group.other.ids, provider],
 									})}>{`设为${group.target}引擎`}</Button>
-									<ReorderButtons label={label} items={order} index={index} disabled={disabled} change={(next) => change(group.path, next)} />
+									<ReorderButtons label={label} items={ids} index={index} disabled={disabled} change={(next) => change(group.path, next)} />
 									<Switch aria-label={label} checked={enabled === true} disabled={disabled} onCheckedChange={(checked) => change(enabledPath, checked)} />
-									<CollapsibleTrigger className="disclosure-trigger" asChild><Button variant="ghost" size="icon-sm" aria-label={`${open ? "收起" : "展开"} ${label}`}><ChevronRight className="disclosure-chevron" /></Button></CollapsibleTrigger>
+									<SettingsExpandButton open={open} label={label} />
 								</div>
 							</div>
 							<CollapsibleContent lazy><div className="search-provider-details">{renderDetails(prefix)}</div></CollapsibleContent>
@@ -83,13 +81,13 @@ export function SearchProviderSettings({ path, choices, valueAt, defaultAt, chan
 					</ListItem>;
 				})}
 			</ul>
-			<div className="sr-only" role="status">{`${group.label}顺序：${group.order.map((choice) => choice.label).join("、")}`}</div>
+			<div className="sr-only" role="status">{`${group.label}顺序：${items.map((choice) => choice.label).join("、")}`}</div>
 		</div>;
 	})}</div>;
 }
 
-function readOrder(value: unknown, choices: readonly ModuleConfigChoice[] | undefined): ModuleConfigChoice[] | undefined {
-	if (!choices || !Array.isArray(value)) return undefined;
-	const order = value.map((id: unknown) => choices.find((choice) => choice.value === id));
-	return order.every((choice): choice is ModuleConfigChoice => choice !== undefined) ? order : undefined;
+function readOrder(value: unknown, choices: readonly ModuleConfigChoice[] | undefined) {
+	if (!choices || !Array.isArray(value)) return;
+	const items = value.map((id: unknown) => choices.find(choice => choice.value === id));
+	if (items.every(choice => choice !== undefined)) return { items, ids: items.map(choice => choice.value) };
 }

@@ -20,6 +20,14 @@ const SENSITIVE_QUERY_NAMES = new Set([
 
 const SEARCH_TRACKING_QUERY_NAMES = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "fbclid", "gclid"];
 
+export function stripIpv6Brackets(hostname: string): string {
+	return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
+}
+
+export function normalizeHostname(hostname: string): string {
+	return stripIpv6Brackets(hostname).toLowerCase().replace(/\.$/u, "");
+}
+
 export function redactUrl(value: URL) {
 	const url = new URL(value);
 	let redacted = false;

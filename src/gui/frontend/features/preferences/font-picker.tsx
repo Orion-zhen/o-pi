@@ -10,12 +10,12 @@ import { genericFamilies } from "./use-preferences.ts";
 import type { LocalFonts } from "./use-local-fonts.ts";
 
 type Props = {
-	kind: "ui" | "code"; value: string[]; disabled: boolean; local: LocalFonts;
+	kind: "ui" | "code"; label: string; value: string[]; disabled: boolean; local: LocalFonts;
 	onChange: (value: string[]) => void;
 };
 
 export function FontPicker(props: Props) {
-	const label = props.kind === "ui" ? "界面字体" : "代码字体";
+	const { label } = props;
 	const summary = props.value.length > 0 ? props.value.join(", ") : "系统默认";
 	return <Popover>
 		<PopoverTrigger asChild><Button variant="outline" className="font-trigger" aria-label={label} disabled={props.disabled}>
@@ -30,11 +30,11 @@ export function FontPicker(props: Props) {
 	</Popover>;
 }
 
-function FontChainEditor({ kind, value, disabled, local, onChange }: Props) {
+function FontChainEditor({ kind, label, value, disabled, local, onChange }: Props) {
 	const [editing, setEditing] = useState<string>();
 	useEffect(() => { if (editing && !value.includes(editing)) setEditing(undefined); }, [value, editing]);
 	return <>
-		<header><strong>{kind === "ui" ? "界面字体" : "代码字体"}</strong></header>
+		<header><strong>{label}</strong></header>
 		<div className="font-local-controls">
 			<Button variant="outline" size="sm" disabled={!local.supported || local.loading} onClick={() => void local.load()}>
 				{local.loading ? "正在读取字体…" : local.fonts ? "刷新本机字体" : "读取本机字体"}
@@ -44,7 +44,7 @@ function FontChainEditor({ kind, value, disabled, local, onChange }: Props) {
 		<Feedback compact message={local.error} tone="error" />
 		<ol className="font-chain" aria-label="字体优先顺序">
 			{value.map((font, index) => <li key={font}>
-				{editing === font ? <FontInput kind={kind} fonts={local.fonts} selected={value.toSpliced(index, 1)}
+				{editing === font ? <FontInput kind={kind} label={label} fonts={local.fonts} selected={value.toSpliced(index, 1)}
 					disabled={disabled} initial={font} cancel={() => setEditing(undefined)} commit={(next) => {
 						if (next !== font) onChange(value.with(index, next));
 						setEditing(undefined);
@@ -60,6 +60,6 @@ function FontChainEditor({ kind, value, disabled, local, onChange }: Props) {
 				</>}
 			</li>)}
 		</ol>
-		{!editing && <FontInput kind={kind} fonts={local.fonts} selected={value} disabled={disabled} commit={(font) => onChange([...value, font])} />}
+		{!editing && <FontInput kind={kind} label={label} fonts={local.fonts} selected={value} disabled={disabled} commit={(font) => onChange([...value, font])} />}
 	</>;
 }

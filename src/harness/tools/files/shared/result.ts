@@ -21,7 +21,7 @@ export function isFailed(result: unknown): result is Readonly<FailedResult> {
 	return typeof result === "object" && result !== null && "status" in result && result.status === "failed";
 }
 
-export interface FsErrorMappingOptions {
+interface FsErrorMappingOptions {
 	readonly notFound?: "file" | "path";
 	readonly path?: string;
 	readonly next?: string;

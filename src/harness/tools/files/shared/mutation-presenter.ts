@@ -1,12 +1,17 @@
 import type { LspDiagnosticsSummary as DiagnosticsSummary } from "../../../workspace/lsp/types.ts";
+import type { EditSuccess } from "../edit/types.ts";
+import type { WriteSuccess } from "../write/types.ts";
+import { escapeXmlAttribute, escapeXmlText } from "../output/model-output.ts";
 
-export function formatMutationResult(
-	tool: "edit" | "write",
-	attrs: readonly string[],
-	diagnostics: DiagnosticsSummary | undefined,
-): string {
+export function formatMutationResult(result: EditSuccess | WriteSuccess): string {
+	const tool = result.status === "applied" ? "edit" : "write";
+	const attrs = [`path="${escapeXmlAttribute(result.path)}"`];
+	if (result.status === "applied") {
+		attrs.push(`replacements="${result.replacements}"`);
+		if (result.firstChangedLine !== undefined) attrs.push(`first_changed_line="${result.firstChangedLine}"`);
+	}
 	const tag = `${tool} ${attrs.join(" ")}`;
-	const lines = diagnosticLines(diagnostics);
+	const lines = diagnosticLines(result.lsp?.diagnostics);
 	return lines.length === 0 ? `<${tag}/>` : [`<${tag}>`, ...lines.map(escapeXmlText), `</${tool}>`].join("\n");
 }
 
@@ -29,12 +34,4 @@ export function diagnosticLines(diagnostics: Pick<DiagnosticsSummary, "baseline"
 		}
 	}
 	return lines;
-}
-
-export function escapeXmlAttribute(value: string): string {
-	return escapeXmlText(value).replace(/"/g, "&quot;");
-}
-
-function escapeXmlText(value: string): string {
-	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

@@ -1,13 +1,13 @@
 import { runtimeConfigFailure } from "../core/runtime-errors.ts";
-import type { WebFetchCapability, WebCapabilityOptions } from "../core/runtime-types.ts";
+import type { WebFetchCapability, BindWebFetch } from "../core/runtime-types.ts";
 import { SnapshotCache } from "./snapshot-cache.ts";
 import type { CookieStore } from "../core/types.ts";
-import { defaultCookiePath } from "../config.ts";
+import { defaultCookiePath, loadWebToolsConfig } from "../config.ts";
 import type { WebToolsConfig } from "../config-types.ts";
 import { executeWebFetch } from "./webfetch-tool.ts";
 
 /** 首次允许发送 Cookie 的请求才加载 CookieJar。 */
-export function createWebFetchRuntime(options: WebCapabilityOptions): WebFetchCapability {
+export function createWebFetchRuntime(bindFetch: BindWebFetch): WebFetchCapability {
 	const snapshots = new SnapshotCache();
 	let store: Promise<CookieStore> | undefined;
 	const cookies = () => store ??= import("./cookie-store.ts").then(({ NetscapeCookieStore }) => new NetscapeCookieStore(defaultCookiePath()));
@@ -20,16 +20,13 @@ export function createWebFetchRuntime(options: WebCapabilityOptions): WebFetchCa
 		async fetch(params, context) {
 			let config: WebToolsConfig;
 			try {
-				config = await options.loadConfig();
+				config = await loadWebToolsConfig();
 			} catch (error) {
 				return runtimeConfigFailure("webfetch", error);
 			}
 			return executeWebFetch(params, {
-				fetchImpl: options.bindFetch(config.network, context.privateNetworkGrant),
-				cookieStore,
-				snapshots,
-				config,
-				context,
+				fetchImpl: bindFetch(config.network, context.privateNetworkGrant),
+				cookieStore, snapshots, config, context, startedAt: Date.now(),
 			});
 		},
 		async close() {

@@ -1,5 +1,6 @@
 import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assistant } from "../../../helpers/transcript-fixtures.ts";
 import { AssistantPerformanceTracker } from "../../../../src/harness/observability/message-performance/tracker.ts";
 import { getAssistantPerformance } from "../../../../src/harness/observability/message-performance/types.ts";
 
@@ -13,7 +14,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("共享正文计时", () => {
 	it("正文分块结算，排除首字等待与中间思考", () => {
 		const tracker = new AssistantPerformanceTracker();
-		const message = assistantMessage();
+		const message = assistant([], "pending");
 		now = 100;
 		tracker.updateMessage(message, update(message, "thinking_delta", "summary"));
 		tracker.updateMessage(message, { type: "thinking_end", contentIndex: 0, content: "summary", partial: message });
@@ -40,7 +41,7 @@ describe("共享正文计时", () => {
 
 	it("Responses 结束事件改写正文时不使用旧片段估算速度", () => {
 		const tracker = new AssistantPerformanceTracker();
-		const message = assistantMessage();
+		const message = assistant([], "pending");
 		now = 100;
 		tracker.updateMessage(message, update(message, "text_delta", "Hello"));
 		now = 200;
@@ -55,7 +56,7 @@ describe("共享正文计时", () => {
 
 	it("用户取消生成时不补算未结束的正文", () => {
 		const tracker = new AssistantPerformanceTracker();
-		const message = assistantMessage();
+		const message = assistant([], "pending");
 		now = 100;
 		tracker.updateMessage(message, update(message, "text_delta", "Hello"));
 		now = 200;
@@ -73,15 +74,4 @@ function update(message: AssistantMessage, type: "text_delta" | "thinking_delta"
 		? { type: "text", text: (block?.type === "text" ? block.text : "") + delta }
 		: { type: "thinking", thinking: (block?.type === "thinking" ? block.thinking : "") + delta };
 	return { type, contentIndex, delta, partial: message };
-}
-
-function assistantMessage(): AssistantMessage {
-	return {
-		role: "assistant", content: [], api: "openai-responses", provider: "openai", model: "gpt-test",
-		usage: {
-			input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-		},
-		stopReason: "pending", timestamp: 1,
-	};
 }

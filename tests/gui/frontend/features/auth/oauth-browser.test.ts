@@ -9,15 +9,15 @@ function browser() {
 	};
 	const open = vi.fn(() => popup);
 	vi.stubGlobal("window", { open });
-	return { popup, open };
+	const oauth = new OAuthBrowser();
+	oauth.prepare();
+	return { popup, open, oauth };
 }
 afterEach(() => vi.unstubAllGlobals());
 
 describe("OAuth 浏览器导航", () => {
 	it("在点击时预留窗口，收到 URL 后只导航一次，不关闭授权页面", async () => {
-		const { popup, open } = browser();
-		const oauth = new OAuthBrowser();
-		oauth.prepare();
+		const { popup, open, oauth } = browser();
 		expect(open).toHaveBeenCalledWith("about:blank", "_blank");
 		expect(popup.opener).toBeNull();
 		await oauth.open("https://example.com/oauth");
@@ -28,9 +28,7 @@ describe("OAuth 浏览器导航", () => {
 	});
 
 	it("需要选择登录方式时关闭空白窗口，在用户选择时重新预留", async () => {
-		const { popup, open } = browser();
-		const oauth = new OAuthBrowser();
-		oauth.prepare();
+		const { popup, open, oauth } = browser();
 		oauth.waitForInput();
 		expect(popup.close).toHaveBeenCalledOnce();
 		oauth.resume();
@@ -40,9 +38,7 @@ describe("OAuth 浏览器导航", () => {
 	});
 
 	it("取消时关闭尚未导航的窗口，迟到事件不打开浏览器", async () => {
-		const { popup } = browser();
-		const oauth = new OAuthBrowser();
-		oauth.prepare();
+		const { popup, oauth } = browser();
 		oauth.finish();
 		await oauth.open("https://example.com/oauth");
 		expect(popup.close).toHaveBeenCalledOnce();

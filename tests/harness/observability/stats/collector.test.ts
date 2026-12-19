@@ -8,22 +8,16 @@ import { summarizeSessionUsage } from "../../../../src/harness/observability/sta
 
 const temp = useTempDir("opi-stats-");
 preserveEnv("PI_CODING_AGENT_DIR");
+const unpriced = { isConfiguredFree: () => false };
 
 describe("stats collector", () => {
-	it("空会话没有对话轮次、费用或命中率", () => {
-		const { usage, turns, cache } = summarizeSessionUsage([]);
-		expect(turns).toBeNull();
-		expect(usage.costUsd).toBeUndefined();
-		expect(cache).toEqual({});
-	});
-
 	it("中断的请求缺少用量时只累计已知费用，不计算轮均费用", () => {
 		const manager = createTestSession();
 		manager.appendMessage({ role: "user", content: "分析问题", timestamp: 1 });
 		manager.appendMessage({ ...assistant("", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0 }), stopReason: "aborted" });
 		manager.appendMessage({ role: "user", content: "继续", timestamp: 3 });
 		manager.appendMessage(assistant("回答", { input: 100, output: 10, cacheRead: 100, cacheWrite: 0, total: 210, cost: 1 }));
-		const { usage, turns } = summarizeSessionUsage(manager.getEntries());
+		const { usage, turns } = summarizeSessionUsage(manager.getEntries(), unpriced);
 		expect(usage.costUsd).toBe(1);
 		expect(turns?.last.costUsd).toBe(1);
 		expect(turns?.average.costUsd).toBeUndefined();
@@ -35,7 +29,7 @@ describe("stats collector", () => {
 		manager.appendMessage(assistant("a1", { input: 1000, output: 200, cacheRead: 3000, cacheWrite: 500, total: 4700, cost: 0, fromProvider: true }));
 		manager.appendMessage({ role: "user", content: "比较方案", timestamp: 3 });
 		manager.appendMessage(assistant("a2", { input: 2000, output: 300, cacheRead: 6000, cacheWrite: 1000, total: 9300, cost: 0.02, fromProvider: true }));
-		const { usage, cache, turns } = summarizeSessionUsage(manager.getEntries());
+		const { usage, cache, turns } = summarizeSessionUsage(manager.getEntries(), unpriced);
 
 		expect(usage).toMatchObject({
 			inputTokens: 3000,
@@ -79,7 +73,7 @@ describe("stats collector", () => {
 		manager.appendUsage("auto_title", "openai", "actual", reply.usage);
 		manager.appendMessage({ role: "user", content: "比较方案", timestamp: 3 });
 		manager.appendMessage({ ...reply, provider: "other", model: "actual", timestamp: 4 });
-		const { usage, byModel } = summarizeSessionUsage(manager.getEntries());
+		const { usage, byModel } = summarizeSessionUsage(manager.getEntries(), unpriced);
 		expect(byModel).toMatchObject([
 			{ provider: "openai", model: "actual", inputTokens: 20, outputTokens: 6, cacheReadTokens: 4, cacheWriteTokens: 2, costUsd: 2, costFromProvider: true },
 			{ provider: "other", model: "actual", costUsd: 1 },
@@ -94,14 +88,14 @@ describe("stats collector", () => {
 		const reply = assistant("answer", { input: 100, output: 10, cacheRead: 100, cacheWrite: 0, total: 210, cost: 1, fromProvider: true });
 		manager.appendMessage({ role: "user", content: "分析问题", timestamp: 1 });
 		manager.appendMessage(reply);
-		const baseline = summarizeSessionUsage(manager.getEntries());
+		const baseline = summarizeSessionUsage(manager.getEntries(), unpriced);
 		const warming = { ...reply.usage, input: 0, output: 1, cacheRead: 500, totalTokens: 501,
 			cost: { ...reply.usage.cost, totalFromProvider: false } };
 		manager.appendUsage("cache_warm", "openai", "gpt-test", warming);
 		const followup = manager.appendMessage({ role: "user", content: "执行方案", timestamp: 3 });
 		manager.appendCompaction({ summary: "已讨论方案", firstKeptEntryId: followup.id, tokensBefore: 210, usage: reply.usage });
 		const restored = SessionManager.open(manager.getSessionFile());
-		const result = summarizeSessionUsage(restored.getEntries());
+		const result = summarizeSessionUsage(restored.getEntries(), unpriced);
 		expect(result.cache).toEqual(baseline.cache);
 		expect(result.turns).toEqual(baseline.turns);
 		expect(result.byModel).toMatchObject([

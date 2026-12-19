@@ -10,6 +10,7 @@ import type {
 	WebFetchOmission,
 } from "../core/types.ts";
 
+import { fetchFailure } from "../core/runtime-errors.ts";
 import type { ContentConversion } from "../content/types.ts";
 import type { HttpFetchSuccess } from "../network/types.ts";
 
@@ -28,25 +29,12 @@ export async function directImageConversion(
 	const declaredMime = responseMimeType(http.headers);
 	const declaredImage = declaredMime.startsWith("image/");
 	if (mode !== "readable" || !(declaredMime === "" || declaredMime === "application/octet-stream" || declaredImage)) return undefined;
-	if (http.bodyOmitted === "skipped_image_body") {
-		return {
-			text: `Image response [${declaredMime}]`,
-			format: "image",
-			analysis: {
-				pageKind: "image",
-				textSource: "metadata",
-				omissions: [],
-				deferredFragments: { discovered: 0, resolved: 0, limited: false },
-				...(mediaEnabled ? { primaryMedia: { url: http.finalUrl } } : {}),
-			},
-			contentType: declaredMime,
-		};
-	}
-	const mimeType = await detectImageMime(http.body);
+	const omitted = http.bodyOmitted === "skipped_image_body";
+	const mimeType = omitted ? declaredMime : await detectImageMime(http.body);
 	if (mimeType === undefined) {
-		return declaredImage ? failure("UNSUPPORTED_CONTENT_TYPE", "response bytes are not a supported image.") : undefined;
+		return declaredImage ? fetchFailure("UNSUPPORTED_CONTENT_TYPE", "response bytes are not a supported image.") : undefined;
 	}
-	if (http.body.byteLength > maxBytes) return failure("RESPONSE_TOO_LARGE", `image response exceeds ${maxBytes} bytes.`);
+	if (!omitted && http.body.byteLength > maxBytes) return fetchFailure("RESPONSE_TOO_LARGE", `image response exceeds ${maxBytes} bytes.`);
 	return {
 		text: `Image response [${mimeType}]`,
 		format: "image",
@@ -55,9 +43,10 @@ export async function directImageConversion(
 			textSource: "metadata",
 			omissions: [],
 			deferredFragments: { discovered: 0, resolved: 0, limited: false },
+			...(mediaEnabled && omitted ? { primaryMedia: { url: http.finalUrl } } : {}),
 		},
 		contentType: mimeType,
-		...(mediaEnabled ? { directMedia: { data: http.body, mimeType } } : {}),
+		...(mediaEnabled && !omitted ? { directMedia: { data: http.body, mimeType } } : {}),
 	};
 }
 
@@ -68,23 +57,16 @@ export async function resolvePrimaryMedia(
 ): Promise<PrimaryMediaResult> {
 	const primary = conversion.directMedia ?? conversion.analysis.primaryMedia;
 	if (primary === undefined) return {};
-	if (!options.context.acceptsImages) {
-		return { omission: { kind: "primary_media", reason: "model_no_image_input" } };
-	}
+	if (!options.context.acceptsImages) return omittedMedia("model_no_image_input");
 	if ("data" in primary) return { media: primary };
 	const requested = validateRequestUrl(primary.url, options.context.privateNetworkGrant?.origin);
-	if ("status" in requested) return { omission: { kind: "primary_media", reason: "media_fetch_failed" } };
+	if ("status" in requested) return omittedMedia("media_fetch_failed");
 	const fetched = await fetchHttpUrl(requested, options, "primary-image");
 	if (fetched.status === "failed") {
-		return {
-			omission: {
-				kind: "primary_media",
-				reason: fetched.details.error.code === "RESPONSE_TOO_LARGE" ? "media_too_large" : "media_fetch_failed",
-			},
-		};
+		return omittedMedia(fetched.details.error.code === "RESPONSE_TOO_LARGE" ? "media_too_large" : "media_fetch_failed");
 	}
 	const mimeType = await detectImageMime(fetched.body);
-	if (mimeType === undefined) return { omission: { kind: "primary_media", reason: "unsupported_media_type" } };
+	if (mimeType === undefined) return omittedMedia("unsupported_media_type");
 	return { media: { data: fetched.body, mimeType } };
 }
 
@@ -93,6 +75,6 @@ async function detectImageMime(bytes: Uint8Array): Promise<string | undefined> {
 	return detected && isInlineImageMime(detected.mime) ? detected.mime : undefined;
 }
 
-function failure(code: WebFetchFailureDetails["error"]["code"], message: string): WebFetchFailureDetails {
-	return { status: "failed", error: { code, message } };
+function omittedMedia(reason: WebFetchOmission["reason"]): PrimaryMediaResult {
+	return { omission: { kind: "primary_media", reason } };
 }

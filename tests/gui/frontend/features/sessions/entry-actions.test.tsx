@@ -3,16 +3,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { EntryActions } from "../../../../../src/gui/frontend/features/sessions/entry-actions.tsx";
 import type { Send } from "../../../../../src/gui/frontend/connection/connection.ts";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { click, requireButton as button } from "../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 
 const render = useReactFixture();
 beforeEach(() => { vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style); });
-
-function button(label: string) {
-	const button = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
-	if (!button) throw new Error(`缺少按钮 ${label}`);
-	return button;
-}
 
 it("标签保存中禁止重复提交，失败保留编辑内容，重试成功后退出编辑", async () => {
 	const first = Promise.withResolvers<void>();
@@ -20,7 +15,7 @@ it("标签保存中禁止重复提交，失败保留编辑内容，重试成功�
 	const send = vi.fn<Send>().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
 	const message = { role: "user", content: "检查项目", timestamp: 1 } as const;
 	await render(<TooltipProvider><EntryActions entry={{ id: "entry", parentId: null, type: "message", timestamp: new Date(message.timestamp).toISOString(), label: "待检查", messages: [message] }} message={message} send={send} /></TooltipProvider>);
-	await act(async () => button("编辑标签").click());
+	await click(button("编辑标签"));
 	const form = document.querySelector("form");
 	if (!form) throw new Error("缺少标签表单");
 	await act(async () => form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));

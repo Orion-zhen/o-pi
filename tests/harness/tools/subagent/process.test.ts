@@ -78,7 +78,7 @@ function usage(input: number, output: number): Usage {
 	return { input, output, cacheRead: 0, cacheWrite: 0, totalTokens: input + output,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 }
-function assistant(content: AssistantMessage["content"], fields: Partial<AssistantMessage> = {}): AssistantMessage {
+function assistant(content: AssistantMessage["content"], fields: Partial<AssistantMessage>): AssistantMessage {
 	return { role: "assistant", api: "openai-completions", provider: "test", model: "child", responseModel: "served-model",
 		content, stopReason: "stop", usage: usage(0, 0), timestamp: 1, ...fields };
 }

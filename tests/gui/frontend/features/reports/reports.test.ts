@@ -1,7 +1,7 @@
-import { act, createElement } from "react";
-import { useReactFixture } from "../../../helpers/react-fixture.ts";
+import { createElement } from "react";
+import { click, useFormFixture } from "../../forms/form-fixture.ts";
 import { renderWithTooltip as documentOf } from "../../../helpers/render.ts";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { StatsReport } from "../../../../../src/gui/frontend/features/reports/stats-report.tsx";
 import { ModelUsage } from "../../../../../src/gui/frontend/features/reports/stats-usage.tsx";
 import { UsageReport } from "../../../../../src/gui/frontend/features/reports/usage-report.tsx";
@@ -12,15 +12,11 @@ import { statsReport, telemetryReport, usageReport } from "../../../../helpers/r
 const usageActions = {
 	disabled: false,
 	onRefresh: async () => {},
-	onUse: async () => ({ outcome: "reset" as const, refreshed: true }),
+	onUse: async () => ({ outcome: "reset" as const, usage: usageReport }),
 };
 
 describe("报告指标切换", () => {
-	const render = useReactFixture();
-	beforeEach(() => {
-		vi.stubGlobal("HTMLFormElement", window.HTMLFormElement);
-		vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
-	});
+	const render = useFormFixture();
 
 	it("模型默认按 Token 排序，切换费用后未定价模型排在最后且不显示为免费", async () => {
 		await render(createElement(ModelUsage, { models: [...statsReport.byModel, {
@@ -29,9 +25,7 @@ describe("报告指标切换", () => {
 		}] }));
 		const rows = () => Array.from(document.querySelectorAll("button[aria-expanded]"), row => row.textContent);
 		expect(rows()[0]).toContain("local/qwen");
-		const cost = document.querySelector<HTMLButtonElement>('[role="radio"][value="cost"]');
-		if (!cost) throw new Error("找不到费用指标");
-		await act(async () => cost.click());
+		await click(document.querySelector<HTMLButtonElement>('[role="radio"][value="cost"]'));
 		const [priced, unknown] = rows();
 		expect(priced).toContain("anthropic/Claude Sonnet");
 		expect(priced).toContain("$0.245");
@@ -46,8 +40,8 @@ describe("报告指标切换", () => {
 		const errors = tools?.querySelector<HTMLButtonElement>('[role="radio"][value="errors"]');
 		if (!tools || !edit || !errors) throw new Error("找不到 edit 或错误次数");
 		expect(tools.querySelector("button[aria-expanded]")?.textContent).toContain("read");
-		await act(async () => edit.click());
-		await act(async () => errors.click());
+		await click(edit);
+		await click(errors);
 		const first = tools.querySelector("button[aria-expanded]");
 		expect(first?.textContent).toContain("edit");
 		expect(first?.getAttribute("aria-expanded")).toBe("true");
@@ -101,7 +95,7 @@ describe("报告数据呈现", () => {
 	it("未提供套餐名称时标题只显示服务商，保留额度窗口", () => {
 		const doc = documentOf(createElement(UsageReport, { ...usageActions, value: { ...usageReport, providers: [{
 			id: "opencode-go", name: "OpenCode Go", kind: "plan", plan: undefined, details: [],
-			windows: [{ label: "Week", usedPercent: 30, windowDurationMins: 10080, resetsAt: undefined }],
+			windows: [{ label: "Week", usedPercent: 30, resetsAt: undefined }],
 		}] } }));
 		const card = doc.querySelector('[aria-label="OpenCode Go"]');
 		expect(card?.querySelector("header")?.textContent).toBe("OpenCode Go");

@@ -1,5 +1,11 @@
 import type { WebFetchFailureDetails, WebFetchResult, WebFetchSuccessDetails } from "../core/types.ts";
+import type { WebFetchPage } from "../content/types.ts";
+import { errorContent } from "../core/runtime-errors.ts";
 import { escapeXml } from "../network/url-utils.ts";
+
+export function responseLocation({ requestedUrl, finalUrl, httpStatus }: WebFetchPage["response"]) {
+	return { requested_url: requestedUrl, final_url: finalUrl, http_status: httpStatus };
+}
 
 export function successContent(details: WebFetchSuccessDetails, text: string): string {
 	const partialReasons = [...new Set(details.omissions.map((item) => item.reason))];
@@ -18,9 +24,9 @@ export function successContent(details: WebFetchSuccessDetails, text: string): s
 }
 
 export function failureResult(details: WebFetchFailureDetails): WebFetchResult {
-	return { content: `<error tool="webfetch" code="${escapeXml(details.error.code)}">\n${escapeXml(details.error.message)}\n</error>`, details };
+	return { content: errorContent("webfetch", details.error), details };
 }
 
 export function preview(text: string): string {
-	return text.split("\n").slice(0, 40).join("\n").slice(0, 6000);
+	return text.slice(0, 6000).split("\n", 40).join("\n");
 }

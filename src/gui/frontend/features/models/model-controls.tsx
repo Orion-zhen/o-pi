@@ -1,5 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
-import { cancelFrame, frame, resize } from "motion";
+import { useRef, type ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { Toolbar } from "radix-ui";
 import { Cpu } from "lucide-react";
@@ -13,27 +12,13 @@ import { Hint } from "@/ui/tooltip.tsx";
 import { TextLoop } from "@/ui/motion/text-loop.tsx";
 import { TextMorph } from "@/ui/motion/text-morph.tsx";
 import { controlShift, listDepth } from "@/ui/motion/transitions.ts";
+import { useTextWidth } from "@/ui/motion/use-text-width.ts";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, ToolbarSelectTrigger } from "@/ui/select.tsx";
 import { modelCatalog, modelKey } from "../../../../client/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import "./models.css";
 
 const manageModels = "manage-models";
-
-function useTextWidth() {
-	const [textWidth, setTextWidth] = useState<number>();
-	const text = useCallback((element: HTMLSpanElement | null) => {
-		if (!element) return;
-		let width: number;
-		const update = () => setTextWidth(width);
-		const stop = resize(element, (_, size) => {
-			width = size.width;
-			frame.update(update);
-		});
-		return () => { stop(); cancelFrame(update); };
-	}, []);
-	return { text, width: textWidth };
-}
 
 function ParameterSelect<T extends string>({ options, value, disabled, change, children }: {
 	options: readonly T[]; value: T; disabled: boolean; change: (value: T) => void; children: ReactNode;

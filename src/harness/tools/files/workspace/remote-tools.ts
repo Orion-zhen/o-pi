@@ -6,11 +6,10 @@ import { parseObservations } from "../runtime/session-observation-state.ts";
 import { fileToolsClosed, operationAborted } from "../shared/result.ts";
 import { isMutationProgress, type MutationProgressCallback } from "./mutation/progress.ts";
 import type { FileMutation } from "./local-tools.ts";
-import type { FileCall } from "./calls.ts";
+import { fileResult, type FileCall } from "./calls.ts";
 import type { FilesystemPathAccess } from "../../../workspace/filesystem/contracts/access.ts";
 import type { FileToolsHostOpenOptions } from "../runtime/host.ts";
 import type { FileControlOperation, FileJsonOperation } from "../../../workspace/remote/protocol.ts";
-import { fileResult } from "./remote-results.ts";
 import type { RemoteSession } from "../../../workspace/remote/client/session.ts";
 
 export class RemoteFileTools {
@@ -42,18 +41,20 @@ export class RemoteFileTools {
 		this.assertActive();
 		return this.session.request(["files", request], undefined, signal);
 	}
-	async execute<C extends FileCall>(call: C, { config, sessionId, pathAccess, signal }: Pick<FileToolsHostOpenOptions, "config" | "sessionId" | "signal"> & { pathAccess: FilesystemPathAccess }, mutation?: FileMutation) {
-		const context = { config, sessionId };
+	async execute<C extends FileCall>(call: C, { config, pathAccess, signal }: Pick<FileToolsHostOpenOptions, "config" | "signal"> & { pathAccess: FilesystemPathAccess }, mutation?: FileMutation) {
 		if (signal?.aborted) return operationAborted();
 		await this.open();
 		if (this.closing) return fileToolsClosed();
 		if (signal?.aborted) return operationAborted();
 		const progress = mutation ? { id: mutation.id, live: !!mutation.onUpdate } : null;
-		return fileResult<C[0]>(call[0], await this.readJson(["call", call, context, pathAccess, progress], signal, mutation?.onUpdate));
+		const result = fileResult<C[0]>(call[0], await this.readJson(["call", call, config, pathAccess, progress], signal, mutation?.onUpdate));
+		// worker 返回结果前已结算批次。未执行或请求异常时仍由工具结束事件补结算。
+		if (mutation) this.batchIds.delete(mutation.id);
+		return result;
 	}
 	mayTrackMutation() { return this.opening !== undefined && this.closing === undefined; }
-	async beginMutation(id: string, { config, sessionId, signal }: FileToolsHostOpenOptions) {
-		const opened = await this.control(["begin-mutation", id, { config, sessionId }], signal);
+	async beginMutation(id: string, { config, signal }: FileToolsHostOpenOptions) {
+		const opened = await this.control(["begin-mutation", id, config], signal);
 		if (typeof opened !== "boolean") throw new Error("Invalid remote mutation window");
 		if (opened) this.mutations.add(id);
 		return opened;
@@ -61,15 +62,15 @@ export class RemoteFileTools {
 	async endMutation(id: string, finished: boolean) {
 		if (this.mutations.delete(id)) await this.control(["end-mutation", id, finished]);
 	}
-	async sessionObservations(session: string) {
+	async sessionObservations() {
 		if (!this.opening) return [];
 		await this.opening;
 		this.assertActive();
-		const observations = parseObservations(await this.readJson(["observations", session]));
+		const observations = parseObservations(await this.readJson(["observations"]));
 		if (!observations) throw new Error("Invalid remote observations");
 		return observations;
 	}
-	async restoreSession(session: string, entries: readonly ObservationEntry[]) { await this.control(["restore", session, entries]); }
+	async restoreSession(entries: readonly ObservationEntry[]) { await this.control(["restore", entries]); }
 	readonly batches = {
 		capture: async (ids: string[]) => {
 			await this.control(["batch", ids]);

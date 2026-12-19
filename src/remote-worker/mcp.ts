@@ -1,6 +1,6 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { McpServerEntry } from "../harness/tools/mcp/types.ts";
+import type { LocalMcpServerEntry } from "../harness/tools/mcp/types.ts";
 import { isRecord } from "../harness/platform/record.ts";
 import { isJsonRpcRequest, McpHttpError, McpSessionExpiredError, STATELESS_PROTOCOL_VERSION, type McpTransport } from "@earendil-works/pi-mcp";
 import { loadMcpConfig } from "../harness/tools/mcp/config.ts";
@@ -11,13 +11,13 @@ import type { Reply } from "./reply.ts";
 
 export function workspaceMcp(root: string) {
 	const roots = { roots: [{ uri: pathToFileURL(root).href, name: path.basename(root) }] };
-	let definitions: McpServerEntry[] = [];
+	let definitions: LocalMcpServerEntry[] = [];
 	const connections = new Map<string, { transport: McpTransport; stateless: boolean }>();
 	function catalog(): McpCatalog {
 		const { servers, errors } = loadMcpConfig({ cwd: root, projectTrusted: true });
 		definitions = servers;
-		return { servers: servers.map(({ name, config }) => ({
-			name, transport: "url" in config ? "http" : "stdio", presentation: mcpPresentation(config),
+		return { servers: servers.map(({ name, kind, config }) => ({
+			name, transport: kind, presentation: mcpPresentation(config),
 		})), errors };
 	}
 

@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import type { ClientAction } from "../../../../../src/protocol/actions.ts";
 import { usageReport } from "../../../../helpers/report-fixtures.ts";
+import { openUsage } from "./open-usage.ts";
 import { sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../../helpers/transcript-live-fixture.ts";
 
@@ -23,14 +24,13 @@ test("重置卡确认可取消，键盘确认后刷新额度和卡片", async ({
 		if (value.action === "consumeCodexCredit") {
 			requests.push(value);
 			await release.promise;
-			channel.accept({ type: "panel", panel: { kind: "usage", value: refreshed } });
-			await route.fulfill({ json: { outcome: "reset", refreshed: true } });
+			await route.fulfill({ json: { outcome: "reset", usage: refreshed } });
 			return;
 		}
 		await route.fulfill({ status: 204 });
 	});
 	try {
-		channel.accept({ type: "panel", panel: { kind: "usage", value: usageReport } });
+		await openUsage(page, usageReport);
 		const panel = page.getByRole("dialog", { name: "用量情况" });
 		const button = panel.locator(".reset-credit-use").first();
 		await button.hover();
@@ -67,7 +67,7 @@ test("重置卡在桌面、手机和大字号下不遮挡，按钮右对齐", as
 	const channel = await replayTranscript(page, sessionSnapshot());
 	await expect(page.getByRole("button", { name: "测试会话", exact: true })).toBeVisible();
 	try {
-		channel.accept({ type: "panel", panel: { kind: "usage", value: usageReport } });
+		await openUsage(page, usageReport);
 		const panel = page.getByRole("dialog", { name: "用量情况" });
 		await expect(panel.locator(".reset-credit-use").first()).toBeVisible();
 		for (const fontSize of ["100%", "200%"]) {

@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 import { LoaderCircle } from "lucide-react";
 import type { ViewPanel } from "./use-panels.ts";
 import type { BoundAction } from "@/connection/connection.ts";
+import type { ClientQueryResults, Query } from "../../../protocol/queries.ts";
 import type { ClientActionResult } from "../../../protocol/actions.ts";
 import type { SessionSnapshot } from "../../../protocol/session-snapshot.ts";
 import { ToolSelection } from "@/features/chat/tools/tool-selection.tsx";
@@ -18,9 +19,11 @@ const titles: Record<PanelView["kind"], string> = {
 	usage: "用量情况",
 };
 
-export function Panel({ panel, snapshot, send, canSubmit, ...dialog }: Pick<ComponentProps<typeof PanelDialog>, "ref" | "close" | "restoreFocus"> & {
+export function Panel({ panel, snapshot, send, query, onUsage, canSubmit, ...dialog }: Pick<ComponentProps<typeof PanelDialog>, "ref" | "close" | "restoreFocus"> & {
 	panel: PanelView;
 	snapshot: SessionSnapshot;
+	query: Query;
+	onUsage(value: ClientQueryResults["usage"]): void;
 	send<A extends BoundAction>(action: A): Promise<ClientActionResult<A>>;
 	canSubmit: boolean;
 }) {
@@ -38,8 +41,12 @@ export function Panel({ panel, snapshot, send, canSubmit, ...dialog }: Pick<Comp
 				return panel.value === "loading" ? <div className="report-inline report-empty" role="status">
 					<LoaderCircle className="animate-spin shrink-0 size-[1em]" aria-hidden="true" /><span>正在查询用量…</span>
 				</div> : <UsageReport value={panel.value} disabled={!canSubmit}
-					onUse={(creditId, requestId) => send({ action: "consumeCodexCredit", creditId, requestId })}
-					onRefresh={() => send({ action: "view", view: "usage", refresh: true })} />;
+					onUse={async (creditId, requestId) => {
+						const result = await send({ action: "consumeCodexCredit", creditId, requestId });
+						if (result.usage) onUsage(result.usage);
+						return result;
+					}}
+					onRefresh={() => query({ query: "usage", refresh: true }).then(onUsage)} />;
 		}
 	}
 	return <PanelDialog {...dialog} title={titles[panel.kind]}>{content()}</PanelDialog>;

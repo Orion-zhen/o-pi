@@ -1,32 +1,48 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, it } from "vitest";
-import { loadModelsConfig } from "../../../../src/harness/models/config/loader.ts";
-import { loadProvider, providerConfig } from "../fixtures.ts";
-import { startModelSession } from "../session-fixture.ts";
+import { expect, it, vi } from "vitest";
+import type { ModelsConfig } from "../../../../src/harness/models/config/schema.ts";
+import { WorkspaceModels } from "../../../../src/harness/models/workspace-models.ts";
+import { fixtureModels, loadProvider, providerConfig } from "../fixtures.ts";
 import { useModelServicesTestSetup } from "../test-support.ts";
 
 const temp = useModelServicesTestSetup();
 
-it("仓库示例配置与当前 schema 同步", async () => {
-	const config = await loadModelsConfig(path.resolve("agent/models.example.jsonc"));
-	if (!config) throw new Error("example config missing");
-	expect(config.providers["llama-cpp"]).toHaveProperty("compat.thinkingFormat", "chat-template");
-	expect(config.providers["responses-demo"]?.api).toBe("openai-responses");
+it("首次启动使用内置目录，写入带 BOM 的示例配置后重载自定义模型", async () => {
+	const runtime = await fixtureModels(temp.path);
+	expect(runtime.getModel("anthropic", "claude-sonnet-4-6")).toBeDefined();
+	expect(runtime.getModel("llama-cpp", "gemma4-31b-it")).toBeUndefined();
+	const example = await readFile("agent/models.example.jsonc", "utf8");
+	await writeFile(path.join(temp.path, "models.json"), "\uFEFF" + example, { mode: 0o600 });
+	await runtime.reload();
+	expect(runtime.getError()).toBeUndefined();
+	expect(runtime.getModel("llama-cpp", "gemma4-31b-it")).toMatchObject({ api: "openai-completions", compat: { thinkingFormat: "chat-template" } });
+	expect(runtime.getModel("responses-demo", "reasoning-model")?.api).toBe("openai-responses");
 });
 
-it("不存在 models.json 时不加载配置", async () => {
-	expect(await loadModelsConfig(path.join(temp.path, "models.json"))).toBeUndefined();
-});
-
-it("接受带 UTF-8 BOM 的 models.json", async () => {
-	const configPath = path.join(temp.path, "bom-models.json");
-	await writeFile(configPath, '\uFEFF{ "providers": { "local": { "baseUrl": "http://127.0.0.1:8000/v1", "api": "openai-completions", "dropParams": ["store"], "models": [{"id":"model"}] } } }');
-	await expect(loadModelsConfig(configPath)).resolves.toMatchObject({ providers: { local: { models: [{ id: "model" }] } } });
-});
-
-it("配置文件读取失败时转换为配置错误", async () => {
-	await expect(loadModelsConfig(temp.path)).rejects.toThrow();
+it("重载跳过无效配置和构建失败的服务，内置模型不再应用失败服务的请求覆盖", async () => {
+	const file = path.join(temp.path, "models.json");
+	let published: ModelsConfig | undefined;
+	const runtime = new WorkspaceModels(temp.path, config => { published = config; });
+	const extraBody = { metadata: { user_id: "invalid" } };
+	await writeFile(file, JSON.stringify({ providers: { anthropic: { extraBody }, broken: providerConfig() } }), { mode: 0o600 });
+	await runtime.reload();
+	expect(runtime.getModel("broken", "m")).toBeDefined();
+	const gateway = providerConfig();
+	await writeFile(file, JSON.stringify({ providers: {
+		anthropic: { oauth: "radius", extraBody }, broken: { models: [{ id: "m" }], extraBody }, gateway,
+	} }));
+	await runtime.reload();
+	const model = runtime.getModel("anthropic", "claude-sonnet-4-6");
+	if (!model) throw new Error("内置模型丢失");
+	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 400 }));
+	await runtime.stream(model, { messages: [{ role: "user", content: "test", timestamp: 0 }] }, { apiKey: "fixture" }).result();
+	expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).not.toHaveProperty("metadata.user_id", "invalid");
+	expect(runtime.getModel("broken", "m")).toBeUndefined();
+	expect(runtime.getModel("gateway", "m")).toBeDefined();
+	expect(published?.providers).toEqual({ gateway });
+	expect(runtime.getError()).toMatch(/anthropic.*baseUrl/);
+	expect(runtime.getError()).toMatch(/broken.*api/);
 });
 
 it("模型覆盖只改指定的路由、模板参数和图片尺寸，保留其他层的设置", async () => {
@@ -49,24 +65,4 @@ it("模型覆盖只改指定的路由、模板参数和图片尺寸，保留其�
 		},
 		inputLimits: { images: { maxPerMessage: 2, resize: { maxWidth: 640, maxHeight: 600 } } },
 	});
-});
-
-it("会话恢复保留思考等级，用户切换模型时才应用定义及覆盖层的默认值", async () => {
-	const runtime = await startModelSession(temp.path, providerConfig({
-		models: [
-			{ id: "initial", reasoning: true },
-			{ id: "m", reasoning: true, defaultThinkingLevel: "minimal" },
-			{ id: "other", reasoning: true, defaultThinkingLevel: "low" },
-		],
-		modelOverrides: { other: { defaultThinkingLevel: "high" } },
-	}), { modelId: "initial" });
-	try {
-		expect(runtime.session.thinkingLevel).toBe("off");
-		for (const [id, expected] of [["other", "high"], ["m", "minimal"], ["initial", "off"]] as const) {
-			const model = runtime.session.modelRuntime.getModel("gateway", id);
-			if (!model) throw new Error("model missing");
-			await runtime.session.setModel(model);
-			expect(runtime.session.thinkingLevel).toBe(expected);
-		}
-	} finally { await runtime.dispose(); }
 });

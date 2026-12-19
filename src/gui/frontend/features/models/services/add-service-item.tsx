@@ -5,10 +5,38 @@ import { Plus } from "lucide-react";
 import { Input } from "@/ui/input.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
+import { Reveal } from "@/ui/motion/animated.tsx";
 
-export function AddServiceItem({ label, existing, suggestions, disabled, add, cancel }: {
-	label: string; existing: string[]; suggestions?: string[]; disabled: boolean; add: (id: string) => void; cancel: () => void;
-}) {
+interface AddProps {
+	existing: string[];
+	suggestions?: string[];
+	disabled: boolean;
+	add: (id: string) => void;
+}
+
+export function useServiceList(kind: "服务" | "模型", props: AddProps) {
+	const [adding, setAdding] = useState(false);
+	const [expanded, setExpanded] = useState<string>();
+	const trigger = useRef<HTMLButtonElement>(null);
+	const close = () => setAdding(false);
+	const cancel = () => { close(); trigger.current?.focus(); };
+	const add = (id: string) => {
+		props.add(id);
+		setExpanded(id);
+		close();
+	};
+	return {
+		adding, close,
+		entry: (id: string) => ({ open: expanded === id, setOpen: (open: boolean) => setExpanded(open ? id : undefined) }),
+		button: <Button ref={trigger} variant={kind === "模型" ? "ghost" : "outline"} size="sm" disabled={props.disabled}
+			aria-expanded={adding} onClick={() => setAdding(!adding)}><Plus />添加{kind}</Button>,
+		form: <AnimatePresence initial={false}>{adding && <Reveal key="add">
+			<AddServiceItem {...props} label={`${kind} ID`} cancel={cancel} add={add} />
+		</Reveal>}</AnimatePresence>,
+	};
+}
+
+function AddServiceItem({ label, existing, suggestions, disabled, add, cancel }: AddProps & { label: string; cancel: () => void }) {
 	const [draft, setDraft] = useState("");
 	const [open, setOpen] = useState(false);
 	const [active, setActive] = useState<string>();
@@ -22,10 +50,11 @@ export function AddServiceItem({ label, existing, suggestions, disabled, add, ca
 	const expanded = open && !disabled && matches.length > 0;
 	const activeIndex = matches.findIndex((value) => value === active);
 	const optionId = expanded && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined;
-	const select = (value: string) => { setDraft(value); setOpen(false); setActive(undefined); };
+	const close = () => { setOpen(false); setActive(undefined); };
+	const select = (value: string) => { setDraft(value); close(); };
 	useEffect(() => {
 		if (present) input.current?.focus();
-		else { setDraft(""); setOpen(false); setActive(undefined); }
+		else select("");
 	}, [present]);
 	useEffect(() => {
 		if (optionId) document.getElementById(optionId)?.scrollIntoView({ block: "nearest" });
@@ -35,7 +64,7 @@ export function AddServiceItem({ label, existing, suggestions, disabled, add, ca
 		const dismiss = (event: KeyboardEvent) => {
 			if (event.key !== "Escape" || event.isComposing || !form.current || !event.composedPath().includes(form.current)) return;
 			event.preventDefault(); event.stopPropagation();
-			if (expanded) { setOpen(false); setActive(undefined); }
+			if (expanded) close();
 			else cancel();
 		};
 		window.addEventListener("keydown", dismiss, true);
@@ -46,7 +75,7 @@ export function AddServiceItem({ label, existing, suggestions, disabled, add, ca
 			role={suggestions ? "combobox" : undefined} aria-autocomplete={suggestions ? "list" : undefined}
 			aria-expanded={suggestions ? expanded : undefined} aria-controls={expanded ? listId : undefined}
 			aria-activedescendant={optionId} aria-invalid={duplicate} autoComplete="off" spellCheck={false}
-			onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={() => { setOpen(false); setActive(undefined); }}
+			onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={close}
 			onChange={(event) => { setDraft(event.target.value); setOpen(true); setActive(undefined); }}
 			onKeyDown={(event) => {
 				if (event.nativeEvent.isComposing) { if (event.key === "Enter") event.preventDefault(); return; }

@@ -43,13 +43,12 @@ export class UserHistoryStore {
 	}
 
 	append(entry: UserHistoryAppend): Promise<void> {
-		const text = normalizeHistoryText(entry.text);
-		if (text.length === 0 || Buffer.byteLength(text) >= COMPACT_TARGET_BYTES) return Promise.resolve();
+		if (Buffer.byteLength(entry.text) >= COMPACT_TARGET_BYTES) return Promise.resolve();
 		const record: UserHistoryRecord = {
 			timestamp: new Date().toISOString(),
 			cwd: path.resolve(entry.cwd),
 			session: entry.session,
-			text,
+			text: entry.text,
 		};
 		const line = `${JSON.stringify(record)}\n`;
 		// 单条记录必须能独自放入压缩目标，避免追加后仍然超限。

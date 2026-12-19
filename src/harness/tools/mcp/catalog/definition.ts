@@ -39,7 +39,7 @@ export function saveToTempFile(data: string | Uint8Array, extension: string): Pr
 }
 
 export interface McpToolCaller {
-	callTool(name: string, args: Record<string, unknown>, options: McpRequestOptions): Promise<CallToolResult>;
+	callTool(name: string, args: Record<string, unknown>, options: Pick<McpRequestOptions, "signal" | "onProgress">): Promise<CallToolResult>;
 }
 
 async function convertMcpResult(
@@ -82,7 +82,6 @@ export function createMcpToolDefinition(options: {
 	name: string;
 	exposure: McpExposure;
 	namespace: DiscoveryNamespace;
-	timeoutMs: number;
 	getClient(): McpToolCaller;
 	readableResources(): boolean;
 }): McpDefinition {
@@ -105,7 +104,6 @@ export function createMcpToolDefinition(options: {
 			const client = options.getClient();
 			const result = await client.callTool(tool.name, (params ?? {}) as Record<string, unknown>, {
 				...(signal && { signal }),
-				timeoutMs: options.timeoutMs,
 				onProgress: (progress) => {
 					const total = progress.total === undefined ? "" : `/${progress.total}`;
 					const text = progress.message ?? `Progress ${progress.progress}${total}`;

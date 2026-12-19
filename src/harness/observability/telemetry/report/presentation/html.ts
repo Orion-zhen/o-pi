@@ -2,7 +2,6 @@ import type {
 	AdoptionWindowStatistics,
 	CandidateLevelStatistics,
 	CandidateRankingReport,
-	GrepCandidateChannelStatistics,
 	GrepPressureStatistics,
 	GrepRankingAlgorithmStatistics,
 	GrepRankingBucketStatistics,
@@ -24,7 +23,7 @@ export function renderTelemetryHtml(report: TelemetryReport): string {
 	const totalSuccess = report.tools.reduce((sum, tool) => sum + tool.success_rate.numerator, 0);
 	const totalCalls = report.tools.reduce((sum, tool) => sum + tool.calls, 0);
 	const totalErrors = report.tools.reduce((sum, tool) => sum + tool.error_rate.numerator, 0);
-	const successRate = rate(totalSuccess, totalCalls);
+	const successRate = totalCalls === 0 ? undefined : totalSuccess / totalCalls;
 	const successTone = successRate === undefined ? "" : successRate >= 0.9 ? "good" : successRate < 0.7 ? "bad" : "warning";
 	const latestRuns = [...report.runs].reverse().slice(0, 20);
 	const hiddenRuns = report.runs.length - latestRuns.length;
@@ -50,7 +49,7 @@ export function renderTelemetryHtml(report: TelemetryReport): string {
 }
 
 function renderToolRow(tool: ToolStatistics, index: number): string {
-	return `<tr><td><span class="tool-name">${escapeHtml(tool.tool)}</span></td><td class="number">${tool.calls}</td><td class="rate">${renderRate(tool.success_rate)}</td><td class="number ${tool.error_rate.numerator > 0 ? "bad" : "good"}">${renderErrorCell(tool, index)}</td><td class="number">${formatMs(tool.duration_ms.p50)}</td><td class="number">${formatMs(tool.duration_ms.p95)}</td><td class="number">${formatChars(tool.output_chars.mean)}</td><td class="number">${formatRate(tool.truncation_rate)}</td><td class="number">${formatRate(tool.repair.repaired_rate)}</td><td class="number">${tool.multi_scope_calls}</td><td class="number">${tool.scope_errors}</td></tr>`;
+	return `<tr><td><span class="tool-name">${escapeHtml(tool.tool)}</span></td><td class="number">${tool.calls}</td><td class="rate">${renderRate(tool.success_rate)}</td><td class="number ${tool.error_rate.numerator > 0 ? "bad" : "good"}">${renderErrorCell(tool, index)}</td><td class="number">${formatMs(tool.duration_ms.p50)}</td><td class="number">${formatMs(tool.duration_ms.p95)}</td><td class="number">${formatDecimal(tool.output_chars.mean)}</td><td class="number">${formatRate(tool.truncation_rate)}</td><td class="number">${formatRate(tool.repair.repaired_rate)}</td><td class="number">${tool.multi_scope_calls}</td><td class="number">${tool.scope_errors}</td></tr>`;
 }
 
 function renderErrorCell(tool: ToolStatistics, index: number): string {
@@ -85,8 +84,17 @@ function grepRankingReport(report: GrepRankingReport): string {
 	const entries = Object.entries(report.by_algorithm);
 	const coverage = `<div class="note"><strong>排序事实覆盖：</strong>${report.observed_calls} 次；缺失 ${report.unobserved_calls} 次。Hit/MRR/nDCG 使用模型可见候选的唯一归因下游采用；分数只应在同算法、同查询内解释。</div>`;
 	if (entries.length === 0) return `${coverage}<div class="empty">没有可比较的排序算法事实</div>`;
-	const overview = `<table class="list-table"><thead><tr><th>算法</th><th>调用</th><th>候选池均值</th><th>准入均值</th><th>返回均值</th><th>Tier / Top-tier</th><th>Head / MMR</th><th>MMR 替换</th><th>选择改变</th><th>文件覆盖</th><th>多样性增益</th></tr></thead><tbody>${entries.map(([algorithm, value]) =>
-		`<tr><td>${escapeHtml(algorithm)}</td><td class="number">${value.calls}</td><td class="number">${formatDecimal(value.candidate_pool.mean)}</td><td class="number">${formatDecimal(value.eligible_candidates.mean)}</td><td class="number">${formatDecimal(value.selected_candidates.mean)}</td><td class="number">${formatDecimal(value.tiers.mean)} / ${formatDecimal(value.top_tier_candidates.mean)}</td><td class="number">${formatDecimal(value.relevance_head.mean)} / ${formatDecimal(value.mmr_selected.mean)}</td><td class="number">${formatDecimal(value.mmr_replacements.mean)}</td><td class="number">${formatRate(value.selection_changed)}</td><td class="number">${formatDecimal(value.relevance_prefix_files.mean)} → ${formatDecimal(value.selected_files.mean)}</td><td class="number">${formatDecimal(value.file_diversity_gain.mean)}</td></tr>`).join("")}</tbody></table>`;
+	const overview = metricTable(
+		["算法", "调用", "候选池均值", "准入均值", "返回均值", "Tier / Top-tier", "Head / MMR", "MMR 替换", "选择改变", "文件覆盖", "多样性增益"],
+		entries.map(([algorithm, value]) => [
+			algorithm, value.calls, formatDecimal(value.candidate_pool.mean), formatDecimal(value.eligible_candidates.mean), formatDecimal(value.selected_candidates.mean),
+			`${formatDecimal(value.tiers.mean)} / ${formatDecimal(value.top_tier_candidates.mean)}`,
+			`${formatDecimal(value.relevance_head.mean)} / ${formatDecimal(value.mmr_selected.mean)}`,
+			formatDecimal(value.mmr_replacements.mean), formatRate(value.selection_changed),
+			`${formatDecimal(value.relevance_prefix_files.mean)} → ${formatDecimal(value.selected_files.mean)}`,
+			formatDecimal(value.file_diversity_gain.mean),
+		]),
+	);
 	const quality = `<h3 style="margin-top:16px">按算法的采用质量</h3>${grepRankingQualityTable(entries)}`;
 	const details = entries.map(([algorithm, value]) =>
 		`<details class="details"><summary>${escapeHtml(algorithm)}：tier、选择阶段与分数</summary><div class="details-content"><div class="split"><div><h3>Tier</h3>${grepRankingBucketTable(value.by_tier, "没有 tier 事实")}</div><div><h3>选择阶段</h3>${grepRankingBucketTable(value.by_selection, "没有选择阶段事实")}</div></div></div></details>`).join("");
@@ -103,28 +111,48 @@ function grepRankingQualityTable(entries: readonly [string, GrepRankingAlgorithm
 		`<tr><td>${escapeHtml(algorithm)}</td><td>${window}</td><td class="number">${value.lists}</td>${value.hit_at_k.map(item => `<td class="number">${percentage(item.rate)}</td>`).join("")}<td class="number">${formatDecimal(value.mrr.value)}</td><td class="number">${formatDecimal(value.ndcg_at_k[3].value)}</td></tr>`).join("")}</tbody></table>`;
 }
 
+function metricTable(headers: string[], rows: (string | number)[][], className = "list-table"): string {
+	const head = headers.map(label => `<th>${escapeHtml(label)}</th>`).join("");
+	const body = rows.map(([label, ...values]) => {
+		const cells = values.map(value => `<td class="number">${escapeHtml(String(value))}</td>`).join("");
+		return `<tr><td>${escapeHtml(String(label))}</td>${cells}</tr>`;
+	}).join("");
+	return `<table class="${className}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function adoptionCells(value: GrepSourceStatistics) {
+	return [value.candidates, formatRate(value.immediate_adoption), formatRate(value.pre_refinement_adoption), formatRate(value.productive_adoption)];
+}
+
 function grepRankingBucketTable(
 	values: Readonly<Record<string, GrepRankingBucketStatistics>>,
 	empty: string,
 ): string {
 	const entries = Object.entries(values);
 	if (entries.length === 0) return `<div class="empty">${escapeHtml(empty)}</div>`;
-	return `<table class="list-table"><thead><tr><th>Bucket</th><th>候选</th><th>Immediate</th><th>Refine 前</th><th>Productive</th><th>原始 rank</th><th>提升</th><th>产出提升</th><th>主分数均值</th><th>产出主分数</th><th>辅助分数均值</th><th>产出辅助分数</th></tr></thead><tbody>${entries.map(([name, value]) =>
-		`<tr><td>${escapeHtml(name)}</td><td class="number">${value.candidates}</td><td class="number">${formatRate(value.immediate_adoption)}</td><td class="number">${formatRate(value.pre_refinement_adoption)}</td><td class="number">${formatRate(value.productive_adoption)}</td><td class="number">${formatDecimal(value.relevance_rank.mean)}</td><td class="number">${formatDecimal(value.rank_promotion.mean)}</td><td class="number">${formatDecimal(value.productive_rank_promotion.mean)}</td><td class="number">${formatDecimal(value.primary_score.mean)}</td><td class="number">${formatDecimal(value.productive_primary_score.mean)}</td><td class="number">${formatDecimal(value.auxiliary_score.mean)}</td><td class="number">${formatDecimal(value.productive_auxiliary_score.mean)}</td></tr>`).join("")}</tbody></table>`;
+	const rows = entries.map(([name, value]) => [
+		name, ...adoptionCells(value), formatDecimal(value.relevance_rank.mean),
+		formatDecimal(value.rank_promotion.mean), formatDecimal(value.productive_rank_promotion.mean),
+		formatDecimal(value.primary_score.mean), formatDecimal(value.productive_primary_score.mean),
+		formatDecimal(value.auxiliary_score.mean), formatDecimal(value.productive_auxiliary_score.mean),
+	]);
+	return metricTable(["Bucket", "候选", "Immediate", "Refine 前", "Productive", "原始 rank", "提升", "产出提升", "主分数均值", "产出主分数", "辅助分数均值", "产出辅助分数"], rows);
 }
 
 function grepChannelTable(values: GrepReport["by_result_kind"]): string {
-	const entries: Array<[string, GrepCandidateChannelStatistics]> = [
-		["verified", values.verified],
-		["related", values.related],
-	];
-	return `<table class="list-table"><thead><tr><th>结果类型</th><th>调用</th><th>Region 候选</th><th>Immediate</th><th>Refine 前</th><th>Productive</th><th>读取</th><th>修改</th></tr></thead><tbody>${entries.map(([name, value]) => `<tr><td>${name}</td><td class="number">${value.calls}</td><td class="number">${value.candidates}</td><td class="number">${formatRate(value.immediate_adoption)}</td><td class="number">${formatRate(value.pre_refinement_adoption)}</td><td class="number">${formatRate(value.productive_adoption)}</td><td class="number">${value.downstream_inspections}</td><td class="number">${value.downstream_mutations}</td></tr>`).join("")}</tbody></table>`;
+	const rows = (["verified", "related"] as const).map(name => {
+		const value = values[name];
+		return [name, value.calls, ...adoptionCells(value), value.downstream_inspections, value.downstream_mutations];
+	});
+	return metricTable(["结果类型", "调用", "Region 候选", "Immediate", "Refine 前", "Productive", "读取", "修改"], rows);
 }
 
 function grepSourceTable(values: Readonly<Record<string, GrepSourceStatistics>>): string {
 	const entries = Object.entries(values);
 	if (entries.length === 0) return `<div class="empty">没有 grep 候选来源数据</div>`;
-	return `<table class="list-table"><thead><tr><th>来源</th><th>File 候选参与</th><th>Immediate</th><th>Refine 前</th><th>Productive</th></tr></thead><tbody>${entries.map(([source, value]) => `<tr><td>${escapeHtml(source)}</td><td class="number">${value.candidates}</td><td class="number">${formatRate(value.immediate_adoption)}</td><td class="number">${formatRate(value.pre_refinement_adoption)}</td><td class="number">${formatRate(value.productive_adoption)}</td></tr>`).join("")}</tbody></table><div class="note" style="margin-top:10px;margin-bottom:0">${escapeHtml("同一模型可见候选可有多个来源，来源参与数不可直接相加。")}</div>`;
+	const rows = entries.map(([source, value]) => [source, ...adoptionCells(value)]);
+	const table = metricTable(["来源", "File 候选参与", "Immediate", "Refine 前", "Productive"], rows);
+	return `${table}<div class="note" style="margin-top:10px;margin-bottom:0">同一模型可见候选可有多个来源，来源参与数不可直接相加。</div>`;
 }
 
 function grepWorkTable(report: GrepReport): string {
@@ -137,11 +165,12 @@ function grepWorkTable(report: GrepReport): string {
 		["返回文件", report.work.returned_files],
 		["近似 token", report.work.approx_tokens],
 	];
-	return `<table class="list-table"><thead><tr><th>指标</th><th>有统计调用</th><th>平均</th><th>P95</th></tr></thead><tbody>${work.map(([name, value]) => `<tr><td>${name}</td><td class="number">${value.samples}</td><td class="number">${formatDecimal(value.mean)}</td><td class="number">${formatDecimal(value.p95)}</td></tr>`).join("")}</tbody></table><div class="note" style="margin-top:10px;margin-bottom:0">有 AST 增强 ${escapeHtml(formatRate(report.work.ast_augmented_calls))}。</div>`;
+	const rows = work.map(([name, value]) => [name, value.samples, formatDecimal(value.mean), formatDecimal(value.p95)]);
+	return `${metricTable(["指标", "有统计调用", "平均", "P95"], rows)}<div class="note" style="margin-top:10px;margin-bottom:0">有 AST 增强 ${escapeHtml(formatRate(report.work.ast_augmented_calls))}。</div>`;
 }
 
 function grepPressureTable(report: GrepReport): string {
-	const values: Array<[string, string]> = [
+	return metricTable(["压力", "观测"], [
 		["结果条数限制", formatRate(report.limits.result)],
 		["深度限制", formatRate(report.limits.depth)],
 		["遍历条目限制", formatRate(report.limits.entries)],
@@ -150,8 +179,7 @@ function grepPressureTable(report: GrepReport): string {
 		["丢弃 related anchor", formatPressure(report.capacity.dropped_related_anchors)],
 		["静默过滤 related", formatPressure(report.capacity.dropped_related_results)],
 		["AST 超大文件", formatPressure(report.capacity.ast_skipped_oversized_files)],
-	];
-	return `<table class="list-table"><thead><tr><th>压力</th><th>观测</th></tr></thead><tbody>${values.map(([name, value]) => `<tr><td>${name}</td><td class="number">${escapeHtml(value)}</td></tr>`).join("")}</tbody></table>`;
+	]);
 }
 
 function formatPressure(value: GrepPressureStatistics): string {
@@ -177,18 +205,15 @@ function windowStat(label: string, value: AdoptionWindowStatistics): string {
 }
 
 function rankingTable(value: CandidateLevelStatistics): string {
-	return `<table class="list-table"><thead><tr><th>K</th><th>即时 Hit</th><th>Refine 前 Hit</th><th>Productive Hit</th><th>即时保留</th><th>Refine 前保留</th><th>Productive 保留</th><th>即时 nDCG</th><th>Refine 前 nDCG</th><th>Productive nDCG</th></tr></thead><tbody>${([0, 1, 2, 3] as const).map(index => {
-		const item = value.immediate.hit_at_k[index];
-		const pre = value.pre_refinement.hit_at_k[index];
-		const productive = value.productive.hit_at_k[index];
-		const immediateRetention = value.immediate.retention_at_k[index];
-		const preRetention = value.pre_refinement.retention_at_k[index];
-		const productiveRetention = value.productive.retention_at_k[index];
-		const immediateNdcg = value.immediate.ndcg_at_k[index];
-		const preNdcg = value.pre_refinement.ndcg_at_k[index];
-		const productiveNdcg = value.productive.ndcg_at_k[index];
-		return `<tr><td>${item.k}</td><td class="number">${percentage(item.rate)}</td><td class="number">${percentage(pre.rate)}</td><td class="number">${percentage(productive.rate)}</td><td class="number">${percentage(immediateRetention.rate)}</td><td class="number">${percentage(preRetention.rate)}</td><td class="number">${percentage(productiveRetention.rate)}</td><td class="number">${formatDecimal(immediateNdcg.value)}</td><td class="number">${formatDecimal(preNdcg.value)}</td><td class="number">${formatDecimal(productiveNdcg.value)}</td></tr>`;
-	}).join("")}</tbody></table><div class="note" style="margin-top:10px;margin-bottom:0">MRR：即时 ${formatDecimal(value.immediate.mrr.value)} / refine 前 ${formatDecimal(value.pre_refinement.mrr.value)} / productive ${formatDecimal(value.productive.mrr.value)}。nDCG 使用下游采用作为二元相关性。</div>`;
+	const windows = [value.immediate, value.pre_refinement, value.productive];
+	const rows = ([0, 1, 2, 3] as const).map(index => [
+		value.immediate.hit_at_k[index].k,
+		...windows.map(window => percentage(window.hit_at_k[index].rate)),
+		...windows.map(window => percentage(window.retention_at_k[index].rate)),
+		...windows.map(window => formatDecimal(window.ndcg_at_k[index].value)),
+	]);
+	const table = metricTable(["K", "即时 Hit", "Refine 前 Hit", "Productive Hit", "即时保留", "Refine 前保留", "Productive 保留", "即时 nDCG", "Refine 前 nDCG", "Productive nDCG"], rows);
+	return `${table}<div class="note" style="margin-top:10px;margin-bottom:0">MRR：即时 ${formatDecimal(value.immediate.mrr.value)} / refine 前 ${formatDecimal(value.pre_refinement.mrr.value)} / productive ${formatDecimal(value.productive.mrr.value)}。nDCG 使用下游采用作为二元相关性。</div>`;
 }
 
 function regionTable(value: CandidateLevelStatistics): string {
@@ -198,12 +223,21 @@ function regionTable(value: CandidateLevelStatistics): string {
 function sourceTable(values: Record<string, SourceContributionStatistics>, empty: string): string {
 	const entries = Object.entries(values);
 	if (entries.length === 0) return `<div class="empty">${escapeHtml(empty)}</div>`;
-	return `<table class="list-table"><thead><tr><th>来源</th><th>参与曝光</th><th>独占曝光</th><th>冗余率</th><th>产出下界</th><th>产出上界</th></tr></thead><tbody>${entries.map(([name, value]) => `<tr><td>${escapeHtml(name)}</td><td class="number">${value.participation_exposures}</td><td class="number">${value.exclusive_exposures}</td><td class="number">${percentage(value.redundancy_rate)}</td><td class="number">${value.exclusive_productive} (${percentage(value.exclusive_productive_rate)})</td><td class="number">${value.participation_productive} (${percentage(value.participation_productive_rate)})</td></tr>`).join("")}</tbody></table>`;
+	return metricTable(["来源", "参与曝光", "独占曝光", "冗余率", "产出下界", "产出上界"], entries.map(([name, value]) => [
+		name, value.participation_exposures, value.exclusive_exposures, percentage(value.redundancy_rate),
+		`${value.exclusive_productive} (${percentage(value.exclusive_productive_rate)})`,
+		`${value.participation_productive} (${percentage(value.participation_productive_rate)})`,
+	]));
 }
 
 function efficiencyTable(report: CandidateRankingReport): string {
-	const entries: Array<[string, OutputEfficiencyStatistics]> = [["全部", report.output_efficiency], ...Object.entries(report.by_tool).map(([tool, value]) => [tool, value.output_efficiency] as [string, OutputEfficiencyStatistics])];
-	return `<table class="list-table"><thead><tr><th>工具</th><th>输出字符</th><th>即时列表 / 1k chars</th><th>Productive 列表 / 1k chars</th><th>Chars / productive</th><th>No-action 输出占比</th></tr></thead><tbody>${entries.map(([name, value]) => `<tr><td>${escapeHtml(name)}</td><td class="number">${value.output_chars}</td><td class="number">${formatDecimal(value.immediate_adopted_lists_per_1000_chars)}</td><td class="number">${formatDecimal(value.productive_adopted_lists_per_1000_chars)}</td><td class="number">${formatDecimal(value.chars_per_productive_adopted_list)}</td><td class="number">${percentage(value.no_action_output_share)}</td></tr>`).join("")}</tbody></table>`;
+	const row = (name: string, value: OutputEfficiencyStatistics) => [
+		name, value.output_chars, formatDecimal(value.immediate_adopted_lists_per_1000_chars),
+		formatDecimal(value.productive_adopted_lists_per_1000_chars), formatDecimal(value.chars_per_productive_adopted_list),
+		percentage(value.no_action_output_share),
+	];
+	const tools = Object.entries(report.by_tool).map(([tool, value]) => row(tool, value.output_efficiency));
+	return metricTable(["工具", "输出字符", "即时列表 / 1k chars", "Productive 列表 / 1k chars", "Chars / productive", "No-action 输出占比"], [row("全部", report.output_efficiency), ...tools]);
 }
 
 function searchToolTable(values: Readonly<Record<string, SearchEffectivenessStatistics>>): string {
@@ -215,7 +249,8 @@ function searchToolTable(values: Readonly<Record<string, SearchEffectivenessStat
 function searchGroupTable(values: Readonly<Record<string, SearchCandidateUse>>): string {
 	const entries = Object.entries(values);
 	if (entries.length === 0) return `<div class="empty">没有候选分组</div>`;
-	return `<table class="list-table search-table"><thead><tr><th>分组</th><th>候选</th><th>采用</th><th>读取</th><th>修改</th></tr></thead><tbody>${entries.map(([group, value]) => `<tr><td>${escapeHtml(group)}</td><td class="number">${value.candidates}</td><td class="number">${candidateUse(value)}</td><td class="number">${value.downstream_inspections}</td><td class="number">${value.downstream_mutations}</td></tr>`).join("")}</tbody></table>`;
+	const rows = entries.map(([group, value]) => [group, value.candidates, candidateUse(value), value.downstream_inspections, value.downstream_mutations]);
+	return metricTable(["分组", "候选", "采用", "读取", "修改"], rows, "list-table search-table");
 }
 
 function candidateUse(value: SearchCandidateUse): string {
@@ -276,10 +311,6 @@ function formatMs(value: number | undefined): string {
 	return value === undefined ? "—" : `${formatDecimal(value)} ms`;
 }
 
-function formatChars(value: number | undefined): string {
-	return value === undefined ? "—" : formatDecimal(value);
-}
-
 function formatDecimal(value: number | undefined): string {
 	if (value === undefined) return "—";
 	return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
@@ -287,10 +318,6 @@ function formatDecimal(value: number | undefined): string {
 
 function percentage(value: number | undefined): string {
 	return value === undefined ? "—" : `${Math.round(value * 10_000) / 100}%`;
-}
-
-function rate(numerator: number, samples: number): number | undefined {
-	return samples === 0 ? undefined : numerator / samples;
 }
 
 function emptyRow(columns: number, message: string): string {

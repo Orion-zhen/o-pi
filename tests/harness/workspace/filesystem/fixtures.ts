@@ -6,5 +6,5 @@ import { executeFile } from "../../../helpers/file-invocation.ts";
 export function workspaceTools(cwd: string) {
 	const host = new LocalFileTools();
 	onTestFinished(() => host.dispose());
-	return <C extends FileCall>(...call: C) => executeFile(call, { host, cwd, sessionId: "filesystem" });
+	return <C extends FileCall>(...call: C) => executeFile(call, { host, cwd });
 }

@@ -26,16 +26,14 @@ export interface WebSearchItem {
 	snippet?: string;
 }
 
-export type WebFetchErrorCode =
-	| "CONFIG_ERROR" | "INVALID_ARGUMENT" | "INVALID_URL" | "BLOCKED_ADDRESS" | "COOKIE_ERROR"
-	| "DNS_FAILED" | "CONNECTION_FAILED" | "TLS_FAILED"
-	| "TIMEOUT" | "ABORTED" | "TOO_MANY_REDIRECTS" | "HTTP_ERROR"
-	| "RESPONSE_TOO_LARGE" | "UNSUPPORTED_CONTENT_TYPE" | "CONVERSION_FAILED" | "ANCHOR_NOT_FOUND";
-
-export type WebSearchErrorCode =
+type WebErrorCode =
 	| "INVALID_ARGUMENT" | "CONFIG_ERROR" | "DNS_FAILED" | "CONNECTION_FAILED" | "TLS_FAILED"
-	| "TIMEOUT" | "ABORTED" | "HTTP_ERROR" | "RESPONSE_TOO_LARGE" | "UNSUPPORTED_CONTENT_TYPE"
-	| "QUOTA_EXHAUSTED" | "RATE_LIMITED" | "NO_PROVIDER_AVAILABLE" | "PARSE_FAILED";
+	| "TIMEOUT" | "ABORTED" | "HTTP_ERROR" | "RESPONSE_TOO_LARGE" | "UNSUPPORTED_CONTENT_TYPE";
+
+export type WebFetchErrorCode = WebErrorCode
+	| "INVALID_URL" | "BLOCKED_ADDRESS" | "COOKIE_ERROR" | "TOO_MANY_REDIRECTS" | "CONVERSION_FAILED" | "ANCHOR_NOT_FOUND";
+
+export type WebSearchErrorCode = WebErrorCode | "QUOTA_EXHAUSTED" | "RATE_LIMITED" | "NO_PROVIDER_AVAILABLE" | "PARSE_FAILED";
 
 export interface WebFetchFailureDetails {
 	status: "failed";
@@ -104,7 +102,7 @@ export interface WebFetchOmission {
 		| "video_not_returned" | "audio_not_returned" | "iframe_not_fetched" | "invalid_or_limited" | "client_rendered";
 }
 
-export interface WebFetchProgressDetails {
+interface WebFetchProgressDetails {
 	status: "progress";
 	phase: "requesting" | "redirecting" | "downloading" | "converting";
 	http_status?: number;
@@ -128,7 +126,7 @@ export interface WebFetchMedia {
 	mimeType: string;
 }
 
-export interface WebSearchProgressDetails {
+interface WebSearchProgressDetails {
 	status: "progress";
 	phase: "requesting" | "downloading" | "parsing";
 	received_bytes?: number;
@@ -153,7 +151,7 @@ export interface WebSearchSuccessDetails {
 	attempts: WebSearchProviderAttempt[];
 }
 
-export interface WebSearchFailureDetails {
+interface WebSearchFailureDetails {
 	status: "failed";
 	error: { code: WebSearchErrorCode; message: string };
 	query?: string;

@@ -1,7 +1,6 @@
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { pathToFileUri } from "../../../../../src/harness/workspace/lsp/protocol/uri.ts";
-import { deferred } from "../../../../helpers/async.ts";
 import { createManager, createFakeServer, createProtocolServer, createWorkspaceSymbolServer, prepareSymbolSearch, send, useTransportFixture } from "./fixtures.ts";
 
 const transport = useTransportFixture();
@@ -12,7 +11,7 @@ const targetSymbol = () => ({ name: "target", kind: 12, location: {
 
 describe("LSP 查询与连接生命周期", () => {
 	it("取消 grep 不阻塞 reload，下一次搜索使用新连接", async () => {
-		const entered = deferred<void>();
+		const entered = Promise.withResolvers<void>();
 		const fake = await createProtocolServer(transport, {
 			capabilities: { workspaceSymbolProvider: { resolveProvider: true } },
 			routes: {
@@ -42,8 +41,8 @@ describe("LSP 查询与连接生命周期", () => {
 	});
 
 	it("取消 grep 不等待或中断共享的服务器预热", async () => {
-		const entered = deferred<void>();
-		const release = deferred<void>();
+		const entered = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
 		const fake = await createFakeServer(transport, async (message, socket) => {
 			if (message.method === "initialize") {
 				entered.resolve();
@@ -65,8 +64,8 @@ describe("LSP 查询与连接生命周期", () => {
 	});
 
 	it("长查询不被空闲回收，空闲关闭后搜索可重新启动服务", async () => {
-		const entered = deferred<void>();
-		const release = deferred<void>();
+		const entered = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
 		const fake = await createWorkspaceSymbolServer(transport, async (message, socket) => {
 			entered.resolve();
 			await release.promise;

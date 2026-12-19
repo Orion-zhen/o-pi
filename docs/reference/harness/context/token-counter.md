@@ -7,12 +7,11 @@
 ## 接口
 
 ```ts
-countTextTokens(text, scope)
 countContentTokens(content, scope)
 countTextTokensSync(text, scope)
 ```
 
-`scope` 可包含 `modelId` 和 `baseUrl`。模型编码按 `modelId` 匹配，不根据提供方名称或兼容协议推断。
+两个接口都按 `scope.modelId` 匹配编码，不根据提供方名称或兼容协议推断。异步接口还需要 `signal`，可传入 `baseUrl`。
 
 异步计数保留本机或私网服务的 `/tokenize`、`/v1/tokenize` 探测，单次超时 350ms。该地址全部失败后，在当前进程中标记不可用，再使用本地计数。公网地址直接使用本地计数。
 
@@ -22,9 +21,8 @@ countTextTokensSync(text, scope)
 
 复用 `gpt-tokenizer` 自带的模型映射与编码数据。BPE 模块首次使用时加载，后续复用，不额外下载词表或模型权重。
 
-| 模型或来源 | 方法 | 置信度 |
+| 模型 | 编码 | 置信度 |
 | --- | --- | --- |
-| 本机或私网计数服务 | 服务返回值 | high |
 | 库中已知的 GPT-4o、GPT-4.1、GPT-5、o 系列等 | `o200k_base` | high |
 | 库中已知的 GPT-4、GPT-3.5 等 | `cl100k_base` | high |
 | 库中已知的 GPT-OSS | `o200k_harmony` | high |
@@ -36,4 +34,4 @@ countTextTokensSync(text, scope)
 
 ## 返回值
 
-文本计数返回 `tokens`、`confidence` 和 `method`。本地服务计数使用 `remote_tokenize`，离线估算使用对应的 BPE 编码名。`countContentTokens` 直接返回文本和图片的词元总数。
+`countContentTokens` 返回文本和图片的词元总数。`countTextTokensSync` 返回文本词元数 `tokens` 和低置信度标记 `lowConfidence`，供裁剪时判断是否值得放弃缓存。

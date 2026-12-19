@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentToolResult, ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { AgentEvent, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { SessionEntry } from "./history/types.ts";
 
 export interface SessionStartEvent {
@@ -21,8 +21,8 @@ export type AgentSessionEvent =
 	| { type: "branch_summary_start" }
 	| { type: "compaction_start"; reason: "manual" | "threshold" | "overflow" }
 	| { type: "entry_appended"; entry: SessionEntry }
-	| { type: "session_info_changed"; name: string | undefined }
-	| { type: "thinking_level_changed"; level: ThinkingLevel }
+	| { type: "session_info_changed" }
+	| { type: "thinking_level_changed" }
 	| {
 			type: "compaction_end";
 			reason: "manual" | "threshold" | "overflow";

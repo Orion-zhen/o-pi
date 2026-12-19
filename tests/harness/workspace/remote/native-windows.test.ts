@@ -15,7 +15,7 @@ it.runIf(process.platform === "win32" && target)("原生 Windows OpenSSH 通过�
 	const files = new RemoteFileTools(ws.worker, () => loadLspConfigResult(ws.configProject));
 	try {
 		const result = await files.execute(["write", { path: file, content: "中文\n" }], {
-			sessionId: "windows", pathAccess: { mounts: [], managedSchemes: [] }, config: await fileConfig(),
+			pathAccess: { mounts: [], managedSchemes: [] }, config: await fileConfig(),
 		});
 		expect(result).toMatchObject({ status: "written" });
 		const { value, bytes } = await ws.worker.collect(["bash", `cat ${file}`, []], 100);

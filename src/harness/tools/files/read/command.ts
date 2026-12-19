@@ -59,11 +59,9 @@ export async function readFile(
 	const result = await readContent(file, loaded.value, selection, context);
 	if (isFailed(result)) return result;
 	remember(loaded.value);
-	if (visibility.value.ignored) {
-		result.ignored = true;
-		result.ignore_source = basename(visibility.value.source);
-	}
-	return result;
+	return visibility.value.ignored
+		? { ...result, ignored: true, ignore_source: basename(visibility.value.source) }
+		: result;
 }
 
 async function readContent(

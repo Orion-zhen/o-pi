@@ -6,13 +6,13 @@ import type { useGui } from "./use-gui.ts";
 
 type Gui = ReturnType<typeof useGui>;
 export function useConversation({ connection, session, startupError, navigation }: Gui, location: { sessionId: string; entryId: string } | undefined) {
-	const waiting = connection.navigating || connection.status === "connecting" || connection.status === "disconnected";
+	const waiting = !connection.connected || connection.navigating;
 	const visible = waiting && session?.state === "ready" ? null : session;
 	const history = visible?.snapshot;
 	const target = location && location.sessionId === history?.sessionId ? location.entryId : undefined;
 	const located = useMemo(() => history && locateTranscript(history, target), [history?.entries, history?.contextEntryIds, target]);
 	if (visible && visible.state !== "loading" && located) return { ...visible, located, entryId: target };
-	const empty = !waiting && connection.connected && !session;
+	const empty = !waiting && !session;
 	const error = empty ? startupError : null;
 	const chooseWorkspace = empty && navigation.workspaceRoot !== "";
 	return { state: "placeholder" as const, snapshot: null, view: visible?.view, entryId: target, located: null,

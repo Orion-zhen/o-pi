@@ -21,6 +21,10 @@ export function recordSkippedFile(stats: GrepSkipCounts, error: FsError): boolea
 	}
 }
 
+export function skippedCount(skipped: GrepSkippedFiles | undefined) {
+	return skipped && Object.values(skipped).reduce((sum, count) => sum + (count ?? 0), 0);
+}
+
 export function compactGrepSkippedFiles(counts: GrepSkipCounts): GrepSkippedFiles {
 	return Object.fromEntries(Object.entries(counts).filter(([, count]) => count > 0));
 }

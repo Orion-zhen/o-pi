@@ -281,7 +281,7 @@ export class HostSession {
 				case "subagentTranscript": return subagents.read(query.runId, query.offset, this.interactive?.runtime.session.modelRuntime);
 				case "image": return payloads.image(query.id);
 				case "toolOutput": return payloads.toolOutput(query.id);
-				default: return requireInteractive(loaded).query(query);
+				default: return requireInteractive(loaded).query(query, client.host.exportHtml);
 			}
 		});
 	}

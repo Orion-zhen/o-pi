@@ -3,12 +3,8 @@ import type { EntryWriter } from "../../session/contracts.ts";
 import type { ToolCallEvent, ToolResultEvent, ToolExecutionEndEvent } from "../../session/events.ts";
 import type { ToolContext } from "../../session/tools/context.ts";
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
-import { findParameters } from "./find/schema.ts";
-import { grepParameters } from "./grep/schema.ts";
-import { readParameters } from "./read/schema.ts";
+import { fileParameters } from "./schema.ts";
 import { readOutputSchema } from "./output/read-output.ts";
-import { writeParameters } from "./write/schema.ts";
-import { editParameters } from "./edit/schema.ts";
 import type { FileMutation } from "./workspace/local-tools.ts";
 import { presentFileResult } from "./output/present.ts";
 import type { FileCall } from "./workspace/calls.ts";
@@ -47,79 +43,49 @@ export function createFileTools(registerTool: RegisterWorkspaceTool, append: Ent
 		return presentFileResult<C[0]>(call[0], result, modelId);
 	}
 
-	registerTool({
-		tool: {
-			name: "find",
-			label: "find",
-			description: "Fuzzy-search file and directory paths.",
-			parameters: findParameters,
-			outputSchema: findOutputSchema,
-			annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				return runFileTool(ctx, signal, ["find", params]);
-			},
-		},
-		repair: { singleStringField: "query", shape: "search" },
-		telemetry: findTelemetry,
-	});
+	function definition<K extends keyof typeof fileParameters>(name: K, description: string) {
+		return { name, label: name, description, parameters: fileParameters[name] };
+	}
 
+	const searchRepair = { singleStringField: "query", shape: "search" } as const;
+	const searchHints = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 	registerTool({
 		tool: {
-			name: "grep",
-			label: "grep",
-			description: "Search texts in the codebase.",
-			parameters: grepParameters,
-			outputSchema: grepOutputSchema,
-			annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				return runFileTool(ctx, signal, ["grep", params]);
-			},
+			...definition("find", "Fuzzy-search file and directory paths."),
+			outputSchema: findOutputSchema, annotations: searchHints,
+			execute: (_id, params, signal, _update, ctx) => runFileTool(ctx, signal, ["find", params]),
 		},
-		repair: { singleStringField: "query", shape: "search" },
-		telemetry: grepTelemetry,
+		repair: searchRepair, telemetry: findTelemetry,
 	});
-
 	registerTool({
 		tool: {
-			name: "read",
-			label: "read",
-			description: "Read one text, image or PDF file.",
-			parameters: readParameters,
+			...definition("grep", "Search texts in the codebase."),
+			outputSchema: grepOutputSchema, annotations: searchHints,
+			execute: (_id, params, signal, _update, ctx) => runFileTool(ctx, signal, ["grep", params]),
+		},
+		repair: searchRepair, telemetry: grepTelemetry,
+	});
+	registerTool({
+		tool: {
+			...definition("read", "Read one text, image or PDF file."),
 			outputSchema: readOutputSchema,
-			async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-				return runFileTool(ctx, signal, ["read", params]);
-			},
+			execute: (_id, params, signal, _update, ctx) => runFileTool(ctx, signal, ["read", params]),
 		},
-		repair: { singleStringField: "path", shape: "filePath" },
-		telemetry: readTelemetry,
+		repair: { singleStringField: "path", shape: "filePath" }, telemetry: readTelemetry,
 	});
-
-	registerTool<typeof writeParameters, ToolOutcome<WriteSuccess> | MutationProgressDetails>({
+	registerTool<typeof fileParameters.write, ToolOutcome<WriteSuccess> | MutationProgressDetails>({
 		tool: {
-			name: "write",
-			label: "write",
-			description: "Create or overwrite one whole file.",
-			parameters: writeParameters,
-			async execute(toolCallId, params, signal, onUpdate, ctx) {
-				return runFileTool(ctx, signal, ["write", params], fileMutation(toolCallId, onUpdate));
-			},
+			...definition("write", "Create or overwrite one whole file."),
+			execute: (id, params, signal, update, ctx) => runFileTool(ctx, signal, ["write", params], fileMutation(id, update)),
 		},
-		repair: { shape: "write" },
-		telemetry: writeTelemetry,
+		repair: { shape: "write" }, telemetry: writeTelemetry,
 	});
-
-	registerTool<typeof editParameters, ToolOutcome<EditSuccess> | MutationProgressDetails>({
+	registerTool<typeof fileParameters.edit, ToolOutcome<EditSuccess> | MutationProgressDetails>({
 		tool: {
-			name: "edit",
-			label: "edit",
-			description: "Edit one previously read or written file with exact replacements.",
-			parameters: editParameters,
-			async execute(toolCallId, params, signal, onUpdate, ctx) {
-				return runFileTool(ctx, signal, ["edit", params], fileMutation(toolCallId, onUpdate));
-			},
+			...definition("edit", "Edit one previously read or written file with exact replacements."),
+			execute: (id, params, signal, update, ctx) => runFileTool(ctx, signal, ["edit", params], fileMutation(id, update)),
 		},
-		repair: { shape: "edit" },
-		telemetry: editTelemetry,
+		repair: { shape: "edit" }, telemetry: editTelemetry,
 	});
 
 	const nestedShells = new Map<string, { parent: string; done: PromiseWithResolvers<void> }>();
@@ -128,7 +94,7 @@ export function createFileTools(registerTool: RegisterWorkspaceTool, append: Ent
 			const branch = ctx.sessionManager.getBranch();
 			for (const [key, owner] of observationHosts) {
 				const observations = readPersistedObservations(branch, key);
-				if (observations) await owner.restoreSession(ctx.sessionManager.getSessionId(), observations);
+				if (observations) await owner.restoreSession(observations);
 			}
 		},
 
@@ -161,7 +127,7 @@ export function createFileTools(registerTool: RegisterWorkspaceTool, append: Ent
 				if (!saveObservations) return;
 				const branch = ctx.sessionManager.getBranch();
 				for (const [key, owner] of observationHosts) {
-					const observations = await owner.sessionObservations(ctx.sessionManager.getSessionId());
+					const observations = await owner.sessionObservations();
 					if (!observations.length || isDeepStrictEqual(observations, readPersistedObservations(branch, key))) continue;
 					append(key, { observations });
 				}

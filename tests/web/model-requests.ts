@@ -26,10 +26,16 @@ for (const [baseUrl, expected] of [
 	const stream = streamSessionModel(models, { ...model, baseUrl }, { messages: [{ role: "user", content: "test", timestamp: 0 }] },
 		{ maxRetries: 0, timeoutMs: baseUrl.endsWith("/timeout") ? 300 : 3000, signal: controller.signal });
 	for await (const event of stream) {
-		if (event.type === "text_delta" && expected === "aborted") controller.abort();
+		if (event.type !== "text_delta") continue;
+		if (baseUrl.endsWith("/drop")) process.stdout.write(event.delta);
+		if (expected === "aborted") controller.abort();
 	}
 	const result = await stream.result();
 	assert.equal(result.stopReason, expected, baseUrl);
 	if (baseUrl.endsWith("/timeout")) assert.match(result.errorMessage ?? "", /timed out/i);
-	if (baseUrl.endsWith("/drop")) assert.equal(result.content[0]?.type, "text");
+	if (baseUrl.endsWith("/drop")) {
+		const [first] = result.content;
+		assert.equal(first?.type, "text");
+		assert.equal(first.text, "first");
+	}
 }

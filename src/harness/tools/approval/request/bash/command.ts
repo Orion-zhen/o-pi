@@ -92,7 +92,7 @@ function successfulCdTarget(raw: CommandFacts, context: BashAnalysisContext, exa
 	return joinDirectories(directories);
 }
 
-export function temporaryPathAssignment(node: SyntaxNode, context: BashAnalysisContext): ResolvedShellValue | undefined {
+function temporaryPathAssignment(node: SyntaxNode, context: BashAnalysisContext): ResolvedShellValue | undefined {
 	if (node.type === "string") {
 		const child = singleValue(node.namedChildren);
 		return child?.type === "command_substitution" && node.text === `"${child.text}"`

@@ -11,6 +11,13 @@ function editable(server: McpServerDraft | undefined) {
 	return server;
 }
 
+function loadForm(content: string) {
+	const saved = savedMcpSource(content);
+	const editor = mcpForm(saved);
+	if (editor.mode !== "form") throw new Error("表单未加载");
+	return { saved, editor };
+}
+
 it("编辑、复制、删除服务保留凭据、未知字段与全局选项", () => {
 	const original = {
 		autoEnableCodemode: false, id: "global", extra: { untouched: true },
@@ -20,9 +27,7 @@ it("编辑、复制、删除服务保留凭据、未知字段与全局选项", (
 		},
 	};
 	const content = JSON.stringify(original);
-	const saved = savedMcpSource(content);
-	const editor = mcpForm(saved);
-	if (editor.mode !== "form") throw new Error("表单未加载");
+	const { saved, editor } = loadForm(content);
 	const draft = editor.draft;
 	const server = draft.servers[0];
 	if (!server) throw new Error("服务未加载");
@@ -40,9 +45,7 @@ it("编辑、复制、删除服务保留凭据、未知字段与全局选项", (
 });
 
 it("复制与编辑中间态保留重复行，不能序列化时仍有未保存修改", () => {
-	const saved = savedMcpSource('{"mcpServers":{"one":{"command":"node","env":{"KEY":"value"}}}}');
-	const editor = mcpForm(saved);
-	if (editor.mode !== "form") throw new Error("表单未加载");
+	const { saved, editor } = loadForm('{"mcpServers":{"one":{"command":"node","env":{"KEY":"value"}}}}');
 	const server = editable(editor.draft.servers[0]);
 	if (!server.maps.env) throw new Error("服务未加载");
 	const repeated = { ...server, maps: { ...server.maps, env: [...server.maps.env, { id: mcpId(), key: "KEY", value: "value" }] } };
@@ -58,9 +61,7 @@ it("复制与编辑中间态保留重复行，不能序列化时仍有未保存�
 
 it("请求超时改回默认值后保留原文，无需保存", () => {
 	const content = '{ "mcpServers": { "one": { "command": "node" } } }';
-	const saved = savedMcpSource(content);
-	const editor = mcpForm(saved);
-	if (editor.mode !== "form") throw new Error("表单未加载");
+	const { saved, editor } = loadForm(content);
 	const server = editable(editor.draft.servers[0]);
 	const timeout = DEFAULT_MCP_TIMEOUT_SECONDS + 1;
 	const changed = { ...editor, draft: { ...editor.draft, servers: [{ ...server, config: { ...server.config, timeout } }] } };
@@ -96,9 +97,7 @@ it("新增服务自动避开等价名称，手动改名冲突时表单与源码�
 
 it("调整工具规则顺序需要保存，表单回写保留规则优先级", () => {
 	const content = '{"mcpServers":{"tools":{"command":"node","exposure":"codemode-deferred","toolExposure":{"get_*":"deferred","*":"hidden","get_one":"direct"}}}}';
-	const saved = savedMcpSource(content);
-	const editor = mcpForm(saved);
-	if (editor.mode !== "form") throw new Error("表单未加载");
+	const { saved, editor } = loadForm(content);
 	const server = editable(editor.draft.servers[0]);
 	if (!server.maps.toolExposure) throw new Error("规则未加载");
 	const reordered = { ...server, maps: { ...server.maps, toolExposure: [...server.maps.toolExposure].reverse() } };
@@ -116,9 +115,7 @@ it("服务和工具规则的 codemode 别名等价，修改无关字段保留原
 	const alias = "codemode-deferred";
 	const config = { command: "node", exposure: alias, toolExposure: { "*": alias } };
 	const content = JSON.stringify({ mcpServers: { tools: config } });
-	const saved = savedMcpSource(content);
-	const editor = mcpForm(saved);
-	if (editor.mode !== "form") throw new Error("表单未加载");
+	const { saved, editor } = loadForm(content);
 	const update = (value: object) => mcpEditorContent({ ...editor, draft: createMcpDraft({ mcpServers: { tools: value } }) }, saved);
 	expect(update({ command: "node", toolExposure: { "*": "codemode" } })).toBe(content);
 	expect(parseMcpConfig(update({ ...config, enabled: false }) ?? "").mcpServers?.tools).toEqual({ ...config, enabled: false });

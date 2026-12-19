@@ -21,6 +21,7 @@ export interface DesktopBridge extends Pick<GuiConnection, "send" | "query"> {
 	prepareDrop(cwd: string, files: File[]): Promise<DesktopDrop>;
 	markRead(sessionId: string, completedAt: number): void;
 	chooseDirectory(): Promise<string | null>;
+	exportSession(sessionId: string, format: "jsonl" | "html"): Promise<string | null>;
 	openExternal(url: string): Promise<void>;
 	openFile(cwd: string, path: string): Promise<void>;
 }

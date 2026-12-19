@@ -38,7 +38,7 @@ export class WorkspaceModels {
 	}
 
 	private buildProvider(id: string, config: ProviderConfig) {
-		const base = config.oauth === "radius" && config.baseUrl
+		const base = config.oauth === "radius"
 			? radiusProvider({ id, name: config.name ?? id, gateway: config.baseUrl.replace(/\/v1\/?$/u, "") })
 			: this.builtins.get(id);
 		return configuredProvider(id, config, base);
@@ -58,21 +58,26 @@ export class WorkspaceModels {
 	async reload() {
 		let config: ModelsConfig | undefined;
 		let error: string | undefined;
-		try { config = await loadModelsConfig(defaultModelsPath(this.agentDir)); }
+		const errors: string[] = [];
+		try { config = await loadModelsConfig(defaultModelsPath(this.agentDir), reason => errors.push(reason)); }
 		catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
-		this.config = config?.providers ?? {};
-		this.errors = [];
+		const providers = config?.providers ?? {};
 		const existing = this.collection.getProviders().map(provider => provider.id);
-		for (const id of new Set([...existing, ...this.builtins.keys(), ...Object.keys(this.config)])) {
-			const settings = this.config[id];
+		for (const id of new Set([...existing, ...this.builtins.keys(), ...Object.keys(providers)])) {
+			const settings = providers[id];
 			let provider = this.builtins.get(id);
 			if (settings) {
 				try { provider = this.buildProvider(id, settings); }
-				catch (cause) { this.errors.push(String(cause)); }
+				catch (cause) {
+					delete providers[id];
+					errors.push(String(cause));
+				}
 			}
 			if (provider) this.collection.setProvider(provider);
 			else this.collection.deleteProvider(id);
 		}
+		this.config = providers;
+		this.errors = errors;
 		this.publish(config, error);
 	}
 

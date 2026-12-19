@@ -6,6 +6,11 @@ import {
 	type ToolOutcome,
 } from "../../../../src/harness/tools/files/shared/result.ts";
 
+export function expectSuccess<T>(result: ToolOutcome<T>): T {
+	if (isFailed(result)) throw new Error(`${result.error.code}: ${result.error.message}`);
+	return result;
+}
+
 type ErrorBody = FailedResult["error"];
 export function expectFailure<T, C extends ErrorBody["code"]>(result: ToolOutcome<T>, code: C): FailedResult & { error: { code: C } };
 export function expectFailure<T>(result: ToolOutcome<T>, expected: Partial<ErrorBody>): FailedResult;

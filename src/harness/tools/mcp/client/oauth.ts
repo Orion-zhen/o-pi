@@ -140,7 +140,7 @@ export function createMcpAuthProvider(options: {
 	return createAuthProvider({ ...options, ...PI_CLIENT });
 }
 
-export interface McpSignInPrompt {
+interface McpSignInPrompt {
 	showAuthorizationUrl(url: URL): void;
 	promptForRedirectUrl(signal: AbortSignal): Promise<string | undefined>;
 }

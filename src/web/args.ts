@@ -11,7 +11,7 @@ interface WebOptions {
 
 function parsePort(value: string): number {
 	const port = Number(value);
-	if (!/^\d+$/.test(value) || !Number.isInteger(port) || port > 65535) {
+	if (!/^\d+$/.test(value) || port > 65535) {
 		throw new InvalidArgumentError("端口必须是 0-65535 的十进制整数。");
 	}
 	return port;

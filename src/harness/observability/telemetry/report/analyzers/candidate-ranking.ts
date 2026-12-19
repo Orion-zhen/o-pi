@@ -38,8 +38,8 @@ function levelStatistics(observed: CandidateObservationSet, level: CandidateLeve
 	const novelImmediate = novel.filter((item) => item.immediate).length;
 	const novelProductive = novel.filter((item) => item.productive).length;
 	const preProducers = new Set(candidateObservations.filter(item => item.pre_refinement).map(item => item.producer));
-	const abandoned = producerItems.filter((producer) => producer.next_search_index !== undefined
-		&& !preProducers.has(producer.producer)).length;
+	const refined = producerItems.filter(item => item.next_search_index !== undefined);
+	const abandoned = refined.filter(item => !preProducers.has(item.producer)).length;
 	return {
 		producer_calls: producerItems.length,
 		exposures: candidateObservations.length,
@@ -64,7 +64,7 @@ function levelStatistics(observed: CandidateObservationSet, level: CandidateLeve
 			prior_known_rate: ratio(candidateObservations.length - novel.length, candidateObservations.length),
 		},
 		search_abandonment: abandoned,
-		search_abandonment_rate: ratio(abandoned, producerItems.filter((item) => item.next_search_index !== undefined).length),
+		search_abandonment_rate: ratio(abandoned, refined.length),
 	};
 }
 
@@ -77,16 +77,19 @@ export function adoptionWindow(
 	const events = level === "file" ? attributions.map(item => item.file) : attributions.flatMap(item => item.region ?? []);
 	const grouped = Map.groupBy(new Set(events), event => event.producer);
 	const ranks = producers.map(producer => grouped.get(producer)?.map(item => item.candidate.rank) ?? []);
-	const reciprocalRanks = ranks.map((values) => 1 / values.reduce((minimum, rank) => Math.min(minimum, rank), Infinity));
+	const bestRanks = ranks.map(values => values.reduce((minimum, rank) => Math.min(minimum, rank), Infinity));
 	return {
 		lists: producers.length,
 		adopted_lists: grouped.size,
 		adoption_rate: ratio(grouped.size, producers.length),
 		unknown_lists: unknownLists,
-		hit_at_k: atRankingCutoffs((k) => hitAtK(k, ranks)),
+		hit_at_k: atRankingCutoffs(k => {
+			const converted = bestRanks.filter(rank => rank <= k).length;
+			return { lists: producers.length, converted_lists: converted, rate: ratio(converted, producers.length) };
+		}),
 		mrr: {
-			samples: reciprocalRanks.length,
-			value: ratio(reciprocalRanks.reduce((sum, value) => sum + value, 0), reciprocalRanks.length),
+			samples: producers.length,
+			value: ratio(bestRanks.reduce((sum, rank) => sum + 1 / rank, 0), producers.length),
 		},
 		ndcg_at_k: atRankingCutoffs((k) => ndcgAtK(k, ranks)),
 		retention_at_k: atRankingCutoffs((k) => {
@@ -96,44 +99,29 @@ export function adoptionWindow(
 	};
 }
 
-function ndcgAtK(
-	k: number,
-	ranksByProducer: readonly (readonly number[])[],
-) {
-	const values = ranksByProducer.map((ranks) => {
-		const dcg = ranks
-			.filter((rank) => rank <= k)
-			.reduce((sum, rank) => sum + discountedGain(rank), 0);
-		const ideal = Array.from(
-			{ length: Math.min(k, ranks.length) },
-			(_value, index) => discountedGain(index + 1),
-		).reduce((sum, value) => sum + value, 0);
-		return ratio(dcg, ideal);
-	});
-	return {
-		lists: ranksByProducer.length,
-		value: ratio(values.reduce((sum, value) => sum + value, 0), values.length),
-	};
+function ndcgAtK(k: number, ranksByProducer: readonly (readonly number[])[]) {
+	let total = 0;
+	for (const ranks of ranksByProducer) {
+		const dcg = ranks.reduce((sum, rank) => rank <= k ? sum + discountedGain(rank) : sum, 0);
+		const ideal = ranks.slice(0, k).reduce((sum, _, index) => sum + discountedGain(index + 1), 0);
+		total += ratio(dcg, ideal);
+	}
+	return { lists: ranksByProducer.length, value: ratio(total, ranksByProducer.length) };
 }
 
 function discountedGain(rank: number): number {
 	return 1 / Math.log2(rank + 1);
 }
 
-function hitAtK(k: number, ranks: readonly (readonly number[])[]) {
-	const converted = ranks.filter((values) => values.some((rank) => rank <= k)).length;
-	return { lists: ranks.length, converted_lists: converted, rate: ratio(converted, ranks.length) };
-}
-
 function statisticsBySource(
 	observed: CandidateObservationSet,
 	sourcesFor: (candidate: Candidate) => readonly string[],
 ) {
-	const candidates = observed.observations;
-	const names = [...new Set(candidates.flatMap((item) => sourcesFor(item.candidate)))].sort();
+	const candidates = observed.observations.map(({ candidate, productive }) => ({ sources: sourcesFor(candidate), productive }));
+	const names = [...new Set(candidates.flatMap(item => item.sources))].sort();
 	return Object.fromEntries(names.map((name) => {
-		const participation = candidates.filter((item) => sourcesFor(item.candidate).includes(name));
-		const exclusive = participation.filter((item) => sourcesFor(item.candidate).length === 1);
+		const participation = candidates.filter(item => item.sources.includes(name));
+		const exclusive = participation.filter(item => item.sources.length === 1);
 		const participationProductive = participation.filter((item) => item.productive).length;
 		const exclusiveProductive = exclusive.filter((item) => item.productive).length;
 		const redundant = participation.length - exclusive.length;

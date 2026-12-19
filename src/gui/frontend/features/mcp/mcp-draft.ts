@@ -5,8 +5,8 @@ const mcpMapFields = ["env", "headers", "toolExposure"] as const;
 export type McpMapField = typeof mcpMapFields[number];
 export const mcpAuthModes = ["auto", "bearer", "headers", "provider"] as const;
 export type McpAuthMode = typeof mcpAuthModes[number];
-export type McpPair = { id: number; key: string; value: unknown };
 export type McpArgument = { id: number; value: unknown };
+export type McpPair = McpArgument & { key: string };
 export type McpServerDraft = EditableMcpServer | { id: number; name: string; raw: unknown };
 export interface EditableMcpServer {
 	id: number;
@@ -20,6 +20,14 @@ export interface McpDraft { root: McpObject; servers: McpServerDraft[] }
 
 let nextId = 0;
 export function mcpId(): number { return nextId++; }
+
+export function setMcpField(config: McpObject, key: string, value: unknown): McpObject {
+	const next = { ...config, [key]: value };
+	if (value === undefined) delete next[key];
+	return next;
+}
+
+export const isAuthorization = (row: McpPair) => row.key.toLowerCase() === "authorization";
 
 export function createMcpServer(name: string, value: unknown, previous?: McpServerDraft): McpServerDraft {
 	const id = previous?.id ?? mcpId();
@@ -36,7 +44,7 @@ export function createMcpServer(name: string, value: unknown, previous?: McpServ
 		? config.args.map((value: unknown, index) => ({ id: original?.args?.[index]?.id ?? mcpId(), value }))
 		: undefined;
 	if (args) delete config.args;
-	const authorization = maps.headers?.find((row) => row.key.toLowerCase() === "authorization");
+	const authorization = maps.headers?.find(isAuthorization);
 	const bearer = typeof authorization?.value === "string" && authorization.value.startsWith("Bearer ");
 	const authMode = config.auth !== undefined ? "provider" : bearer ? "bearer" : maps.headers?.length ? "headers" : "auto";
 	return { id, name, config, authMode, maps, ...(args ? { args } : {}) };
@@ -111,24 +119,23 @@ export function changeMcpTransport(server: EditableMcpServer, remote: boolean): 
 	const config: McpObject = { ...server.config, type: remote ? "http" : "stdio" };
 	const maps = { ...server.maps };
 	for (const field of remote ? ["command", "args", "env", "cwd"] : ["url", "headers", "auth", "oauth"]) delete config[field];
-	if (remote) {
-		delete maps.env;
-		const next = { ...server, config: { ...config, url: "" }, maps, authMode: "auto" as const };
-		delete next.args;
-		return next;
-	}
-	delete maps.headers;
-	return { ...server, config: { ...config, command: "" }, maps, authMode: "auto" };
+	delete maps[remote ? "env" : "headers"];
+	config[remote ? "url" : "command"] = "";
+	const next: EditableMcpServer = { ...server, config, maps, authMode: "auto" };
+	if (remote) delete next.args;
+	return next;
 }
 
 export function remoteMcpTransport(config: McpObject): boolean {
-	return config.type === "http" || config.type === "streamable-http" || (config.type === undefined && "url" in config);
+	return config.type === "http" || config.type === "streamable-http" || (config.type === undefined && typeof config.url === "string");
 }
 
 export function mcpServerSummary(server: McpServerDraft): string {
 	if ("raw" in server) return "配置需要修复";
 	const { config } = server;
-	if (typeof config.url === "string") return URL.canParse(config.url) ? new URL(config.url).host : "未填写有效地址";
 	// 参数可能包含密钥，摘要只显示程序，不显示参数和 URL 路径。
+	if (remoteMcpTransport(config)) {
+		return typeof config.url === "string" && URL.canParse(config.url) ? new URL(config.url).host : "未填写有效地址";
+	}
 	return typeof config.command === "string" && config.command ? config.command : "未填写启动程序";
 }

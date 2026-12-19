@@ -138,8 +138,8 @@ export function App() {
 								{!connection.connected && <ToolbarIconButton label="重新连接" onClick={connection.reconnect}><RefreshCw /></ToolbarIconButton>}
 								{connection.connected && snapshot?.remoteDisconnected && <ToolbarIconButton label={`重新连接 ${protocol}`} disabled={!snapshot.canChangeSession}
 									onClick={() => void navigation.globalSend({ action: "workspace", path: snapshot.cwd }).catch(navigation.setError)}><RefreshCw /></ToolbarIconButton>}
-								{session ? <SessionActions key={`actions:${session.target.id}`} workspace={navigation} send={session.send} canSubmit={navigation.canSubmit}
-									canCopySession={gui.canCopySession} setPanel={panels.setPanel} notifications={gui.notifications} />
+								{session ? <SessionActions key={`actions:${session.target.id}`} workspace={navigation} session={session} canSubmit={navigation.canSubmit}
+									canCopySession={gui.canCopySession} openSystem={() => panels.openReport(session.query, "system")} setPanel={panels.setPanel} notifications={gui.notifications} />
 									: <ToolbarIconButton label="会话操作" disabled><Ellipsis /></ToolbarIconButton>}
 								<ToolbarIconButton
 									label={panels.sessionPanelOpen ? "收起会话信息" : "展开会话信息"}
@@ -184,7 +184,7 @@ export function App() {
 							}}>重新连接 {protocol}</Button>
 						</Feedback>}
 						{ready && <RegionBoundary scope="composer" key={ready.target.id}><Composer {...startup.composer}
-							gui={{ connected: connection.connected, canSubmit: navigation.canSubmit, workspaceMissing: navigation.workspaceMissing, setPanel: panels.setPanel, editor: editor.input, views: editor.views }}
+							gui={{ workspaceMissing: navigation.workspaceMissing, setPanel: panels.setPanel, editor: editor.input, views: editor.views }}
 							session={ready} contextCount={ready.located.contextCount} preferences={config.document?.state === "ready" ? config.document.value : undefined} onSubmit={transcript.followLatest} referenceVersion={editor.referenceVersion} /></RegionBoundary>}
 						</div>
 						<Notifications items={gui.notifications.items} dismiss={gui.notifications.dismiss}
@@ -205,11 +205,11 @@ export function App() {
 			</Sheet>
 			<AnimatePresence mode="wait">
 			{panel?.kind === "settings" ? <RegionBoundary scope="settings" inline={false} key="settings" onFailure={panels.closePanel}>
-				<SettingsDialog ref={panelContent} close={panels.closePanel} session={ready} guiConfig={config.document} dispatch={navigation.globalSend} globalQuery={navigation.globalQuery} disabled={!navigation.canChangeSession} connected={connection.connected} refreshGuiConfig={config.refresh} restoreFocus={restoreFocus} />
+				<SettingsDialog ref={panelContent} close={panels.closePanel} session={session} guiConfig={config.document} dispatch={navigation.globalSend} globalQuery={navigation.globalQuery} navigating={connection.navigating} connected={connection.connected} refreshGuiConfig={config.refresh} restoreFocus={restoreFocus} />
 			</RegionBoundary> : panel && session?.state === "ready" && (
 				<RegionBoundary scope="panel" inline={false} key={`${session.target.id}:${panel.kind}`} onFailure={panels.closePanel}><Panel
 					ref={panelContent} restoreFocus={restoreFocus} close={panels.closePanel}
-					panel={panel} snapshot={session.snapshot} send={session.send} canSubmit={navigation.canSubmit}
+					panel={panel} snapshot={session.snapshot} send={session.send} query={session.query} onUsage={panels.updateUsage} canSubmit={navigation.canSubmit}
 				/></RegionBoundary>
 			)}
 			</AnimatePresence>

@@ -1,0 +1,28 @@
+import type { ReactNode } from "react";
+import { SettingsExpandButton } from "@/forms/settings-controls.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
+import { Reveal } from "@/ui/motion/animated.tsx";
+
+export interface EntryState {
+	open: boolean;
+	setOpen: (open: boolean) => void;
+}
+
+export function ServiceEntry({ id, kind, open, setOpen, summary, status, actions, children }: EntryState & {
+	id: string; kind: "模型" | "服务"; summary: ReactNode; status?: ReactNode; actions: ReactNode; children: ReactNode;
+}) {
+	const model = kind === "模型";
+	return <Reveal {...(model && { layout: "position" })}><Collapsible open={open} onOpenChange={setOpen} asChild>
+		<article className={model ? "service-model" : "model-service"} aria-label={`${model ? "模型" : "模型服务"} ${id}`}>
+			<div className="service-item-heading">
+				<CollapsibleTrigger className="service-summary" aria-label={`编辑${kind} ${id}`}>{summary}</CollapsibleTrigger>
+				{status}
+				<div className="service-item-actions">
+					{actions}
+					<SettingsExpandButton open={open} kind={kind} label={id} />
+				</div>
+			</div>
+			<CollapsibleContent lazy>{children}</CollapsibleContent>
+		</article>
+	</Collapsible></Reveal>;
+}

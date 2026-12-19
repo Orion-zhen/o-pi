@@ -17,8 +17,9 @@ export function createDefaultTransport(
 	cwd: string,
 	authProvider: AuthProvider | undefined,
 ): McpTransport {
-	const { config, name } = entry;
-	if ("url" in config) {
+	if (entry.kind === "remote") throw new Error(`MCP server "${entry.name}" requires its workspace worker`);
+	const { kind, config, name } = entry;
+	if (kind === "http") {
 		const headers = resolveHeadersOrThrow(config.headers, `MCP server "${name}"`);
 		return new StreamableHttpTransport({
 			url: config.url,

@@ -1,7 +1,7 @@
 import { net, protocol } from "electron";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { fileResourceResponse } from "../../gui/backend/workspace/file-resource.ts";
+import { fileResourceResponse, isFileMethod } from "../../gui/backend/workspace/file-resource.ts";
 import type { BackendClient } from "../backend/client.ts";
 
 export const desktopEntryUrl = "opi://app/index.html";
@@ -12,6 +12,7 @@ export function installDesktopProtocol(directory: string, client: BackendClient)
 		const url = new URL(request.url);
 		if (url.hostname !== "app") return new Response("Forbidden", { status: 403 });
 		if (url.pathname === "/api/file") {
+			if (!isFileMethod(request.method)) return new Response(null, { status: 405 });
 			try {
 				const token = url.searchParams.get("token");
 				if (token === null) throw new Error("无效文件授权。");

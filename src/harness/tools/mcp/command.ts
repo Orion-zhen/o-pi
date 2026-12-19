@@ -64,7 +64,7 @@ async function manageMcp(servers: McpServer[], args: string, ui: McpContext["ui"
 	if (signal.aborted) return;
 	const candidates = candidatesFor(requested, action);
 	if (!candidates.length) {
-		ui.notify(name && !requested.length ? `No MCP server named "${name}".` : action === "reconnect" ? "No enabled MCP server to reconnect." : "No enabled MCP server uses OAuth. Only HTTP servers without an Authorization header do.", name ? "error" : "info");
+		ui.notify(name && !requested.length ? `No MCP server named "${name}".` : action === "reconnect" ? "No enabled MCP server to reconnect." : "No enabled MCP server uses OAuth. Only HTTP servers connected by the host without auth.provider or an Authorization header qualify.", name ? "error" : "info");
 		return;
 	}
 	const preferred = candidates.filter(({ server }) => {

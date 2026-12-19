@@ -15,7 +15,7 @@ export class WorkspaceSettings {
 	private readonly notifications = new Preferences<Notices>(definitions.notices);
 	get notices() { return this.notifications.global; }
 
-	constructor(private cwd: string, private trusted: boolean) { this.reload(); }
+	private constructor(private cwd: string, private trusted: boolean) { this.reload(); }
 
 	static async open(cwd: string, trust: ProjectTrust, signal: AbortSignal) {
 		const known = await trust.known(cwd);
@@ -39,9 +39,9 @@ export class WorkspaceSettings {
 	setDefaultModel(provider: string, model: string, level: ModelThinkingLevel) {
 		this.model.save([[["default_provider"], provider], [["default_model"], model], [["default_thinking_level"], level]]);
 	}
-	getCompactionSettings(model?: Pick<Model<string>, "id" | "provider">) {
+	getCompactionSettings(model: Pick<Model<string>, "id" | "provider">) {
 		const { enabled, reserve_tokens, keep_recent_tokens, model_overrides } = this.session.value.compaction;
-		const override = model && model_overrides[`${model.provider}/${model.id}`];
+		const override = model_overrides[`${model.provider}/${model.id}`];
 		return { enabled, reserveTokens: override?.reserve_tokens ?? reserve_tokens, keepRecentTokens: override?.keep_recent_tokens ?? keep_recent_tokens };
 	}
 	getRetrySettings() {

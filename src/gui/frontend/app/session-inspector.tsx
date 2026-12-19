@@ -1,8 +1,8 @@
 import { SubagentTranscript } from "./subagent-transcript.tsx";
-import { useId, useRef } from "react";
+import { useId, useRef, type Ref } from "react";
 import { Tabs } from "radix-ui";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import { fade } from "@/ui/motion/transitions.ts";
+import { fade, settle } from "@/ui/motion/transitions.ts";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
@@ -22,10 +22,23 @@ const tabs: { id: SessionTab; title: string }[] = [
 	{ id: "tree", title: "会话树" }, { id: "stats", title: "会话统计" }, { id: "telemetry", title: "遥测" },
 ];
 
-function ChildTab({ active, highlightId }: { active: boolean; highlightId: string }) {
+const collapsedLabel = { opacity: 0, clipPath: "inset(0 50%)" };
+
+function InspectorTab({ ref, id, title, active, highlightId, disabled }: {
+	ref?: Ref<HTMLButtonElement>;
+	id: ReturnType<typeof inspectorTab>;
+	title: string;
+	active: boolean;
+	highlightId: string;
+	disabled?: boolean;
+}) {
 	const present = useIsPresent();
-	return <Tabs.Trigger asChild value="child" disabled={!present} aria-hidden={!present} className="animated-background-target">
-		<motion.button {...fade}><AnimatedBackground active={active && present} layoutId={highlightId} />子会话</motion.button>
+	return <Tabs.Trigger asChild ref={ref} value={id} disabled={disabled || !present} aria-hidden={!present} className="animated-background-target">
+		<motion.button layout transition={settle}>
+			<AnimatedBackground active={active && present} layoutId={highlightId} />
+			<motion.span className="inline-block" layout="position" initial={collapsedLabel} animate={{ opacity: 1, clipPath: "inset(0 0%)" }}
+				exit={collapsedLabel} transition={{ ...fade.transition, layout: settle }}>{title}</motion.span>
+		</motion.button>
 	</Tabs.Trigger>;
 }
 
@@ -67,13 +80,11 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 	<motion.div ref={root} className="session-tabs" data-child-open={active === "child" && panels.sessionPanelOpen} {...animation} {...interaction}>
 		<div className="session-sidebar-header">
 			<Tabs.List data-focus-entry aria-label="会话信息" className="session-tab-list">
-				{tabs.map(({ id, title }) => <Tabs.Trigger key={id} value={id} disabled={offline && id !== "tree"} className="animated-background-target">
-					<AnimatedBackground active={active === id} layoutId={highlightId} />{title}
-				</Tabs.Trigger>)}
-				<AnimatePresence initial={false}>{panels.child && <ChildTab active={active === "child"} highlightId={highlightId} />}</AnimatePresence>
-				{!offline && workbench.preview && <Tabs.Trigger value="file" className="animated-background-target">
-					<AnimatedBackground active={active === "file"} layoutId={highlightId} />文件
-				</Tabs.Trigger>}
+				<AnimatePresence initial={false} mode="popLayout">
+					{tabs.map(({ id, title }) => <InspectorTab key={id} id={id} title={title} active={active === id} highlightId={highlightId} disabled={offline && id !== "tree"} />)}
+					{panels.child && <InspectorTab key="child" id="child" title="子会话" active={active === "child"} highlightId={highlightId} />}
+					{!offline && workbench.preview && <InspectorTab key="file" id="file" title="文件" active={active === "file"} highlightId={highlightId} />}
+				</AnimatePresence>
 			</Tabs.List>
 		</div>
 		<Tabs.Content value={sessionTab} forceMount asChild>

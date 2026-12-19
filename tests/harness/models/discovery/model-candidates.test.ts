@@ -1,19 +1,15 @@
 import { FileCredentials } from "../../../../src/harness/models/auth/credentials.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fixtureModels } from "../fixtures.ts";
+import { fixtureModels, saveModelService } from "../fixtures.ts";
 import { expect, it, vi } from "vitest";
 import { fetchModelCandidates } from "../../../../src/harness/models/discovery/fetch-candidates.ts";
-import { deferred } from "../../../helpers/async.ts";
 import { useModelServicesTestSetup } from "../test-support.ts";
 
 const connection = { api: "openai-completions", baseUrl: "https://models.test/v1" };
 const temp = useModelServicesTestSetup();
 async function setup(config: Record<string, unknown> = {}) {
-	const modelsPath = path.join(temp.path, "models.json");
-	await writeFile(modelsPath, JSON.stringify({ providers: { local: {
-		...connection, apiKey: "configured", ...config,
-	} } }), { mode: 0o600 });
+	await saveModelService(temp.path, { ...connection, apiKey: "configured", ...config }, "local");
 	return (await fixtureModels(temp.path)).collection;
 }
 
@@ -70,12 +66,15 @@ it.each([
 	[401, "auth-failed"], [404, "unsupported"], [429, "rate-limited"], [503, "server-error"], [400, "http-error"],
 ] as const)("HTTP %s 返回安全的连通性状态 %s，不读取错误正文", async (httpStatus, status) => {
 	const runtime = await setup();
-	const response = new Response("sk-secret upstream details", { status: httpStatus });
+	const cancel = vi.fn();
+	const response = new Response(new ReadableStream({
+		start(stream) { stream.enqueue(Buffer.from("sk-secret upstream details")); }, cancel,
+	}), { status: httpStatus });
 	vi.spyOn(globalThis, "fetch").mockResolvedValue(response);
 	const result = await fetchModelCandidates(runtime, "local", connection.api, new AbortController().signal);
 	expect(result).toMatchObject({ candidates: [], connection: { status, httpStatus, checkedAt: expect.any(Number), latencyMs: expect.any(Number) } });
 	expect(JSON.stringify(result)).not.toContain("sk-secret");
-	expect(response.bodyUsed).toBe(true);
+	expect(cancel).toHaveBeenCalledOnce();
 });
 
 it("空模型列表也表示已连接，HTML 页面不能确认连接", async () => {
@@ -128,7 +127,7 @@ it("探测超时返回超时状态", async () => {
 
 it("会话取消中止候选网络请求", async () => {
 	const runtime = await setup();
-	const started = deferred<void>();
+	const started = Promise.withResolvers<void>();
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => new Promise<Response>((_resolve, reject) => {
 		const signal = init?.signal;
 		if (!signal) throw new Error("缺少取消信号");

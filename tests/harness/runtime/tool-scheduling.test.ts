@@ -4,7 +4,6 @@ import { beforeEach, expect, it } from "vitest";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { isSubagentCard } from "../../../src/harness/tools/subagent/card.ts";
 import type { WorkspaceSession } from "../../../src/harness/session/workspace-session.ts";
-import { deferred } from "../../helpers/async.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import { configureModel } from "../../helpers/model-fixture.ts";
 import { startModelServer, type ModelRequest, type ModelResponse } from "../../helpers/model-server.ts";
@@ -33,7 +32,7 @@ it("重复暂停并恢复并行子代理，复用已完成结果和子会话中�
 	session.loadout.setActiveToolsByName(["subagent", "read"]);
 	for (const name of ["a", "b", "c"]) await writeFile(path.join(cwd, name), `content-${name}`);
 	let finished = 0, attempts = 0;
-	const releases = [deferred<ModelResponse>(), deferred<ModelResponse>()];
+	const releases = [Promise.withResolvers<ModelResponse>(), Promise.withResolvers<ModelResponse>()];
 	const results: string[] = [];
 	reply = request => {
 		const messages = JSON.stringify(request.messages);
@@ -46,7 +45,7 @@ it("重复暂停并恢复并行子代理，复用已完成结果和子会话中�
 		if (!messages.includes("content-a")) return { tool: "read", args: { path: "a" } };
 		return releases[attempts++]?.promise ?? { text: request.messages.filter(m => m.role === "tool").map(m => m.content).join(",") };
 	};
-	const fast = deferred<void>();
+	const fast = Promise.withResolvers<void>();
 	session.subscribe(event => {
 		if (event.type === "tool_execution_end" && !event.isError) fast.resolve();
 	});
@@ -108,7 +107,7 @@ it("重开会话后排队的子代理沿用委派选择，不重试已失败或�
 	const tasks = ["first", "second", "third"];
 	const tools: string[][] = [];
 	const seen: string[] = [];
-	const release = deferred<ModelResponse>();
+	const release = Promise.withResolvers<ModelResponse>();
 	reply = request => {
 		const content = JSON.stringify(request.messages.at(-1)?.content);
 		if (request.messages.at(-1)?.role === "tool") return { text: "done" };
@@ -138,7 +137,7 @@ it("重开会话后排队的子代理沿用委派选择，不重试已失败或�
 
 it("三名子代理同时请求模型，全部返回后才依次启动两条 Bash", async () => {
 	session.loadout.setActiveToolsByName(["subagent", "bash"]);
-	const release = deferred<ModelResponse>();
+	const release = Promise.withResolvers<ModelResponse>();
 	const commands: string[] = [];
 	let children = 0;
 	reply = request => {

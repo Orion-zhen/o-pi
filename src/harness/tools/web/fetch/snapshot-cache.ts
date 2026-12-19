@@ -1,12 +1,31 @@
 import type { WebFetchPage, WebFetchPdf } from "../content/types.ts";
+import type { WebFetchMode } from "../core/types.ts";
+import type { PrivateNetworkGrant } from "../network/private-network-grant.ts";
+import type { ValidatedUrl } from "../network/types.ts";
 
 const DEFAULT_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_MAX_ENTRIES = 32;
 const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
 
-type CachedResource = Omit<WebFetchPage, "directMedia"> | WebFetchPdf;
+export interface SnapshotKey {
+	url: string;
+	page: string;
+	pdf: string;
+}
+
+export function snapshotKeyFor(requested: ValidatedUrl, mode: Exclude<WebFetchMode, "image">, mediaEnabled: boolean, grant: PrivateNetworkGrant | undefined): SnapshotKey {
+	const access = grant ? `${grant.scope}:${grant.origin}` : "public";
+	const url = `${access}\0${requested.url}`;
+	return {
+		url,
+		page: `${url}\0${mode}:${mediaEnabled}:${mode === "source" ? "" : requested.fragment}`,
+		pdf: `${url}\0pdf:${requested.fragment}`,
+	};
+}
+
 interface Snapshot {
-	resource: CachedResource;
+	url: string;
+	resource: Omit<WebFetchPage, "directMedia"> | WebFetchPdf;
 	createdAt: number;
 	sizeBytes: number;
 }
@@ -15,25 +34,30 @@ export class SnapshotCache {
 	private readonly entries = new Map<string, Snapshot>();
 	private totalBytes = 0;
 
-	get(key: string): WebFetchPage | undefined {
-		const resource = this.getResource(key);
-		return resource !== undefined && "text" in resource ? resource : undefined;
+	get(key: SnapshotKey): WebFetchPage | WebFetchPdf | undefined {
+		const now = Date.now();
+		for (const [id, entry] of this.entries) {
+			if (now - entry.createdAt > DEFAULT_TTL_MS) this.remove(id, entry);
+		}
+		const id = this.entries.has(key.page) ? key.page : key.pdf;
+		const entry = this.entries.get(id);
+		if (entry === undefined) return undefined;
+		this.entries.delete(id);
+		this.entries.set(id, entry);
+		return entry.resource;
 	}
 
-	getPdf(key: string): WebFetchPdf | undefined {
-		const resource = this.getResource(key);
-		return resource !== undefined && "bytes" in resource ? resource : undefined;
-	}
-
-	set(key: string, value: WebFetchPage): boolean {
+	set(key: SnapshotKey, value: WebFetchPage): boolean {
 		const { directMedia: _media, ...page } = value;
 		return this.store(key, page, Buffer.byteLength(page.text, "utf8") + Buffer.byteLength(JSON.stringify(page.analysis), "utf8"));
 	}
 
-	setPdf(key: string, value: WebFetchPdf): boolean {
+	setPdf(key: SnapshotKey, value: WebFetchPdf, previous: WebFetchPdf | undefined): boolean {
+		const current = previous && this.entries.get(key.pdf);
+		if (previous && current?.resource !== previous) return false;
 		let size = value.bytes.byteLength;
 		for (const text of value.textPages.values()) size += Buffer.byteLength(text, "utf8");
-		return this.store(key, value, size);
+		return this.store(key, value, size, current?.createdAt);
 	}
 
 	clear(): void {
@@ -41,23 +65,15 @@ export class SnapshotCache {
 		this.totalBytes = 0;
 	}
 
-	private getResource(key: string): CachedResource | undefined {
-		const now = Date.now();
-		for (const [key, entry] of this.entries) {
-			if (now - entry.createdAt > DEFAULT_TTL_MS) this.remove(key, entry);
+	private store(key: SnapshotKey, resource: Snapshot["resource"], sizeBytes: number, createdAt = Date.now()): boolean {
+		const pdf = "bytes" in resource;
+		const id = pdf ? key.pdf : key.page;
+		for (const [otherId, entry] of this.entries) {
+			if (entry.url !== key.url) continue;
+			if (otherId === id || ("bytes" in entry.resource) !== pdf) this.remove(otherId, entry);
 		}
-		const entry = this.entries.get(key);
-		if (entry === undefined) return undefined;
-		this.entries.delete(key);
-		this.entries.set(key, entry);
-		return entry.resource;
-	}
-
-	private store(key: string, resource: CachedResource, sizeBytes: number): boolean {
-		if (sizeBytes > DEFAULT_MAX_BYTES) return false;
-		const existing = this.entries.get(key);
-		if (existing !== undefined) this.remove(key, existing);
-		this.entries.set(key, { resource, createdAt: Date.now(), sizeBytes });
+		if (sizeBytes > DEFAULT_MAX_BYTES || !pdf && resource.format === "image") return false;
+		this.entries.set(id, { url: key.url, resource, createdAt, sizeBytes });
 		this.totalBytes += sizeBytes;
 		for (const [oldestKey, entry] of this.entries) {
 			if (this.entries.size <= DEFAULT_MAX_ENTRIES && this.totalBytes <= DEFAULT_MAX_BYTES) break;

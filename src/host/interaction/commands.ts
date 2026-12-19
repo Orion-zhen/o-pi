@@ -5,8 +5,6 @@ import type { WorkspaceSession } from "../../harness/session/workspace-session.t
 import { fileSource, resourceSource } from "../../harness/workspace/resources/source.ts";
 import type { CommandInfo } from "../../protocol/session-snapshot.ts";
 
-type Item = { name: string; description?: string; argumentHint?: string };
-
 export function commandSignal(session: WorkspaceSession, signal: AbortSignal) {
 	const running = session.agent.signal;
 	return running ? AbortSignal.any([signal, running]) : signal;
@@ -14,8 +12,8 @@ export function commandSignal(session: WorkspaceSession, signal: AbortSignal) {
 
 export function listCommands(session: WorkspaceSession) {
 	const commands = new Map<string, CommandInfo>();
-	function add({ name, description, argumentHint }: Item, origin?: string) {
-		if (!commands.has(name)) commands.set(name, { name, description: description ?? "", ...(argumentHint && { argumentHint }), ...(origin && { origin }) });
+	function add({ name, description, argumentHint }: CommandInfo, origin?: string) {
+		if (!commands.has(name)) commands.set(name, { name, description, ...(argumentHint && { argumentHint }), ...(origin && { origin }) });
 	}
 	for (const item of session.bindings.commands) add(item);
 	for (const template of session.resources.prompts.values()) {

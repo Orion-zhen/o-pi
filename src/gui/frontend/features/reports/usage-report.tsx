@@ -29,11 +29,11 @@ export function UsageReport({ value, onRefresh, onUse, disabled }: {
 		if (creditId === undefined) { await onRefresh(); return; }
 		const requestId = requests.current.get(creditId) ?? crypto.randomUUID();
 		requests.current.set(creditId, requestId);
-		const { outcome, refreshed } = await onUse(creditId, requestId);
+		const { outcome, usage } = await onUse(creditId, requestId);
 		requests.current.delete(creditId);
 		return {
-			text: resetMessages[outcome] + (refreshed ? "" : " 用量刷新失败，请刷新后查看最新额度。"),
-			tone: refreshed && (outcome === "reset" || outcome === "already_redeemed") ? "success" : "warning",
+			text: resetMessages[outcome] + (usage ? "" : " 用量刷新失败，请刷新后查看最新额度。"),
+			tone: usage && (outcome === "reset" || outcome === "already_redeemed") ? "success" : "warning",
 		} as const;
 	});
 	const message = state.state === "succeeded" ? state.value : undefined;
@@ -50,7 +50,7 @@ export function UsageReport({ value, onRefresh, onUse, disabled }: {
 			{value !== "aborted" && <ReportStamp at={value.generatedAt} timeZone={value.timeZone} />}
 			<Button variant="outline" size="sm" disabled={resetAction.disabled} aria-busy={refreshing} onClick={() => run()}>
 				<RefreshCw aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
-				<Crossfade value={refreshing ? "刷新中…" : "刷新"} />
+				<Crossfade animateWidth value={refreshing ? "刷新中…" : "刷新"} />
 			</Button>
 		</div>
 	</div>;

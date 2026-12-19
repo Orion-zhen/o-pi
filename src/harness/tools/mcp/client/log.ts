@@ -13,12 +13,12 @@ function formatData(data: unknown): string {
 	}
 }
 
-export function formatMcpLogMessage(server: string, params: unknown, now: Date = new Date()): string {
+function formatMcpLogMessage(server: string, params: unknown): string {
 	const message = isRecord(params) ? params : { data: params };
 	const level = typeof message.level === "string" ? message.level : "info";
 	const logger = typeof message.logger === "string" && message.logger ? ` ${message.logger}:` : "";
 	const text = formatData(message.data).replace(/\r?\n/g, "\n    ");
-	return `${now.toISOString()} [${server}] ${level}${logger} ${text}\n`;
+	return `${new Date().toISOString()} [${server}] ${level}${logger} ${text}\n`;
 }
 
 export class McpServerLog {
@@ -48,10 +48,6 @@ export class McpServerLog {
 	}
 
 	private currentSize(): number {
-		try {
-			return statSync(this.path).size;
-		} catch {
-			return 0;
-		}
+		return statSync(this.path, { throwIfNoEntry: false })?.size ?? 0;
 	}
 }

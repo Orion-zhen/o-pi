@@ -1,6 +1,6 @@
 import { writeConfigs } from "../../helpers/configs.ts";
-import { openFixtureSession } from "./fixture-session.ts";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { openTestSession, type TestSession } from "../../helpers/session.ts";
+import { mkdir, readFile, rename, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getCacheWarmingRequestOptions, normalizeContext } from "@earendil-works/pi-ai";
 import { getApiProvider } from "@earendil-works/pi-ai/compat";
@@ -9,7 +9,6 @@ import { SessionManager } from "../../../src/harness/session/history/manager.ts"
 import { FileCredentials } from "../../../src/harness/models/auth/credentials.ts";
 import { defaultModelsPath } from "../../../src/harness/models/config/loader.ts";
 import type { WorkspaceSession } from "../../../src/harness/session/workspace-session.ts";
-import { deferred } from "../../helpers/async.ts";
 import { startModelServer, type ModelResponse } from "../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import { withInitialSession } from "../../../src/host/startup.ts";
@@ -21,14 +20,14 @@ let cwd: string;
 let first: ModelResponse | Promise<ModelResponse>;
 let authorization: (string | undefined)[];
 let session: WorkspaceSession;
-let runtime: Awaited<ReturnType<typeof openFixtureSession>> | undefined;
+let runtime: TestSession | undefined;
 async function close() {
 	const opened = runtime;
 	runtime = undefined;
 	await opened?.dispose();
 }
 async function attach(manager: SessionManager, signal = new AbortController().signal, selectTrust = async () => "仅本次不信任") {
-	runtime = await openFixtureSession(manager, signal, selectTrust);
+	runtime = await openTestSession(manager, { signal, select: selectTrust });
 	session = runtime.session;
 }
 
@@ -81,6 +80,23 @@ it("恢复时只为没有思考记录的分支应用默认等级，保留明确�
 	}
 });
 
+it("外部配置中单个服务损坏时仍可打开历史，用其他有效服务继续对话", async () => {
+	const history = SessionManager.create(cwd);
+	history.appendModelChange("broken", "m");
+	history.appendMessage({ role: "user", content: "原消息", timestamp: 1 });
+	await writeFile(defaultModelsPath(), JSON.stringify({ providers: {
+		broken: { oauth: "radius", apiKey: "secret-value" }, malformed: null,
+		fixture: { api: "openai-completions", apiKey: "fixture", baseUrl: server.url, models: [{ id: "patch" }] },
+	} }));
+	await open(SessionManager.open(history.getSessionFile()));
+	expect(session.model).toMatchObject({ provider: "fixture", id: "patch" });
+	expect(session.modelRuntime.getError()).toMatch(/broken.*baseUrl/);
+	expect(session.modelRuntime.getError()).toContain("malformed");
+	expect(session.modelRuntime.getError()).not.toContain("secret-value");
+	await session.prompt("继续");
+	expect(JSON.stringify(server.requests[0]?.messages)).toContain("原消息");
+});
+
 it("原生会话从 auth.json 解析用户密钥，并在下一轮读取轮换后的凭据", async () => {
 	const store = path.join(temp.path, "agent/auth.json");
 	await writeFile(store, JSON.stringify({ fixture: { type: "api_key", key: "${TOKEN}", env: { TOKEN: "stored" } } }));
@@ -92,7 +108,7 @@ it("原生会话从 auth.json 解析用户密钥，并在下一轮读取轮换�
 });
 
 it("选择初始模型等待凭据轮换时取消启动，不等待持锁会话结束", async () => {
-	const held = deferred<void>(), release = deferred<void>(), reading = deferred<void>();
+	const held = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), reading = Promise.withResolvers<void>();
 	const update = new FileCredentials(path.join(temp.path, "agent/auth.json")).modify("fixture", async () => {
 		held.resolve(); await release.promise;
 		return { type: "api_key", key: "rotated" };
@@ -146,7 +162,7 @@ it.each(["发送", "取回后取消"])("真实 read 执行期间排队，%s时�
 	session.loadout.setActiveToolsByName(["read"]);
 	await writeFile(path.join(cwd, "queue.txt"), "QUEUE_TOOL_RESULT");
 	first = { tool: "read", args: { path: "queue.txt" } };
-	const entered = deferred<void>(), release = deferred<void>();
+	const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
 	session.agent.subscribe(async event => {
 		if (event.type === "tool_execution_start") { entered.resolve(); await release.promise; }
 	});
@@ -177,11 +193,7 @@ it.each(["发送", "取回后取消"])("真实 read 执行期间排队，%s时�
 	expect(stored).toEqual(users.at(-1));
 });
 
-it.each([
-	{ api: "openai-completions", field: "max_completion_tokens", maxTokens: undefined },
-	{ api: "openai-completions", field: "max_tokens", maxTokens: 4096 },
-	{ api: "openai-responses", field: "max_output_tokens", maxTokens: undefined },
-] as const)("$api 保温预算跟随适配器的 $field，仅记录用量，关闭后不再请求", async ({ api, field, maxTokens }) => {
+async function openWarmSession(api = "openai-completions", field = "max_completion_tokens", maxTokens?: number) {
 	const manager = SessionManager.create(cwd);
 	await writeFile(defaultModelsPath(), JSON.stringify({ providers: { fixture: { api, apiKey: "fixture", baseUrl: server.url,
 		extraBody: { [field]: 800 }, models: [{ id: "patch", maxTokens, samplingParams: { [field]: 400 },
@@ -189,6 +201,66 @@ it.each([
 	first = { text: "answer", usage: { prompt_tokens: 1000000, completion_tokens: 1, total_tokens: 1000001 } };
 	await open(manager, "idle");
 	await session.prompt("warm this prefix");
+	return manager;
+}
+
+it("后台保温请求失败不记用量，下一次保温仍能成功", async () => {
+	const manager = await openWarmSession();
+	const stream = vi.spyOn(session.modelRuntime.collection, "streamSimple").mockImplementationOnce(() => { throw new Error("offline"); });
+	try {
+		await expect.poll(() => manager.getBranch().at(-1)?.type, { timeout: 5000 }).toBe("usage");
+		expect(stream).toHaveBeenCalledTimes(2);
+		expect(manager.getBranch().filter(entry => entry.type === "usage")).toHaveLength(1);
+		expect(session.cacheWarmingStatus.state).toBe("scheduled");
+	} finally { stream.mockRestore(); }
+});
+
+it("保温用量写入失败时通知停用，不发布用量，恢复文件后主对话可继续", async () => {
+	const manager = await openWarmSession();
+	const file = manager.getSessionFile();
+	const backup = `${file}.bak`;
+	let status: string | undefined;
+	const entries: string[] = [];
+	session.subscribe(event => {
+		if (event.type === "cache_warming_changed") status = session.cacheWarmingStatus.state;
+		if (event.type === "entry_appended") entries.push(event.entry.type);
+	});
+	await rename(file, backup);
+	await mkdir(file);
+	try {
+		await expect.poll(() => status, { timeout: 5000 }).toBe("inactive");
+		expect(session.cacheWarmingStatus.reason).toMatch(/usage.*failed/);
+		expect(entries).not.toContain("usage");
+		expect(manager.getBranch().at(-1)?.type).toBe("message");
+	} finally {
+		await rmdir(file);
+		await rename(backup, file);
+	}
+	await session.prompt("继续");
+	expect(session.getLastAssistantText()).toBe("done");
+	expect(server.requests).toHaveLength(3);
+});
+
+it("保温用量已写入后通知异常可诊断，不误报写入失败", async () => {
+	const manager = await openWarmSession();
+	const failure = new Error("usage listener failed");
+	const report = vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		session.subscribe(event => {
+			if (event.type === "entry_appended" && event.entry.type === "usage") throw failure;
+		});
+		await expect.poll(() => manager.getBranch().at(-1)?.type, { timeout: 5000 }).toBe("usage");
+		expect(report).toHaveBeenCalledWith(expect.stringMatching(/cache warming/i), failure);
+		expect(session.cacheWarmingStatus.reason).not.toMatch(/usage.*failed/);
+	} finally { report.mockRestore(); }
+});
+
+it.each([
+	{ api: "openai-completions", field: "max_completion_tokens", maxTokens: undefined },
+	{ api: "openai-completions", field: "max_tokens", maxTokens: 4096 },
+	{ api: "openai-responses", field: "max_output_tokens", maxTokens: undefined },
+] as const)("$api 保温预算跟随适配器的 $field，仅记录用量，关闭后不再请求", async ({ api, field, maxTokens }) => {
+	const manager = await openWarmSession(api, field, maxTokens);
 	await expect.poll(() => manager.getBranch().at(-1)?.type, { timeout: 5000 }).toBe("usage");
 	expect(server.requests).toHaveLength(2);
 	const [original, warmed] = server.requests;
@@ -243,8 +315,9 @@ it("继续时首个请求使用暂停期间切换的工具及对应指令", asyn
 	unsubscribe();
 	session.selection.set("codemode", true);
 	await session.resume();
-	expect(JSON.stringify(server.requests[1]?.messages)).toContain("<codemode>");
-	expect(session.selection.snapshot().modelTools).toEqual(["codemode"]);
+	const messages = server.requests[1]?.messages;
+	expect(JSON.stringify(messages)).toContain("<codemode>");
+	expect(messages?.find(message => "tools" in message)).toMatchObject({ role: "system", tools: [{ function: { name: "codemode" } }] });
 });
 
 it("生成最终回答时暂停，等回答完成后不再提供继续", async () => {
@@ -284,7 +357,7 @@ it("继续时保留用户在模型请求期间执行的 Bash 输出", async () =
 	await writeFile(path.join(cwd, "source"), "file-content");
 	await open(SessionManager.create(cwd));
 	session.loadout.setActiveToolsByName(["read"]);
-	const release = deferred<ModelResponse>();
+	const release = Promise.withResolvers<ModelResponse>();
 	first = release.promise;
 	const running = session.prompt("原任务");
 	try {
@@ -343,7 +416,7 @@ it.each([false, true])("重开后继续 edit 沿用暂停前读取的文件版�
 it("取消后等待 agent_end 的订阅者结算再关闭，重开只读到已完成的追加", async () => {
 	const manager = SessionManager.create(cwd);
 	await open(manager);
-	const ended = deferred<void>(), release = deferred<void>(), streaming = deferred<string>();
+	const ended = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), streaming = Promise.withResolvers<string>();
 	first = { text: "", chunks: ["first", "second", "third"], intervalMs: 100 };
 	session.agent.subscribe(async event => {
 		if (event.type === "message_update") streaming.resolve(await session.readSystemPrompt());
@@ -365,6 +438,8 @@ it.each([true, false])("信任=%s 时按作用域读取指令和技能，项目�
 	await mkdir(path.join(agentDir, "skills", "personal"), { recursive: true });
 	await mkdir(path.join(project, "skills", "workspace"), { recursive: true });
 	await mkdir(path.join(agentDir, "agents"));
+	await writeFile(path.join(agentDir, "skills/manual.md"), "---\nname: manual\ndescription: MANUAL_ONLY\ndisable-model-invocation: true\n---\nbody");
+	await writeFile(path.join(agentDir, "skills/workspace.md"), "---\nname: workspace\ndescription: USER_FALLBACK\n---\nbody");
 	await writeFile(path.join(agentDir, "skills/personal/SKILL.md"), "---\nname: personal\ndescription: PERSONAL_SKILL\n---\nbody");
 	await writeFile(path.join(project, "skills/workspace/SKILL.md"), "---\nname: workspace\ndescription: WORKSPACE_SKILL\n---\nbody");
 	await writeFile(path.join(agentDir, "agents/helper.md"), "---\nname: helper\ndescription: PERSONAL_AGENT\ntools: read\n---\nbody");
@@ -390,7 +465,9 @@ it.each([true, false])("信任=%s 时按作用域读取指令和技能，项目�
 	expect(server.requests[0]?.model).toBe(trusted ? "flat" : "patch");
 	expect(server.requests[0]?.messages[0]?.content).toBe(preview);
 	for (const text of ["PERSONAL_SKILL", "PERSONAL_AGENT", "WORKSPACE_INSTRUCTION", trusted ? "WORKSPACE_ROLE" : "PERSONAL_ROLE", trusted ? "WORKSPACE_APPEND" : "PERSONAL_APPEND"]) expect(preview).toContain(text);
-	expect(preview.includes("WORKSPACE_SKILL")).toBe(trusted);
+	expect(preview).not.toContain("MANUAL_ONLY");
+	expect(preview).toContain(trusted ? "WORKSPACE_SKILL" : "USER_FALLBACK");
+	expect(preview).not.toContain(trusted ? "USER_FALLBACK" : "WORKSPACE_SKILL");
 	expect(preview).not.toContain(trusted ? "PERSONAL_ROLE" : "WORKSPACE_ROLE");
 	expect(preview).not.toContain(trusted ? "PERSONAL_APPEND" : "WORKSPACE_APPEND");
 });

@@ -1,9 +1,9 @@
 import { Type, type Static } from "typebox";
 import { diagnosticsSchema } from "../../../workspace/lsp/diagnostics/schema.ts";
 import type { EditAnchorCandidate, EditFormatCandidate } from "../shared/errors.ts";
-import type { editParameters } from "./schema.ts";
+import type { fileParameters } from "../schema.ts";
 
-export type EditParams = Static<typeof editParameters>;
+export type EditParams = Static<typeof fileParameters.edit>;
 export type EditReplacement = EditParams["edits"][number];
 export type EditNotFoundRecovery =
 	| { kind: "dependent"; afterEditIndex: number }
@@ -17,4 +17,3 @@ export const editResultSchema = Type.Object({
 	firstChangedLine: Type.Optional(Type.Number()), lsp: Type.Optional(Type.Object({ diagnostics: Type.Optional(diagnosticsSchema) })),
 });
 export type EditSuccess = Static<typeof editResultSchema>;
-export type EditPreviewSuccess = Pick<EditSuccess, "path" | "replacements" | "diff" | "firstChangedLine"> & { status: "preview" };

@@ -2,7 +2,6 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import { FileChangeType } from "vscode-languageserver-protocol";
 import { pathToFileUri } from "../../../../../src/harness/workspace/lsp/protocol/uri.ts";
-import { deferred } from "../../../../helpers/async.ts";
 import { configuredManager, createManager, createFakeServer, createProtocolServer, prepareSymbolSearch, send, tcpServer, useTransportFixture } from "./fixtures.ts";
 
 const transport = useTransportFixture();
@@ -31,10 +30,8 @@ it("并发读取共享同一工作区的连接，不同工作区独立，reload 
 
 it("写入项目配置只通知已启动且订阅此路径的服务器", async ({ signal }) => {
 	const workspaceRoot = transport.workspace;
-	const responses = deferred<void>();
-	const watched = deferred<void>();
-	const fake = await createProtocolServer(transport, {
-		onInitialized: (_, socket) => {
+	const fake = await createProtocolServer(transport, { routes: {
+		initialized: (_, socket) => {
 			send(socket, { id: 81, method: "workspace/configuration", params: { items: [{ section: "typescript.preferences" }] } });
 			send(socket, { id: 82, method: "client/registerCapability", params: { registrations: [{
 				id: "project-config", method: "workspace/didChangeWatchedFiles",
@@ -47,11 +44,7 @@ it("写入项目配置只通知已启动且订阅此路径的服务器", async (
 				}] },
 			}] } });
 		},
-		onMessage: () => {
-			if ([81, 82, 83, 84].every(id => fake.messages.some(m => !m.method && m.id === id))) responses.resolve();
-		},
-		routes: { "workspace/didChangeWatchedFiles": () => watched.resolve() },
-	});
+	} });
 	const preferences = { quoteStyle: "single" };
 	const manager = await configuredManager(transport, { diagnostics: { enabled: false }, servers: {
 		ts: { ...tcpServer(fake), settings: { typescript: { preferences } } },
@@ -61,15 +54,14 @@ it("写入项目配置只通知已启动且订阅此路径的服务器", async (
 	await manager.afterMutation(write);
 	expect(fake.connections).toBe(0);
 	await manager.prepareCodeAnalysis({ signal, root: workspaceRoot, paths: ["a.ts"] });
-	await responses.promise;
-	const response = (id: number) => fake.messages.find(m => m.id === id && !m.method);
-	expect(response(81)).toMatchObject({ result: [preferences] });
-	expect(response(82)).toMatchObject({ result: null });
-	expect(response(83)).toMatchObject({ error: { code: -32601 } });
-	expect(response(84)).toMatchObject({ error: { code: -32602 } });
+	await expect.poll(() => fake.messages).toEqual(expect.arrayContaining([
+		expect.objectContaining({ id: 81, result: [preferences] }),
+		expect.objectContaining({ id: 82, result: null }),
+		expect.objectContaining({ id: 83, error: expect.objectContaining({ code: -32601 }) }),
+		expect.objectContaining({ id: 84, error: expect.objectContaining({ code: -32602 }) }),
+	]));
 	await manager.afterMutationBatch([write, { ...write, filePath: path.join(workspaceRoot, "package.json") }]);
-	await watched.promise;
-	expect(fake.messages.find(m => m.method === "workspace/didChangeWatchedFiles")?.params).toEqual({
+	await expect.poll(() => fake.messages.find(m => m.method === "workspace/didChangeWatchedFiles")?.params).toEqual({
 		changes: [{ uri: pathToFileUri(filePath), type: FileChangeType.Changed }],
 	});
 });

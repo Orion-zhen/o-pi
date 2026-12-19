@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ShellLimits } from "../../../../src/harness/tools/shell/runtime/config.ts";
-import { runBash, useShellWorkspace } from "./fixture.ts";
+import { outputLog, runBash, useShellWorkspace } from "./fixture.ts";
 
 const temp = useShellWorkspace("o-pi-bash-output-");
 
@@ -17,8 +17,7 @@ describe("Bash 输出链路", () => {
 		const result = await readOutput(text);
 		expect(result.content).toMatch(/output=compacted\]\n下载 100% \[1 progress updates omitted\]\n重试\n\[same line repeated 2 more times\]\n\n\n完成\n$/);
 		expect(result.structuredContent).toMatchObject({ output: text, truncated: false });
-		if (!result.details.full_output_path) throw new Error("缺少日志");
-		expect(await readFile(result.details.full_output_path, "utf8")).toBe(text);
+		expect(await readFile(outputLog(result.details), "utf8")).toBe(text);
 	});
 
 	it.each([
@@ -37,8 +36,7 @@ describe("Bash 输出链路", () => {
 		expect(result.details).toMatchObject({ output_state: "capture_truncated", capture_complete: false, total_lines: 4_002 });
 		expect(result.content).toMatch(/开始\n[\s\S]*raw bytes outside preview[\s\S]*已完成\n$/);
 		expect(result.structuredContent).toMatchObject({ output: text, truncated: false });
-		if (!result.details.full_output_path) throw new Error("缺少日志");
-		expect(await readFile(result.details.full_output_path)).toEqual(Buffer.from(text).subarray(0, 1024));
+		expect(await readFile(outputLog(result.details))).toEqual(Buffer.from(text).subarray(0, 1024));
 	});
 
 	it("日志恰好写满时仍完整，超过一个字节就保留受限日志", async () => {
@@ -51,8 +49,7 @@ describe("Bash 输出链路", () => {
 		const over = await readOutput(prefix + "!", limits);
 		expect(over.details).toMatchObject({ output_state: "capture_truncated", capture_complete: false });
 		expect(over.structuredContent).toMatchObject({ output: prefix + "!", truncated: false });
-		if (!over.details.full_output_path) throw new Error("缺少日志");
-		expect(await readFile(over.details.full_output_path, "utf8")).toBe(prefix);
+		expect(await readFile(outputLog(over.details), "utf8")).toBe(prefix);
 	});
 
 	it("大 JSON 的模型摘要标明不完整，脚本单独保留 1 MiB 内的首尾", async () => {
@@ -68,8 +65,7 @@ describe("Bash 输出链路", () => {
 		expect(head && text.startsWith(head)).toBe(true);
 		expect(tail && text.endsWith(tail)).toBe(true);
 		expect(Buffer.byteLength(script.output)).toBeLessThanOrEqual(1024 * 1024);
-		if (!script.full_output_path) throw new Error("缺少日志");
-		expect(await readFile(script.full_output_path, "utf8")).toBe(text);
+		expect(await readFile(outputLog(script), "utf8")).toBe(text);
 	});
 
 	it("彩色测试报告去色后能完整展示，只有脚本截断时也保留日志", async () => {
@@ -77,8 +73,7 @@ describe("Bash 输出链路", () => {
 		const result = await readOutput(text, { success_output_bytes: 1024 * 1024 });
 		expect(result.content).toContain("output=complete]\nPASS test 0\n");
 		expect(result.content.endsWith("PASS test 49999\n")).toBe(true);
-		const log = result.structuredContent.full_output_path;
-		if (!log) throw new Error("缺少脚本日志");
+		const log = outputLog(result.structuredContent);
 		expect(result.structuredContent.truncated).toBe(true);
 		expect(result.details.full_output_path).toBe(log);
 		expect(await readFile(log, "utf8")).toBe(text);
@@ -89,8 +84,7 @@ describe("Bash 输出链路", () => {
 		const result = await readOutput(bytes);
 		expect(result.structuredContent.truncated).toBe(true);
 		expect(Buffer.byteLength(result.structuredContent.output)).toBeLessThanOrEqual(1024 * 1024);
-		const log = result.details.full_output_path;
-		if (!log) throw new Error("缺少日志");
+		const log = outputLog(result.details);
 		expect(result.content).toContain(` full=${log}]`);
 		expect(await readFile(log)).toEqual(bytes);
 	});

@@ -1,9 +1,10 @@
 import type { ContentVersion } from "./content.ts";
 import type { TargetRef } from "./path.ts";
 
-export type MutationSnapshot =
+export type MutationSnapshot = { readonly target: TargetRef } & (
 	| { readonly exists: false }
-	| { readonly exists: true; readonly bytes: Uint8Array; readonly hash: string; readonly sizeBytes: number };
+	| { readonly exists: true; readonly bytes: Uint8Array; readonly hash: string; readonly sizeBytes: number }
+);
 
 export interface PreparedMutation<T> {
 	readonly bytes: Uint8Array;
@@ -13,7 +14,7 @@ export interface PreparedMutation<T> {
 export interface MutationReceipt extends ContentVersion {
 	readonly before?: ContentVersion;
 	readonly created: boolean;
-	/** 提交前重新验证的目标身份。 */
+	/** 锁内读取快照并在提交前复核的目标。 */
 	readonly target: TargetRef;
 }
 

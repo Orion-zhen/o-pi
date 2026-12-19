@@ -3,12 +3,11 @@ import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
 import { describe, expect, it } from "vitest";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
 import type { TranscriptSource } from "../../../../../../src/client/chat/items.ts";
-import { assistant, call, result, source } from "../../../../../helpers/transcript-fixtures.ts";
+import { assistant, call, result, source, text, user } from "../../../../../helpers/transcript-fixtures.ts";
 
 const renderRoot = useChatFixture();
-const user = { role: "user", content: "检查项目", timestamp: 1 } as const;
 const completed = {
-	...assistant([{ type: "text", text: "已检查组件" }, call]),
+	...assistant([text("已检查组件"), call]),
 	opiPerformance: { bodyTps: { 0: 2 } },
 };
 const initial = source({ messages: [user, completed, result], streaming: true });
@@ -18,7 +17,7 @@ function render(source: TranscriptSource, entryIds = ["user", "checked", "result
 
 describe("当前轮次中的稳定内容", () => {
 	it("正文独立结算，但统计栏仍等待消息结束且不增加正文速度行", async () => {
-		const message = assistant([{ type: "text", text: "第一段" }], "pending");
+		const message = assistant([text("第一段")], "pending");
 		await render(source({ messages: [user], streaming: true, streamingMessage: message }));
 		expect(document.querySelector(".reply-metrics")).toBeNull();
 
@@ -27,7 +26,7 @@ describe("当前轮次中的稳定内容", () => {
 		await render(source({ messages: [user], streaming: true, streamingMessage: firstEnded }));
 		expect(document.body.textContent).not.toContain("速度");
 
-		const next = { ...firstEnded, content: [...message.content, { type: "text", text: "第二段" } as const, call] };
+		const next = { ...firstEnded, content: [...message.content, text("第二段"), call] };
 		await render(source({ messages: [user], streaming: true, streamingMessage: next }));
 		expect(document.querySelector(".reply-metrics")).toBeNull();
 
@@ -40,7 +39,7 @@ describe("当前轮次中的稳定内容", () => {
 	});
 
 	it("消息结束后显示用量，工具执行失败后更新状态和错误", async () => {
-		const message = assistant([{ type: "text", text: "检查组件" }, call], "pending");
+		const message = assistant([text("检查组件"), call], "pending");
 		await render(source({ messages: [user], streaming: true, streamingMessage: message }));
 		expect(document.querySelector(".reply-metrics")).toBeNull();
 		const ended = { ...message, stopReason: "toolUse" as const, usage: { ...message.usage, output: 42, totalTokens: 43 },
@@ -64,7 +63,7 @@ describe("当前轮次中的稳定内容", () => {
 		const summary = document.querySelector(".activity-summary");
 		const output = document.querySelector(".activity-body pre");
 		expect(output?.textContent).toContain("file content");
-		const messages = [...initial.messages, assistant([{ type: "text", text: "新说明" }, { ...call, id: "next" }])];
+		const messages = [...initial.messages, assistant([text("新说明"), { ...call, id: "next" }])];
 		await render({ ...initial, messages }, ["user", "checked", "result", "next-entry"]);
 		expect(document.querySelector('.reply-body [data-entry-id="checked"] .streaming-markdown > p')?.textContent).toBe("已检查组件");
 		const metrics = document.querySelector('[data-entry-id="checked"]')?.closest(".reply-body")?.querySelector(".reply-metrics");

@@ -20,14 +20,15 @@ import {
 import type { McpExposure } from "../types.ts";
 import { type McpToolDetails, type McpDefinition, saveToTempFile, toToolExposure } from "./definition.ts";
 
+type ResourceRequest = Pick<McpRequestOptions, "signal">;
+
 export interface McpResourceServer {
 	name: string;
-	timeoutMs: number;
-	resourcesPage(cursor: string | undefined, options: McpRequestOptions): Promise<ListResourcesResult>;
-	resourceTemplatesPage(cursor: string | undefined, options: McpRequestOptions): Promise<ListResourceTemplatesResult>;
-	allResources(options: McpRequestOptions): Promise<Resource[]>;
-	allResourceTemplates(options: McpRequestOptions): Promise<ResourceTemplate[]>;
-	readResource(uri: string, options: McpRequestOptions): Promise<ReadResourceResult>;
+	resourcesPage(cursor: string | undefined, options: ResourceRequest): Promise<ListResourcesResult>;
+	resourceTemplatesPage(cursor: string | undefined, options: ResourceRequest): Promise<ListResourceTemplatesResult>;
+	allResources(options: ResourceRequest): Promise<Resource[]>;
+	allResourceTemplates(options: ResourceRequest): Promise<ResourceTemplate[]>;
+	readResource(uri: string, options: ResourceRequest): Promise<ReadResourceResult>;
 }
 
 function isMcpAppResource(item: { uri?: string; uriTemplate?: string; mimeType?: string }): boolean {
@@ -108,7 +109,7 @@ export function createMcpResourceToolDefinitions(options: {
 	async function list(key: ListKey, params: Static<typeof LIST_PARAMETERS>, signal: AbortSignal | undefined) {
 		const serverName = params.server?.trim();
 		const cursor = params.cursor?.trim() || undefined;
-		const request = (server: McpResourceServer) => ({ ...(signal && { signal }), timeoutMs: server.timeoutMs });
+		const request = signal ? { signal } : {};
 		if (serverName) {
 			const server = findServer(serverName);
 			const page = (items: (Resource | ResourceTemplate)[], nextCursor: string | undefined) => ({
@@ -117,10 +118,10 @@ export function createMcpResourceToolDefinitions(options: {
 				...(nextCursor === undefined ? {} : { nextCursor }),
 			});
 			if (key === "resources") {
-				const result = await server.resourcesPage(cursor, request(server));
+				const result = await server.resourcesPage(cursor, request);
 				return page(result.resources, result.nextCursor);
 			}
-			const result = await server.resourceTemplatesPage(cursor, request(server));
+			const result = await server.resourceTemplatesPage(cursor, request);
 			return page(result.resourceTemplates, result.nextCursor);
 		}
 		if (cursor) throw new Error("cursor can only be used when a server is specified");
@@ -128,8 +129,8 @@ export function createMcpResourceToolDefinitions(options: {
 		const results = await Promise.all(servers.map(async server => {
 			try {
 				const values = key === "resources"
-					? await server.allResources(request(server))
-					: await server.allResourceTemplates(request(server));
+					? await server.allResources(request)
+					: await server.allResourceTemplates(request);
 				return { items: visibleItems(server.name, values) };
 			} catch (error) {
 				return { error: { server: server.name, error: errorMessage(error) } };
@@ -178,7 +179,7 @@ export function createMcpResourceToolDefinitions(options: {
 			if (!serverName) throw new Error("server must be provided");
 			if (!uri) throw new Error("uri must be provided");
 			const server = findServer(serverName);
-			const result = await server.readResource(uri, { ...(signal && { signal }), timeoutMs: server.timeoutMs });
+			const result = await server.readResource(uri, signal ? { signal } : {});
 
 			const blocks: ContentBlock[] = result.contents.flatMap((contents) => [
 				...(result.contents.length > 1 ? [{ type: "text" as const, text: `${contents.uri}:` }] : []),

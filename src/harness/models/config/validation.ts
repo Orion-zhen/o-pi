@@ -1,13 +1,12 @@
 import { compile, type Schema } from "@earendil-works/pi-schema";
 import type { ModelsConfig } from "./schema.ts";
-import type { ModelsDocument } from "./document.ts";
 
 const corePayloadFields = new Set(["model", "messages", "input", "tools", "stream", "system", "contents", "systemInstruction"]);
 
 /** 宿主使用本地 schema，表单使用宿主发送的同一份 schema。校验不解析凭据。 */
 export function createModelsValidator(schema: object) {
 	const validator = compile(schema as Schema<ModelsConfig>);
-	return (source: ModelsDocument): ModelsConfig => {
+	return (source: unknown): ModelsConfig => {
 		const result = validator.validate(source);
 		if (!result.ok) {
 			const issues = result.errors.map(({ path, message }) => `${path || "/"}: ${message}`);

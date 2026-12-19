@@ -1,6 +1,6 @@
 import { formatSearchNavigation } from "../shared/search-navigation.ts";
 import type { GrepDisplayLine, GrepRegion, GrepSkippedFiles, GrepSuccess } from "./types.ts";
-
+import { skippedCount } from "./scan/skipped.ts";
 import { groupDisplayRegions } from "./output/display-groups.ts";
 
 const RELATED_MARKER = " [not match, related]";
@@ -23,7 +23,7 @@ export function formatCompactGrepResult(result: GrepSuccess): string {
 	if (omitted > 0) lines.push(`+${omitted} lower-ranked omitted`);
 	if (result.stats.skipped_files !== undefined) lines.push(`skipped: ${formatSkipped(result.stats.skipped_files)}`);
 	if (result.regions.length === 0) {
-		lines.push(`searched=${result.stats.searched_files}; skipped=${skippedCount(result.stats.skipped_files)}`);
+		lines.push(`searched=${result.stats.searched_files}; skipped=${skippedCount(result.stats.skipped_files) ?? 0}`);
 		if (result.truncated_by.length === 0) lines.push("next: refine query/path/glob");
 	}
 	if (result.truncated_by.length > 0) lines.push(...formatSearchNavigation(result.navigation));
@@ -63,7 +63,7 @@ function renderRegion(region: GrepRegion): string {
 	const lines = [`${range}${symbol}${related}`];
 	const context = region.context ?? region.declaration;
 	if (context !== undefined) lines.push(`  ${context}`);
-	if (region.query_match === "verified") appendMatchingLines(lines, displayLines, region.match_lines?.length ?? 0);
+	if (region.query_match === "verified") appendMatchingLines(lines, displayLines, region.match_lines.length);
 	else appendEvidenceLines(lines, displayLines);
 	for (const location of region.navigation ?? []) {
 		lines.push(`  ${location.kind}${location.ambiguous === true ? "?" : ""}: ${location.path}:${location.line}:${location.column}`);
@@ -84,17 +84,8 @@ function appendEvidenceLines(output: string[], displayLines: readonly GrepDispla
 }
 
 function formatSkipped(skipped: GrepSkippedFiles): string {
-	const parts: string[] = [];
-	if (skipped.binary !== undefined) parts.push(`${skipped.binary} binary`);
-	if (skipped.invalid_utf8 !== undefined) parts.push(`${skipped.invalid_utf8} invalid_utf8`);
-	if (skipped.access_denied !== undefined) parts.push(`${skipped.access_denied} access_denied`);
-	if (skipped.too_large !== undefined) parts.push(`${skipped.too_large} too_large`);
-	if (skipped.changed !== undefined) parts.push(`${skipped.changed} changed`);
-	return parts.join(", ");
-}
-
-function skippedCount(skipped: GrepSkippedFiles | undefined): number {
-	return skipped === undefined ? 0 : Object.values(skipped).reduce((sum, count) => sum + (count ?? 0), 0);
+	const reasons = ["binary", "invalid_utf8", "access_denied", "too_large", "changed"] as const;
+	return reasons.filter(key => skipped[key] !== undefined).map(key => `${skipped[key]} ${key}`).join(", ");
 }
 
 function grepOpenTag(result: Pick<GrepSuccess, "truncated_by">): string {

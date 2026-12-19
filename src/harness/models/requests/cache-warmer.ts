@@ -1,7 +1,7 @@
 import type { Agent } from "@earendil-works/pi-agent-core";
 import {
 	CACHE_WARMING_MAX_AGE_MS, CACHE_WARMING_MAX_IDLE_AGE_MS, evaluateCacheWarming, getCacheWarmingDelayMs,
-	getCacheWarmingRequestOptions, getPromptCacheTtlMs, isCacheWarmingReplayable, type Api, 
+	getCacheWarmingRequestOptions, getPromptCacheTtlMs, isCacheWarmingReplayable, type Api, type AssistantMessage,
 	type CacheWarmingDecision, type Context, type Model, type ModelsSimpleStreamOptions,
 } from "@earendil-works/pi-ai";
 import type { SessionStream } from "./stream.ts";
@@ -90,10 +90,15 @@ export class CacheWarmer {
 		if (run) { clearTimeout(run.timer); run.controller.abort(); }
 	}
 
+	private statusChanged() {
+		try { this.onStatusChanged?.(); }
+		catch (error) { console.error("Cache warming status notification failed:", error); }
+	}
+
 	private stop(reason: string, stopped?: Pick<CacheWarmingStatus, "decision">) {
 		this.cancel();
 		this.inactive = { state: "inactive", reason, ...stopped };
-		this.onStatusChanged?.();
+		this.statusChanged();
 	}
 
 	private schedule(run: Run) {
@@ -103,9 +108,14 @@ export class CacheWarmer {
 		const idle = run.phase === "idle";
 		const limit = run.start + (idle ? CACHE_WARMING_MAX_IDLE_AGE_MS : CACHE_WARMING_MAX_AGE_MS);
 		if (run.next > limit || Date.now() >= limit) return this.stop(idle ? "30-minute idle safety limit reached" : "one-hour safety limit reached");
-		run.timer = setTimeout(() => void this.refresh(run), Math.max(0, run.next - Date.now()));
+		run.timer = setTimeout(() => {
+			void this.refresh(run).catch(error => {
+				console.error("Cache warming failed:", error);
+				if (this.run === run) this.stop("cache warming failed");
+			});
+		}, Math.max(0, run.next - Date.now()));
 		run.timer.unref?.();
-		this.onStatusChanged?.();
+		this.statusChanged();
 	}
 
 	private current(run: Run) {
@@ -132,18 +142,22 @@ export class CacheWarmer {
 		if (!this.current(run) || !this.inTime(run)) return;
 		const decision = this.evaluate(run);
 		if (decision.action === "stop") return this.stop(decision.economicsAvailable ? "expected savings below threshold" : "cache economics unavailable", { decision });
-		this.onStatusChanged?.();
+		this.statusChanged();
+		const options = getCacheWarmingRequestOptions(run.options, run.controller.signal);
+		let message: AssistantMessage | undefined;
 		try {
-			const message = await this.send(run.model, run.context, getCacheWarmingRequestOptions(run.options, run.controller.signal), reason => {
+			message = await this.send(run.model, run.context, options, reason => {
 				if (this.run === run) this.stop(reason);
 				throw new Error(reason);
 			}).result();
-			if (!this.current(run)) return;
-			if (message.stopReason !== "error" && message.stopReason !== "aborted") {
-				const entry = this.manager.appendUsage("cache_warm", message.provider, message.responseModel ?? message.model, message.usage);
-				this.onWarmed?.(entry);
-			}
-		} catch { /* 后台保温失败不影响对话。 */ }
+		} catch { /* 请求失败时等待下一次保温。 */ }
+		if (!this.current(run)) return;
+		if (message && message.stopReason !== "error" && message.stopReason !== "aborted") {
+			let entry: UsageEntry;
+			try { entry = this.manager.appendUsage("cache_warm", message.provider, message.responseModel ?? message.model, message.usage); }
+			catch (error) { return this.stop(`cache warming usage write failed: ${error instanceof Error ? error.message : String(error)}`); }
+			this.onWarmed?.(entry);
+		}
 		if (this.run === run) this.schedule(run);
 	}
 }

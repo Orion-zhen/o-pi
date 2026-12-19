@@ -3,11 +3,10 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { AttachmentStore } from "../../../src/host/history/attachment-store.ts";
 import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts";
 import type { Page } from "@playwright/test";
-import type { GuiFrameEvent } from "../../../src/gui/shared/protocol/sync.ts";
 import type { ClientQuery } from "../../../src/protocol/queries.ts";
 import type { SessionSnapshot } from "../../../src/protocol/session-snapshot.ts";
 import type { HistoryEntry } from "../../../src/protocol/messages.ts";
-import { GuiChannel } from "../../../src/gui/backend/channel.ts";
+import { connectReplay } from "./gui-connection.ts";
 import { readGuiDefaults } from "../../../src/host/config/preferences.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { sessionSnapshot } from "../../helpers/snapshot-fixture.ts";
@@ -58,21 +57,18 @@ export async function replayTranscript(page: Page, snapshot: SessionSnapshot | n
 		}
 		await route.fulfill({ path: path.resolve("dist/gui", url.pathname === "/" ? "index.html" : url.pathname.slice(1)) });
 	});
-	const connected = Promise.withResolvers<GuiChannel>();
+	const connected = Promise.withResolvers<ReturnType<typeof connectReplay>>();
 	await page.routeWebSocket(`${origin.replace("http:", "ws:")}/api/events*`, (socket) => {
-		const channel = new GuiChannel((delivery) => socket.send(JSON.stringify(delivery)));
+		const channel = connectReplay(delivery => socket.send(JSON.stringify(delivery)), "fixture-server");
 		socket.onMessage((message) => {
 			const control = JSON.parse(String(message)) as GuiControl;
 			if (control.kind === "ack") channel.acknowledge(control.id);
 		});
 		socket.onClose(() => channel.close());
-		const events: GuiFrameEvent[] = [
-			{ type: "client", id: "fixture", serverId: "fixture-server" },
-			{ type: "selected", session: snapshot ? { id: snapshot.sessionId, cwd: snapshot.cwd, path: `${snapshot.sessionId}.jsonl` } : null },
-		];
-		if (snapshot) events.push({ type: "workspaceRoot", path: snapshot.cwd }, { type: "snapshot", value: snapshot });
-		events.push({ type: "sessions", value: [] });
-		for (const event of events) channel.accept(event);
+		channel.accept({ type: "selected", session: snapshot ? { id: snapshot.sessionId, cwd: snapshot.cwd, path: `${snapshot.sessionId}.jsonl` } : null });
+		if (snapshot) channel.accept({ type: "workspaceRoot", path: snapshot.cwd });
+		channel.accept({ type: "snapshot", value: snapshot });
+		channel.accept({ type: "sessions", value: [] });
 		connected.resolve(channel);
 	});
 	await page.goto(origin);

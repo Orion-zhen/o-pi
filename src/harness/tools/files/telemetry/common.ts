@@ -57,7 +57,7 @@ export function failureScopeFields(result: FailedResult): Fields {
 	});
 }
 
-export function pathTarget(value: string, kind = "path", startLine?: number, endLine?: number): Resource {
+export function pathTarget(value: string, kind: string, startLine?: number, endLine?: number): Resource {
 	return {
 		kind: startLine === undefined && endLine === undefined ? kind : "region",
 		value,

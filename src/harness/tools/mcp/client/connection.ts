@@ -68,14 +68,8 @@ function isTransientError(error: unknown): boolean {
 }
 
 function signInRequiredMessage(entry: McpServerEntry): string {
-	const provider = "url" in entry.config ? entry.config.auth?.provider : undefined;
+	const provider = entry.kind === "http" ? entry.config.auth?.provider : undefined;
 	return `MCP server "${entry.name}" requires sign-in. ${provider ? `Sign in to ${provider}.` : `Run /mcp login ${entry.name}.`}`;
-}
-
-function usesOAuth(entry: McpServerEntry): boolean {
-	const { config } = entry;
-	if (!("url" in config) || config.auth) return false;
-	return !Object.keys(config.headers ?? {}).some((header) => header.toLowerCase() === "authorization");
 }
 
 async function withoutTemplates<T>(list: () => Promise<T>, empty: T): Promise<T> {
@@ -87,13 +81,10 @@ async function withoutTemplates<T>(list: () => Promise<T>, empty: T): Promise<T>
 	}
 }
 
-function listTemplates(client: McpClient, options: McpRequestOptions = {}): Promise<ResourceTemplate[]> {
-	return withoutTemplates(() => client.listResourceTemplates(options), []);
-}
-
 export class McpServerConnection implements McpToolCaller, McpResourceServer {
 	readonly entry: McpServerEntry;
 	readonly credentials: McpOAuthCredentialStore;
+	readonly oauthUrl: string | undefined;
 	status: ConnectionStatus = { state: "connecting" };
 	get state() { return this.status.state; }
 	tools: McpTool[] = [];
@@ -106,6 +97,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 	private readonly shutdown = new AbortController();
 	private stderrTail: string | undefined;
 	private readonly cwd: string;
+	private readonly requestTimeoutMs: number;
 	private readonly createTransport: McpTransportFactory;
 	private readonly authProvider: McpAuthProvider | undefined;
 	private readonly onTools: () => void;
@@ -122,27 +114,28 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 		onChange(previous: ServerState): void;
 		log: McpServerLog;
 	}) {
-		this.entry = options.entry;
+		const { entry } = options;
+		this.entry = entry;
+		this.requestTimeoutMs = (entry.config.timeout ?? DEFAULT_MCP_TIMEOUT_SECONDS) * 1000;
 		this.credentials = options.credentials;
 		this.cwd = options.cwd;
 		this.createTransport = options.createTransport;
 		this.onTools = options.onTools;
 		this.onChange = options.onChange;
 		this.log = options.log;
-		const url = this.oauthUrl;
-		const provider = "url" in this.entry.config ? this.entry.config.auth?.provider : undefined;
-		this.authProvider = url
-			? createMcpAuthProvider({
-					serverUrl: url,
-					store: options.credentials.forServer(this.entry.name, url),
-					settings: () => this.oauthSettings(),
-					onChallenge: (challenge) => {
-						this.challenge = challenge;
-					},
-				})
-			: provider
-				? { token: () => options.providerToken(provider), settled: async () => {} }
-				: undefined;
+		if (entry.kind !== "http") return;
+		const { auth, headers, url } = entry.config;
+		if (auth) {
+			this.authProvider = { token: () => options.providerToken(auth.provider), settled: async () => {} };
+		} else if (!Object.keys(headers ?? {}).some(header => header.toLowerCase() === "authorization")) {
+			this.oauthUrl = url;
+			this.authProvider = createMcpAuthProvider({
+				serverUrl: url,
+				store: options.credentials.forServer(entry.name, url),
+				settings: () => this.oauthSettings(),
+				onChallenge: challenge => { this.challenge = challenge; },
+			});
+		}
 	}
 
 	get name(): string {
@@ -153,16 +146,8 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 		return this.shutdown.signal.aborted;
 	}
 
-	get timeoutMs(): number {
-		return (this.entry.config.timeout ?? DEFAULT_MCP_TIMEOUT_SECONDS) * 1000;
-	}
-
-	get oauthUrl(): string | undefined {
-		return usesOAuth(this.entry) && "url" in this.entry.config ? this.entry.config.url : undefined;
-	}
-
 	oauthSettings(): McpOAuthSettings {
-		const oauth = "url" in this.entry.config ? this.entry.config.oauth : undefined;
+		const oauth = this.entry.kind === "http" ? this.entry.config.oauth : undefined;
 		if (!oauth) return {};
 		return {
 			...(oauth.clientId !== undefined && { clientId: oauth.clientId }),
@@ -210,7 +195,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 	}
 
 	allResourceTemplates(options: McpRequestOptions): Promise<ResourceTemplate[]> {
-		return this.withClient((client) => listTemplates(client, options), true);
+		return this.withClient((client) => withoutTemplates(() => client.listResourceTemplates(options), []), true);
 	}
 
 	private async withClient<T>(run: (client: McpClient) => Promise<T>, readOnly = false): Promise<T> {
@@ -280,7 +265,8 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 
 	private async open(): Promise<McpClient> {
 		if (this.state !== "connecting") this.setState({ state: "connecting" });
-		const retries = "url" in this.entry.config ? CONNECT_RETRY_DELAYS_MS : [];
+		const transportKind = this.entry.kind === "remote" ? this.entry.transport : this.entry.kind;
+		const retries = transportKind === "http" ? CONNECT_RETRY_DELAYS_MS : [];
 		const configured = this.entry.config.protocol;
 		let protocol: McpProtocolMode = configured ?? "auto";
 		let rejected: McpInitializeRejectedError | undefined;
@@ -295,7 +281,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 				const restart =
 					configured === undefined &&
 					!rejected &&
-					!("url" in this.entry.config) &&
+					transportKind === "stdio" &&
 					error instanceof McpInitializeRejectedError &&
 					!(error.discoverError instanceof McpTimeoutError);
 				if (restart && !this.closed) {
@@ -333,8 +319,8 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 			name: "pi",
 			version: PI_AI_VERSION,
 			protocol,
-			requestTimeoutMs: this.timeoutMs,
-			...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs: Math.min(connectTimeoutMs, this.timeoutMs) }),
+			requestTimeoutMs: this.requestTimeoutMs,
+			...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs: Math.min(connectTimeoutMs, this.requestTimeoutMs) }),
 			roots: [{ uri: pathToFileURL(this.cwd).href, name: basename(this.cwd) }],
 			logLevel: "info",
 		});

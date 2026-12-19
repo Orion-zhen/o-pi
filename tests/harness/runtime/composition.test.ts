@@ -1,9 +1,9 @@
 import { writeConfigs } from "../../helpers/configs.ts";
+import { configureModel } from "../../helpers/model-fixture.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { NESTED_MUTATION_ENTRY } from "../../../src/harness/session/history/nested-mutation.ts";
 import { openTestSession, type TestSession } from "../../helpers/session.ts";
 import { openInteractiveSessionForTest } from "../../helpers/interactive.ts";
-import { deferred } from "../../helpers/async.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -38,33 +38,7 @@ beforeEach(async () => {
 	server = await startModelServer((request) => reply(request));
 	await writeFile(path.join(cwd, "input.txt"), "SDK fixture\n");
 	await writeFile(path.join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
-	await writeConfigs(agentDir, {
-		model: { default_provider: "sdk-fixture", default_model: "test", default_thinking_level: "off", retry: { enabled: false } },
-		session: { compaction: { enabled: false } },
-	});
-	await writeFile(
-		path.join(agentDir, "models.json"),
-		JSON.stringify({
-			providers: {
-				"sdk-fixture": {
-					baseUrl: server.url,
-					api: "openai-completions",
-					apiKey: "fixture",
-					models: [
-						{
-							id: "test",
-							name: "SDK fixture",
-							reasoning: false,
-							input: ["text"],
-							contextWindow: 128000,
-							maxTokens: 4096,
-							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-						},
-					],
-				},
-			},
-		}),
-	);
+	await configureModel(agentDir, server.url, "sdk-fixture", { reasoning: false, settings: { default_thinking_level: "off" } });
 });
 
 async function disposeRuntimes() {
@@ -223,6 +197,20 @@ describe("原生会话集成", () => {
 		expect(host.session.sessionManager.getEntries().slice(0, history.length)).toEqual(history);
 	});
 
+	it("工具图片无法缩至模型限制时只发送省略提示，不回退到原图", async () => {
+		await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: {
+			"sdk-fixture": { baseUrl: server.url, api: "openai-completions", apiKey: "fixture", models: [
+				{ id: "test", input: ["text", "image"], inputLimits: { images: { resize: { maxBytes: 32 } } } },
+			] },
+		} }));
+		await writeFile(path.join(cwd, "image.png"), createCanvas(8, 4).toBuffer("image/png"));
+		const result = await call(await createRuntime(), { tool: "read", args: { path: "image.png" } });
+		expect(result.content.some(block => block.type === "image")).toBe(false);
+		const payload = JSON.stringify(server.requests.at(-1)?.messages);
+		expect(payload).toContain("Image omitted:");
+		expect(payload).not.toContain("data:image/");
+	});
+
 	it("排队期间切换模型，附件按投递时的模型限制缩放并写入历史", async () => {
 		reply = () => ({ text: "done" });
 		await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: {
@@ -287,12 +275,32 @@ describe("原生会话集成", () => {
 		expect(JSON.stringify(server.requests.at(-1)?.messages.at(-1)?.content)).toContain("Unique skill body.");
 	});
 
+	it("上次模型用量之后的 Shell 输出也计入下一次输入前的压缩阈值", async () => {
+		await writeConfigs(agentDir, { session: { compaction: { enabled: true, reserve_tokens: 16000, keep_recent_tokens: 1 } } });
+		const { session } = await createRuntime();
+		reply = () => ({ text: "已检查", usage: { prompt_tokens: 111990, completion_tokens: 10, total_tokens: 112000 } });
+		await session.prompt("检查文件");
+		expect(server.requests).toHaveLength(1);
+		await session.bash.executeBash("echo latest-shell-output", false);
+		const tokens = session.recovery.getContextUsage()?.tokens;
+		expect(tokens).toBeGreaterThan(112000);
+		reply = request => ({ text: request.tools ? "完成" : "文件检查摘要" });
+		await session.prompt("继续");
+		expect(session.sessionManager.getBranch().find(entry => entry.type === "compaction")).toMatchObject({ tokensBefore: tokens });
+		const last = JSON.stringify(server.requests.at(-1)?.messages);
+		expect(last).toContain("文件检查摘要");
+		expect(last).toContain("latest-shell-output");
+	});
+
 	it.each([false, true])("工具结果接近上下文上限时先压缩再请求模型，暂停后继续：%s", async paused => {
 		await writeConfigs(agentDir, { session: { compaction: { enabled: true, reserve_tokens: 16000, keep_recent_tokens: 1 } } });
 		const { session } = await createRuntime();
 		session.loadout.setActiveToolsByName(["read"]);
-		reply = request => {
-			if (!request.tools) return { text: "压缩后的任务摘要" };
+		reply = async request => {
+			if (!request.tools) {
+				if (!paused) await session.prompt("压缩期间补充要求", { streamingBehavior: "steer" });
+				return { text: "压缩后的任务摘要" };
+			}
 			if (request.messages.some(m => m.role === "tool")) return { text: "完成" };
 			return { tool: "read", args: { path: "input.txt" }, usage: { prompt_tokens: 120000, completion_tokens: 10, total_tokens: 120010 } };
 		};
@@ -306,6 +314,10 @@ describe("原生会话集成", () => {
 		const last = JSON.stringify(server.requests.at(-1)?.messages);
 		expect(last).toContain("压缩后的任务摘要");
 		expect(last).toContain("SDK fixture");
+		if (!paused) {
+			expect(last.match(/压缩期间补充要求/g)).toHaveLength(1);
+			expect(JSON.stringify(session.messages).match(/压缩期间补充要求/g)).toHaveLength(1);
+		}
 	});
 
 	it("订阅事件并完成真实文件工具回路", async () => {
@@ -326,7 +338,7 @@ describe("原生会话集成", () => {
 	});
 
 	it("停止交互回合按投递顺序退还排队消息，会话可继续使用", async () => {
-		const response = deferred<ModelResponse>();
+		const response = Promise.withResolvers<ModelResponse>();
 		reply = () => response.promise;
 		const edits: string[] = [];
 		const active = await openInteractiveSessionForTest(cwd, { editor(text, mode) { edits.push(`${mode} ${text}`); } });
@@ -352,8 +364,8 @@ describe("原生会话集成", () => {
 	it("重载读取 MCP 配置时关闭会话，重载创建的连接也会释放", async () => {
 		const active = await openInteractiveSessionForTest(cwd);
 		const { session, workspace } = active.runtime;
-		const loading = deferred<void>();
-		const release = deferred<void>();
+		const loading = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
 		workspace.mcp.loadConfig = async () => {
 			loading.resolve();
 			await release.promise;

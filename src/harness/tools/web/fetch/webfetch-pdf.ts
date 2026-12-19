@@ -5,9 +5,9 @@ import type { SnapshotStatus, WebFetchMedia, WebFetchOmission, WebFetchRange, We
 import type { HttpClientOptions } from "../network/http-client.ts";
 import type { HttpFetchSuccess } from "../network/types.ts";
 import { responseMimeType } from "../network/response-body.ts";
-import type { SnapshotCache } from "./snapshot-cache.ts";
+import type { SnapshotCache, SnapshotKey } from "./snapshot-cache.ts";
 import { emptySelection, selectText, type FetchIntent, type TextSelection, type TextWindow } from "./text-selection.ts";
-import { failureResult, preview, successContent } from "./webfetch-result.ts";
+import { failureResult, preview, responseLocation, successContent } from "./webfetch-result.ts";
 
 const MAX_IMAGE_PAGES = 20;
 const MAX_TEXT_PAGES = 500;
@@ -23,13 +23,12 @@ export async function executePdfFetch(
 	pages: string | undefined,
 	resource: WebFetchPdf,
 	options: HttpClientOptions & { snapshots: SnapshotCache },
-	cacheKey: string,
+	cacheKey: SnapshotKey,
 	snapshot: SnapshotStatus,
 ): Promise<WebFetchResult> {
 	const response = resource.response;
 	const failure = (code: "INVALID_ARGUMENT" | "UNSUPPORTED_CONTENT_TYPE" | "CONVERSION_FAILED" | "ABORTED" | "TIMEOUT", message: string) => failureResult({
-		status: "failed", error: { code, message }, requested_url: response.requestedUrl, final_url: response.finalUrl,
-		http_status: response.httpStatus, duration_ms: Date.now() - options.startedAt,
+		status: "failed", error: { code, message }, ...responseLocation(response), duration_ms: Date.now() - options.startedAt,
 	});
 	if (intent.mode === "source") return failure("UNSUPPORTED_CONTENT_TYPE", "PDF has no text source. Use readable or image mode.");
 	const deadline = AbortSignal.timeout(options.config.webfetch.timeout_seconds * 1000);
@@ -44,12 +43,12 @@ export async function executePdfFetch(
 				? await renderPages(document, ranges, resource.textPages)
 				: await extractText(document, ranges, resource.textPages, intent);
 			signal.throwIfAborted();
-			const stored = options.snapshots.setPdf(cacheKey, { ...resource, textPages: output.textPages });
+			const stored = options.snapshots.setPdf(cacheKey, { ...resource, textPages: output.textPages }, snapshot === "hit" ? resource : undefined);
 			const { media, selection, omissions } = output;
 			const details: WebFetchSuccessDetails = {
 				status: "success", scope: "static_response", page_kind: "pdf", text_source: media ? "metadata" : "pdf",
 				completeness: media ? "complete" : "partial", omissions,
-				requested_url: response.requestedUrl, final_url: response.finalUrl, http_status: response.httpStatus,
+				...responseLocation(response),
 				...(document.metadata.title ? { title: document.metadata.title } : {}),
 				content_type: "application/pdf", format: media ? "image" : "text",
 				pdf: { total_pages: document.pageCount, ...output.pages },

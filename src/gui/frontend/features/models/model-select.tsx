@@ -15,14 +15,14 @@ import { ModelTitle } from "./model-title.tsx";
 import "./models.css";
 
 export function ModelSelect({ label, models, value, disabled, change, emptyLabel }: {
-	label: string; models: ModelInfo[]; value: string | null; disabled: boolean; change: (model: ModelInfo | null) => void; emptyLabel: string;
+	label: string; models: ModelInfo[]; value: string | null; disabled: boolean; change: (key: string | null) => void; emptyLabel: string;
 }) {
 	const [open, setOpen] = useState(false);
 	const [filter, setFilter] = useState("");
 	const navigation = usePickerNavigation(() => setOpen(false));
 	const visible = useMemo(() => modelSearch(filter).catalog(models), [models, filter]);
 	const selected = models.find((model) => modelKey(model) === value);
-	const pick = (next: ModelInfo | null) => { change(next); setOpen(false); };
+	const pick = (next: string | null) => { change(next); setOpen(false); };
 	return (
 		<Popover open={open} onOpenChange={(next) => { setOpen(next); setFilter(""); }}>
 			<Hint content={value ?? undefined} disabled={open}><PopoverTrigger asChild>
@@ -43,12 +43,15 @@ export function ModelSelect({ label, models, value, disabled, change, emptyLabel
 							{value !== null && <Fade layout="position" transition={{ ...fade.transition, layout: settle }} className="model-select-row">
 								<Button type="button" role="option" tabIndex={-1} aria-selected={false} variant="ghost" onClick={() => pick(null)}>{emptyLabel}</Button>
 							</Fade>}
-							{visible.map((model) => <Fade key={modelKey(model)} layout="position" transition={{ ...fade.transition, layout: settle }} className="model-select-row">
-								<Button type="button" role="option" tabIndex={-1} aria-selected={modelKey(model) === value} variant="ghost" onClick={() => pick(model)}>
-									<span className="model-select-label"><ModelTitle model={model} /><small>{modelKey(model)}</small></span>
-									{modelKey(model) === value && <Check />}
-								</Button>
-							</Fade>)}
+							{visible.map((model) => {
+								const key = modelKey(model);
+								return <Fade key={key} layout="position" transition={{ ...fade.transition, layout: settle }} className="model-select-row">
+									<Button type="button" role="option" tabIndex={-1} aria-selected={key === value} variant="ghost" onClick={() => pick(key)}>
+										<span className="model-select-label"><ModelTitle model={model} /><small>{key}</small></span>
+										{key === value && <Check />}
+									</Button>
+								</Fade>;
+							})}
 						</AnimatePresence>
 					</div>
 				</ListScroll>

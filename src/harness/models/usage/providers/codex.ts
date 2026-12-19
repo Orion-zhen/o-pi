@@ -55,7 +55,7 @@ function rateLimitWindows(value: unknown, sectionLabel: string): UsageWindow[] {
 		const minutes = requiredPositiveNumber(window.limit_window_seconds) / 60;
 		const reset = epochDate(requiredNumber(window.reset_at) * 1000);
 		const meter = { usedPercent: requiredNumber(window.used_percent) };
-		windows.push({ ...usageWindow(windowLabel(minutes), minutes, meter, reset), sectionLabel });
+		windows.push({ ...usageWindow(windowLabel(minutes), meter, reset), sectionLabel });
 	}
 	return windows;
 }

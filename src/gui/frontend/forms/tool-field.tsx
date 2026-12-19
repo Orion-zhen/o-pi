@@ -16,8 +16,8 @@ function ToolName({ name }: { name: string }) {
 	return <span className="settings-tool-name"><Icon aria-hidden="true" /><span>{name}</span></span>;
 }
 
-export function SettingsToolField({ label, tools, value, disabled, toggle }: {
-	label: string; tools: SessionSnapshot["tools"]; value: string[]; disabled: boolean; toggle: (name: string, enabled: boolean) => void;
+export function SettingsToolField({ label, tools, value, disabled, change }: {
+	label: string; tools: SessionSnapshot["tools"]; value: string[]; disabled: boolean; change: (tools: string[]) => void;
 }) {
 	const [expanded, setExpanded] = useState(false);
 	const [filter, setFilter] = useState("");
@@ -47,7 +47,8 @@ export function SettingsToolField({ label, tools, value, disabled, toggle }: {
 			<ul className="settings-tool-options"><AnimatePresence initial={false} mode="popLayout">
 				{options.map(name => <ListItem key={name} layoutDependency={query}><label title={available.get(name)}>
 					<ToolName name={name} />
-					<Checkbox aria-label={name} disabled={disabled} checked={value.includes(name)} onCheckedChange={on => toggle(name, on === true)} />
+					<Checkbox aria-label={name} disabled={disabled} checked={value.includes(name)} onCheckedChange={on =>
+						change(on === true ? [...value, name] : value.filter(item => item !== name))} />
 					{!available.has(name) && <span className="settings-description">当前不可用</span>}
 				</label></ListItem>)}
 				{!options.length && <ListItem key="" layoutDependency={query} className="settings-empty">{query ? "没有匹配的工具" : "当前没有可用工具"}</ListItem>}

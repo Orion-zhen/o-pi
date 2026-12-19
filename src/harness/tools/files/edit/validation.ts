@@ -3,7 +3,7 @@ import { buildEditMatchHints, buildEditNotFoundRecovery } from "./hints.ts";
 import { findAll } from "./matches.ts";
 import type { EditReplacement } from "./types.ts";
 
-export interface EditMatch {
+interface EditMatch {
 	readonly index: number;
 	readonly start: number;
 	readonly end: number;

@@ -2,8 +2,7 @@ import { countTextTokensSync } from "../../../context/token-counter.ts";
 import type { GrepDetails } from "../grep/types.ts";
 import { formatErrorModelResult } from "./model-output.ts";
 import { presentReadResult } from "./present-read.ts";
-import { formatWriteModelResult } from "../write/presenter.ts";
-import { formatEditModelResult } from "../edit/presenter.ts";
+import { formatMutationResult } from "../shared/mutation-presenter.ts";
 import { formatFindResult } from "../find/presenter.ts";
 import { formatCompactGrepResult } from "../grep/presenter.ts";
 import { findStructuredOutput, grepStructuredOutput } from "./search-output.ts";
@@ -12,6 +11,10 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { isFailed, type ToolOutcome } from "../shared/result.ts";
 
 const content = (text: string) => [{ type: "text" as const, text }];
+function presentMutation<T extends FileDetails["write" | "edit"]>(details: T) {
+	return { details, content: content(formatMutationResult(details)) };
+}
+
 type PresentedDetails = FileDetails & { grep: GrepDetails };
 const presenters: { [K in keyof FileDetails]: (details: FileDetails[K], modelId?: string) => AgentToolResult<PresentedDetails[K]> } = {
 	read: presentReadResult,
@@ -21,8 +24,8 @@ const presenters: { [K in keyof FileDetails]: (details: FileDetails[K], modelId?
 		const details = { ...result, approx_tokens: countTextTokensSync(text, modelId ? { modelId } : {}).tokens };
 		return { details, content: content(text), structuredContent: grepStructuredOutput(result) };
 	},
-	write: details => ({ details, content: content(formatWriteModelResult(details)) }),
-	edit: details => ({ details, content: content(formatEditModelResult(details)) }),
+	write: presentMutation,
+	edit: presentMutation,
 };
 
 /** 同一份结果生成模型、界面和结构化视图，不在 SSH 上传输重复的正文或图片。 */

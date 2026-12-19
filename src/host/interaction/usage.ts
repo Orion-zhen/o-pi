@@ -1,4 +1,4 @@
-import { UsageRequestError, type UsageResetOutcome, type UsageResetRequest, type UsageSnapshot } from "../../harness/models/usage/types.ts";
+import { UsageRequestError, type UsageResetOutcome, type UsageResetRequest } from "../../harness/models/usage/types.ts";
 import { UsageHttpError } from "../../harness/models/usage/request.ts";
 import type { UsageContext } from "../../harness/models/usage/auth.ts";
 import type { WorkspaceSession } from "../../harness/session/workspace-session.ts";
@@ -8,7 +8,7 @@ import { commandSignal } from "./commands.ts";
 
 export class InteractiveUsage {
 	private service = new UsageService();
-	constructor(private session: WorkspaceSession, private show: (value: UsageSnapshot | "aborted") => void) {}
+	constructor(private session: WorkspaceSession) {}
 
 	private context(signal: AbortSignal): UsageContext {
 		return { models: this.session.modelRuntime, signal: commandSignal(this.session, signal) };
@@ -22,9 +22,8 @@ export class InteractiveUsage {
 		}
 	}
 
-	async view(refresh: boolean, signal: AbortSignal) {
-		const context = this.context(signal);
-		this.show(await this.load(context, refresh));
+	view(refresh: boolean, signal: AbortSignal) {
+		return this.load(this.context(signal), refresh);
 	}
 
 	async consume(action: UsageResetRequest, signal: AbortSignal): Promise<UsageResetResult> {
@@ -32,9 +31,8 @@ export class InteractiveUsage {
 		let outcome: UsageResetOutcome;
 		try { outcome = await this.service.consumeCodexCredit(context, action); }
 		catch (error) { throw new Error(resetFailure(error)); }
-		const value = await this.load(context, true);
-		if (value !== "aborted") this.show(value);
-		return { outcome, refreshed: value !== "aborted" };
+		const usage = await this.load(context, true);
+		return usage === "aborted" ? { outcome } : { outcome, usage };
 	}
 }
 

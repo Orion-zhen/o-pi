@@ -11,15 +11,15 @@ const phase = (value: string, phase: "commentary" | "final_answer"): TextContent
 describe("回复分组和状态", () => {
 	it("裁剪后继续对话，流式更新保留历史状态和消息索引", () => {
 		const snapshot = source({ messages: [user, assistant([call]), result, assistant([text("检查完成")], "stop"), { ...user, content: "继续", timestamp: 2 }],
-			streamingMessage: assistant([text("正在检查")], "pending"), streaming: true });
+			streamingMessage: assistant([thinking], "pending"), streaming: true });
 		const messages = snapshot.messages.map(m => m.role === "toolResult" ? { ...m, pruned: true } : m);
 		const project = prepareTranscript(messages, snapshot.models);
 		const rows = project(snapshot);
 		expect(rows[1]).toMatchObject({ state: "completed", items: [{ pruned: true }, { text: "检查完成" }] });
-		expect(rows[3]).toMatchObject({ state: "running", messageIndices: [5], items: [{ text: "正在检查" }] });
-		const next = project({ ...snapshot, streamingMessage: assistant([text("正在检查文件")], "pending") });
+		expect(rows[3]).toMatchObject({ state: "running", messageIndices: [5], lastAnswer: undefined });
+		const next = project({ ...snapshot, streamingMessage: assistant([thinking, text("正在检查文件")], "pending") });
 		expect(next[1]).toBe(rows[1]);
-		expect(next[3]).toMatchObject({ items: [{ text: "正在检查文件" }] });
+		expect(next[3]).toMatchObject({ lastAnswer: { text: "正在检查文件" } });
 	});
 
 	it.each([false, true])("并行读取时先完成的结果立即显示状态和耗时（失败 %s）", (isError) => {
@@ -68,15 +68,6 @@ describe("回复分组和状态", () => {
 		expect(replies(source({ messages: [user, reply] }))[0]?.state).toBe("completed");
 	});
 
-	it("每条用户消息独立分组，只有最后一组处于生成中", () => {
-		const rows = replies(source({ messages: [user, assistant([text("第一份回复")], "stop"),
-			{ ...user, content: "继续检查", timestamp: 2 }], streamingMessage: assistant([thinking], "pending"), streaming: true }));
-		expect(rows).toHaveLength(2);
-		expect(rows[0]).toMatchObject({ state: "completed" });
-		expect(rows[1]).toMatchObject({ state: "running", lastAnswer: undefined });
-		expect(rows[0]?.key).not.toBe(rows[1]?.key);
-	});
-
 	it.each([false, true])("引导接续结束追踪，不把工具返回错误（%s）当成阶段失败", (isError) => {
 		const messages = [user, assistant([thinking, text("先检查"), call]), { ...result, isError }];
 		const running = replies(source({ messages, streaming: true }));
@@ -103,9 +94,10 @@ describe("回复分组和状态", () => {
 		expect(rows.filter((row) => row.kind === "reply").map((row) => row.state)).toEqual(["continued", "running"]);
 	});
 
-	it("仅有中途说明的正常阶段也能接续，不提升为最终正文", () => {
-		const rows = replies(source({ messages: [user, assistant([phase("继续检查", "commentary")], "stop"),
-			{ ...user, content: "换个方向", timestamp: 2 }], streaming: true }));
+	it("仅有 commentary 的回复可接续，但不算最终报告", () => {
+		const messages = [user, assistant([phase("继续检查", "commentary")], "stop")];
+		expect(replies(source({ messages }))[0]).toMatchObject({ state: "incomplete", lastAnswer: undefined, items: [{ text: "继续检查", answer: false }] });
+		const rows = replies(source({ messages: [...messages, { ...user, content: "换个方向", timestamp: 2 }], streaming: true }));
 		expect(rows[0]).toMatchObject({ state: "continued", lastAnswer: undefined });
 	});
 
@@ -136,11 +128,6 @@ describe("回复分组和状态", () => {
 		const completed = replies(source({ messages: [user, failed, assistant([text("重试完成")], "stop")] }));
 		expect(completed[0]).toMatchObject({ key: retrying[0]?.key, state: "completed", error: undefined });
 		expect(completed[0]?.items).toContainEqual(expect.objectContaining({ kind: "error", text: "暂时不可用" }));
-	});
-
-	it("仅有 commentary 的回复不会被标为最终报告", () => {
-		expect(replies(source({ messages: [user, assistant([phase("仍在检查", "commentary")], "stop")] }))[0])
-			.toMatchObject({ state: "incomplete", lastAnswer: undefined, items: [{ text: "仍在检查", answer: false }] });
 	});
 
 	it("连续手动加载分别显示，重复加载也不生成或修改模型回复", () => {

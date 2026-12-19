@@ -1,43 +1,16 @@
-import type { ModelImageResizeOptions } from "@earendil-works/pi-ai";
 import { parentPort } from "node:worker_threads";
-import {
-	IMAGE_RESIZE_WORKER_RESPONSE_TYPE,
-	type ResizeImageWorkerResponse,
-	resizeImageInProcess,
-} from "./resize-core.ts";
-
-interface ResizeImageWorkerRequest {
-	inputBytes: Uint8Array;
-	mimeType: string;
-	options?: ModelImageResizeOptions;
-}
-
-function isResizeImageWorkerRequest(value: unknown): value is ResizeImageWorkerRequest {
-	if (!value || typeof value !== "object") return false;
-	const record = value as Record<string, unknown>;
-	return record.inputBytes instanceof Uint8Array && typeof record.mimeType === "string";
-}
+import type { WorkerTaskResponse } from "../../workers/worker-task-pool.ts";
+import { resizeImageInProcess, type ResizedImage, type ResizeImageRequest } from "./resize-core.ts";
 
 const port = parentPort;
-if (!port) {
-	throw new Error("image resize worker requires parentPort");
-}
+if (!port) throw new Error("Image resize worker requires a parent port");
 
-port.once("message", (message: unknown) => {
-	void (async () => {
-		try {
-			if (!isResizeImageWorkerRequest(message)) {
-				throw new Error("Invalid image resize worker request");
-			}
-			const result = await resizeImageInProcess(message.inputBytes, message.mimeType, message.options);
-			const response: ResizeImageWorkerResponse = { type: IMAGE_RESIZE_WORKER_RESPONSE_TYPE, result };
-			port.postMessage(response);
-		} catch (error) {
-			const response: ResizeImageWorkerResponse = {
-				type: IMAGE_RESIZE_WORKER_RESPONSE_TYPE,
-				error: error instanceof Error ? error.message : String(error),
-			};
-			port.postMessage(response);
-		}
-	})();
+port.once("message", async ({ inputBytes, mimeType, options }: ResizeImageRequest) => {
+	let response: WorkerTaskResponse<ResizedImage | null>;
+	try {
+		response = { result: await resizeImageInProcess(inputBytes, mimeType, options) };
+	} catch (error) {
+		response = { error: error instanceof Error ? error.message : String(error) };
+	}
+	port.postMessage(response);
 });

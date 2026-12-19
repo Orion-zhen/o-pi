@@ -6,7 +6,7 @@ const DEFAULT_TIMEOUT_MS = 12_000;
 
 export interface JsonRequestContext {
 	headers: Record<string, string>;
-	signal: AbortSignal | undefined;
+	signal: AbortSignal;
 }
 
 interface JsonRequestOptions {
@@ -27,9 +27,7 @@ export async function requestJson(
 	options: JsonRequestOptions = {},
 ): Promise<Record<string, unknown>> {
 	const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-	const signal = context.signal === undefined
-		? timeoutSignal
-		: AbortSignal.any([context.signal, timeoutSignal]);
+	const signal = AbortSignal.any([context.signal, timeoutSignal]);
 	let response: Response;
 	try {
 		const headers: Record<string, string> = { ...context.headers, Accept: "application/json" };
@@ -72,8 +70,8 @@ export async function requestOptionalJson(url: string, context: JsonRequestConte
 	}
 }
 
-function requestFailure(parentSignal: AbortSignal | undefined, timeoutSignal: AbortSignal): UsageRequestError {
-	if (parentSignal?.aborted) return new UsageRequestError("aborted");
+function requestFailure(parentSignal: AbortSignal, timeoutSignal: AbortSignal): UsageRequestError {
+	if (parentSignal.aborted) return new UsageRequestError("aborted");
 	if (timeoutSignal.aborted) return new UsageRequestError("timeout");
 	return new UsageRequestError("request_failed");
 }

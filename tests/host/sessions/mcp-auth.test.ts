@@ -1,50 +1,40 @@
+import { listen } from "./mcp-http.ts";
+import { useHostHome, disableBackground } from "../fixtures.ts";
 import { configureModel } from "../../helpers/model-fixture.ts";
+import { text } from "node:stream/consumers";
 import { readFile, writeFile } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
+import { createServer } from "node:http";
 import path from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { openInteractiveSessionForTest } from "../../helpers/interactive.ts";
 import { AppHost } from "../../../src/host/app-host.ts";
 import { startModelServer, type ModelResponse } from "../../helpers/model-server.ts";
-import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
+import { preserveEnv } from "../../helpers/lifecycle.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent } from "../current-session.ts";
 import { readSnapshot } from "../read-snapshot.ts";
 
-const temp = useTempDir("opi-mcp-auth-");
+const temp = useHostHome("opi-mcp-auth-");
 const anthropicEnv = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_OAUTH_TOKEN"];
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", ...anthropicEnv);
-
-async function listen(server: Server) {
-	await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-	onTestFinished(() => { server.closeAllConnections(); return server[Symbol.asyncDispose](); });
-	const address = server.address();
-	if (!address || typeof address === "string") throw new Error("缺少测试服务地址");
-	return `http://127.0.0.1:${address.port}`;
-}
+preserveEnv(...anthropicEnv);
 
 async function configureChat(agent: string, responses: ModelResponse[] = [], tools: string[] = []) {
 	const model = await startModelServer(() => responses.shift() ?? { text: "done" });
 	onTestFinished(() => model.close());
 	await configureModel(agent, model.url, "fixture", { apiKey: "fixture-key", settings: { default_tools: tools } });
-	for (const config of ["auto-title", "discord-presence"]) await writeFile(path.join(agent, "configs", `${config}.jsonc`), '{"enabled":false}');
+	await disableBackground(agent);
 	return model;
 }
 
 it("完成 MCP 回调登录，重开复用凭据，注销后不再发送令牌", async () => {
-	setTestHome(temp.path);
-	const agent = path.join(temp.path, "agent");
-	process.env.PI_CODING_AGENT_DIR = agent;
-	process.env.PI_OFFLINE = "1";
+	const agent = temp.agentDir;
 	let origin = "", exchanges = 0;
 	const authHeaders: (string | undefined)[] = [];
 	const mcp = createServer(async (req, res) => {
 		const json = (value: object) => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(value));
 		if (req.url === "/metadata") { json({ issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, response_types_supported: ["code"], code_challenge_methods_supported: ["S256"] }); return; }
 		if (req.url === "/resource") { json({ resource: `${origin}/mcp`, authorization_servers: [origin] }); return; }
-		const bytes: Buffer[] = [];
-		for await (const chunk of req) bytes.push(Buffer.from(chunk));
-		const body = Buffer.concat(bytes).toString();
+		const body = await text(req);
 		if (req.url === "/token") {
 			const form = new URLSearchParams(body);
 			if (form.get("code") !== "test-code" || !form.has("code_verifier")) { res.writeHead(400).end(); return; }
@@ -98,9 +88,7 @@ it("完成 MCP 回调登录，重开复用凭据，注销后不再发送令牌",
 });
 
 it("使用提供方令牌，过期后并发请求共用新连接，只重试临时失败的资源读取", async () => {
-	setTestHome(temp.path);
-	process.env.PI_OFFLINE = "1";
-	const agent = process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
+	const agent = temp.agentDir;
 	const model = await configureChat(agent, [
 		{ tool: "codemode", args: { code: `
 			const records = await Promise.all(["a", "b"].map(id => tools.mcp.records.lookup({ id })));
@@ -122,9 +110,7 @@ it("使用提供方令牌，过期后并发请求共用新连接，只重试临�
 		}
 		if (req.method !== "POST") { res.writeHead(405).end(); return; }
 		headers.push(req.headers.authorization);
-		const bytes: Buffer[] = [];
-		for await (const chunk of req) bytes.push(Buffer.from(chunk));
-		const rpc = JSON.parse(Buffer.concat(bytes).toString());
+		const rpc = JSON.parse(await text(req));
 		if (!("id" in rpc)) { res.writeHead(202).end(); return; }
 		let result;
 		if (rpc.method === "initialize") {
@@ -168,8 +154,6 @@ it("使用提供方令牌，过期后并发请求共用新连接，只重试临�
 });
 
 it("MCP 凭据为空时允许匿名请求，凭据损坏或刷新失败时停止派发并隐藏敏感信息", async () => {
-	setTestHome(temp.path);
-	process.env.PI_OFFLINE = "1";
 	process.env.PI_CODING_AGENT_DIR = temp.path;
 	for (const key of anthropicEnv) delete process.env[key];
 	const file = path.join(temp.path, "auth.json");

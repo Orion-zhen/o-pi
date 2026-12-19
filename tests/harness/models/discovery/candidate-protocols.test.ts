@@ -1,6 +1,4 @@
-import { writeFile } from "node:fs/promises";
-import path from "node:path";
-import { fixtureModels } from "../fixtures.ts";
+import { fixtureModels, saveModelService } from "../fixtures.ts";
 import { expect, it, vi } from "vitest";
 import { fetchModelCandidates } from "../../../../src/harness/models/discovery/fetch-candidates.ts";
 import type { ProviderConfig } from "../../../../src/harness/models/config/schema.ts";
@@ -8,10 +6,9 @@ import { useModelServicesTestSetup } from "../test-support.ts";
 
 const temp = useModelServicesTestSetup();
 async function setup(config: ProviderConfig) {
-	const modelsPath = path.join(temp.path, "models.json");
-	await writeFile(modelsPath, JSON.stringify({ providers: { local: { apiKey: "configured", ...config } } }), { mode: 0o600 });
+	await saveModelService(temp.path, { apiKey: "configured", ...config }, "local");
 	const runtime = await fixtureModels(temp.path);
-	return { runtime, modelsPath, query: () => fetchModelCandidates(runtime.collection, "local", config.api, new AbortController().signal) };
+	return { runtime, query: () => fetchModelCandidates(runtime.collection, "local", config.api, new AbortController().signal) };
 }
 
 it.each(["https://models.test", "https://models.test/v1", "https://models.test/v1/"])("Anthropic 自动匹配 %s 的地址、认证和分页", async (baseUrl) => {
@@ -64,10 +61,8 @@ it("混合连接不猜测协议，也不把 原生目录当作连接成功", asy
 
 it("未内置列表协议时只读 原生目录，不刷新或加载待重载的地址、认证和模型", async () => {
 	const config = { api: "azure-openai-responses", baseUrl: "https://models.test", models: [{ id: "m" }] };
-	const { runtime, query, modelsPath } = await setup(config);
-	await writeFile(modelsPath, JSON.stringify({ providers: { local: {
-		...config, baseUrl: "https://new.test", apiKey: "new-key", models: [{ id: "new-model" }],
-	} } }), { mode: 0o600 });
+	const { runtime, query } = await setup(config);
+	await saveModelService(temp.path, { ...config, baseUrl: "https://new.test", apiKey: "new-key", models: [{ id: "new-model" }] }, "local");
 	const fetch = vi.spyOn(globalThis, "fetch");
 	const result = await query();
 	expect(runtime.getModel("local", "m")?.baseUrl).toBe(config.baseUrl);

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { CallHierarchyItem, CallHierarchyPrepareParams, DefinitionParams, DocumentSymbol, Range } from "vscode-languageserver-protocol";
 import { analyzeCodeFile } from "../../../../../src/harness/workspace/code-index/parser.ts";
 import { pathToFileUri } from "../../../../../src/harness/workspace/lsp/protocol/uri.ts";
-import { deferred } from "../../../../helpers/async.ts";
 import { createManager, createProtocolServer, send, useTransportFixture } from "./fixtures.ts";
 
 const transport = useTransportFixture();
@@ -292,12 +291,11 @@ describe("LSP relation evidence", () => {
 	});
 
 	it("定义查询期间取消会取消协议请求、释放文档且不返回部分分析", async () => {
-		const entered = deferred<void>();
-		const closed = deferred<void>();
+		const entered = Promise.withResolvers<void>();
+		const closed = Promise.withResolvers<void>();
 		const text = "function run() { send(); }\n";
 		const tools = await setup(text, [runSymbol(0, text.trimEnd().length)], {
-			routes: { "textDocument/definition": () => entered.resolve() },
-			onMessage: (message) => { if (message.method === "textDocument/didClose") closed.resolve(); },
+			routes: { "textDocument/definition": () => entered.resolve(), "textDocument/didClose": () => closed.resolve() },
 		});
 		const controller = new AbortController();
 		const pending = tools.analyze(controller.signal);
@@ -309,8 +307,8 @@ describe("LSP relation evidence", () => {
 	});
 
 	it("关系请求结束后才关闭临时文档，并将并发新版查询排在同 URI 队列后", async ({ signal }) => {
-		const entered = deferred<void>();
-		const release = deferred<void>();
+		const entered = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
 		const oldText = "function run() { send(); }";
 		const newText = "function run() { save(); }";
 		const item = { ...runSymbol(0, oldText.length), uri: uri("main.ts") };

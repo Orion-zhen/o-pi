@@ -1,8 +1,8 @@
-import type { ClientEvent } from "../../../protocol/events.ts";
+import type { ClientQueryResults } from "../../../protocol/queries.ts";
 
-export function download(event: Extract<ClientEvent, { type: "download" }>): void {
-	const url = URL.createObjectURL(new Blob([event.content], { type: event.mimeType }));
+export function download({ name, content, mimeType }: ClientQueryResults["export"]): void {
+	const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
 	const link = document.createElement("a");
-	link.href = url; link.download = event.name; link.click();
+	link.href = url; link.download = name; link.click();
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

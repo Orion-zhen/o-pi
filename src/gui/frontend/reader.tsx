@@ -41,7 +41,7 @@ const memory = new DisclosureMemory();
 
 function downloadTree() {
 	const lines = [data.header, ...data.entries].map(entry => JSON.stringify(entry));
-	download({ type: "download", name: `${data.header.id}.jsonl`, mimeType: "application/x-ndjson", content: lines.join("\n") + "\n" });
+	download({ name: `${data.header.id}.jsonl`, mimeType: "application/x-ndjson", content: lines.join("\n") + "\n" });
 }
 
 function JsonDetails({ value }: { value: unknown }) {

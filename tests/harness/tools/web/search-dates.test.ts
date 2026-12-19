@@ -1,34 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { WebSearchProviderId } from "../../../../src/harness/tools/web/core/types.ts";
-import { deferredVoid } from "../../../helpers/async.ts";
 import { httpResponse } from "../../../helpers/http.ts";
-import { useWebSearch } from "./search-fixture.ts";
+import { type ApiProvider, apiResponse, requestGate, useWebSearch } from "./search-fixture.ts";
 
 const fixture = useWebSearch();
 const now = Date.parse("2026-11-16T12:34:56Z");
-type ApiProvider = Exclude<WebSearchProviderId, "exa_mcp">;
+const results = [{ title: "Pi", url: "https://example.com/docs" }];
 
 beforeEach(() => {
 	vi.spyOn(Date, "now").mockReturnValue(now);
-	fixture.config.websearch.exclude_domains = [];
+	fixture.config.exclude_domains = [];
 });
 afterEach(() => vi.restoreAllMocks());
 
 async function searchRequest(id: ApiProvider, query: string): Promise<unknown> {
-	fixture.config.websearch.brave_api.enabled = false;
-	Object.assign(fixture.config.websearch[id], { enabled: true, api_key: "test-key" });
-	const results = [{ title: "Pi", url: "https://example.com/docs" }];
-	fixture.fetchImpl.mockResolvedValue(httpResponse(200, JSON.stringify(
-		id === "brave_api" ? { grounding: { generic: results } }
-			: id === "anysearch" ? { code: 0, data: { results } } : { results },
-	)));
+	fixture.selectApi(id);
+	fixture.fetchImpl.mockResolvedValue(apiResponse(id, results));
 	await expect(fixture.runtime.search({ query }, {}))
 		.resolves.toMatchObject({ details: { status: "success", query, providers: [id] } });
-	expect(fixture.fetchImpl).toHaveBeenCalledOnce();
-	const request = fixture.fetchImpl.mock.calls[0];
-	if (request === undefined) throw new Error("missing HTTP request");
-	return request[1].method === "GET" ? Object.fromEntries(request[0].searchParams) : JSON.parse(request[1].body ?? "null");
+	const [url, init] = fixture.singleRequest();
+	return init.method === "GET" ? Object.fromEntries(url.searchParams) : JSON.parse(init.body ?? "null");
 }
 
 describe("搜索日期语法", () => {
@@ -64,20 +55,17 @@ describe("搜索日期语法", () => {
 	});
 
 	it("recent: 的并发调用合并，不因执行时间变化重复请求", async () => {
-		fixture.config.websearch.brave_api.enabled = false;
-		Object.assign(fixture.config.websearch.exa_api, { enabled: true, api_key: "test-key" });
-		const started = deferredVoid();
-		const release = deferredVoid();
+		fixture.selectApi("exa_api");
+		const gate = requestGate();
 		fixture.fetchImpl.mockImplementation(async () => {
-			started.resolve();
-			await release.promise;
-			return httpResponse(200, JSON.stringify({ results: [{ title: "Pi", url: "https://example.com/docs" }] }));
+			await gate.wait();
+			return apiResponse("exa_api", results);
 		});
 		const first = fixture.runtime.search({ query: "Pi recent:7d" }, {});
-		await started.promise;
+		await gate.started;
 		vi.mocked(Date.now).mockReturnValue(now + 1000);
 		const second = fixture.runtime.search({ query: "Pi recent:7d" }, {});
-		release.resolve();
+		gate.release();
 		await expect(Promise.all([first, second])).resolves.toMatchObject([
 			{ details: { status: "success" } }, { details: { status: "success" } },
 		]);
@@ -95,14 +83,12 @@ describe("搜索日期语法", () => {
 	});
 
 	it("主引擎失败后，回退和辅助引擎仍分别转换或透传日期词", async () => {
-		fixture.config.websearch.exa_api.enabled = true;
-		fixture.config.websearch.exa_api.api_key = "test-key";
-		fixture.config.websearch.anysearch.enabled = true;
-		const results = [{ title: "Pi", url: "https://example.com/docs" }];
+		fixture.config.exa_api.enabled = true;
+		fixture.config.exa_api.api_key = "test-key";
+		fixture.config.anysearch.enabled = true;
 		fixture.fetchImpl.mockImplementation(async (url) => {
 			if (url.hostname === "api.exa.ai") return httpResponse(503, "unavailable");
-			return httpResponse(200, JSON.stringify(url.hostname === "api.search.brave.com"
-				? { grounding: { generic: results } } : { code: 0, data: { results } }));
+			return apiResponse(url.hostname === "api.search.brave.com" ? "brave_api" : "anysearch", results);
 		});
 		await expect(fixture.runtime.search({ query: "Pi after:2026-01-01" }, {}))
 			.resolves.toMatchObject({ details: { status: "success", providers: ["brave_api"] } });

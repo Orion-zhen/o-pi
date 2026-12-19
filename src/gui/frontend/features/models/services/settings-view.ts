@@ -54,10 +54,14 @@ export function modelSettingsView(providerId: string, provider: DraftProvider, m
 	return { defaults: defaults ?? {}, compat, thinking, overrides };
 }
 
+export function providerDefaults(id: string) {
+	return { name: id, authHeader: false };
+}
+
 function comparableProvider(id: string, provider: DraftProvider) {
 	const { models, modelOverrides, ...fields } = provider;
 	const compat = serviceCompatSettings(id, provider);
-	const value = withoutDefaults(fields, { name: id, authHeader: false, compat: compat.defaults });
+	const value = withoutDefaults(fields, { ...providerDefaults(id), compat: compat.defaults });
 	const definitions: ConfigObject[] = [];
 	const overrides: [string, ConfigObject][] = [];
 	for (const model of modelLayers(provider)) {

@@ -9,9 +9,8 @@ export function emptyTotals(): UsageTotals {
 
 export type Pricing = Pick<WorkspaceModels, "isConfiguredFree">;
 
-function resolveCost({ cost, totalTokens }: Usage, source?: UsageSource, models?: Pricing) {
-	if (cost.total > 0 || cost.totalFromProvider) return cost.total;
-	if (cost.total === 0 && totalTokens > 0 && source?.kind === "model" && models?.isConfiguredFree(source.provider, source.model)) return 0;
+function reportedCost({ cost }: Usage) {
+	return cost.total > 0 || cost.totalFromProvider ? cost.total : undefined;
 }
 
 function addCost(totals: Pick<UsageTotals, "costFromProvider" | "costUsd">, usage: Usage, amount: number | undefined) {
@@ -70,19 +69,20 @@ class ConversationUsage {
 
 export function summarizeUsage(messages: readonly AssistantMessage[]) {
 	const conversation = new ConversationUsage();
-	for (const { usage } of messages) conversation.add(usage, resolveCost(usage));
+	for (const { usage } of messages) conversation.add(usage, reportedCost(usage));
 	return conversation.result();
 }
 
 /** 保温是模型费用的子集。工具只计父结果，摘要按条目计一次。 */
-export function summarizeSessionUsage(entries: readonly SessionEntry[], models?: Pricing) {
+export function summarizeSessionUsage(entries: readonly SessionEntry[], models: Pricing) {
 	const usage: UsageStats = emptyTotals();
 	const conversation = new ConversationUsage();
 	const groups = new Map<string, UsageGroup>();
 	function add(item: Usage, source: UsageSource) {
 		const key = source.kind === "model" ? JSON.stringify([source.provider, source.model]) : source.kind;
 		const row = groups.get(key) ?? { ...source, ...emptyTotals() };
-		const amount = resolveCost(item, source, models);
+		let amount = reportedCost(item);
+		if (amount === undefined && item.cost.total === 0 && item.totalTokens > 0 && source.kind === "model" && models.isConfiguredFree(source.provider, source.model)) amount = 0;
 		addUsage(row, item, amount);
 		addUsage(usage, item, amount);
 		groups.set(key, row);

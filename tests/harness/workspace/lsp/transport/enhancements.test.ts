@@ -1,7 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { deferred } from "../../../../helpers/async.ts";
 import { invokeFile } from "../../../../helpers/file-invocation.ts";
 import { LocalFileTools } from "../../../../../src/harness/tools/files/workspace/local-tools.ts";
 import { pathToFileUri } from "../../../../../src/harness/workspace/lsp/protocol/uri.ts";
@@ -98,7 +97,7 @@ describe("lsp mutation enhancements", () => {
 			},
 		});
 		const host = new LocalFileTools(await createManager(transport, fake));
-		const ctx = { host, cwd: transport.workspace, sessionId: "diagnostics", pathAccess: { mounts: [], managedSchemes: [] } };
+		const ctx = { host, cwd: transport.workspace, pathAccess: { mounts: [], managedSchemes: [] } };
 		try {
 			await expect(invokeFile(["write", { path: "a.ts", content: "Foo();\n" }], ctx)).resolves.toMatchObject({ details: { status: "written" } });
 			const edited = await invokeFile(["edit", { path: "a.ts", edits: [{ old: "Foo();", new: "Foo();\nBar();" }] }], ctx);
@@ -167,9 +166,9 @@ describe("lsp mutation enhancements", () => {
 	});
 
 	it("同文件的下一次保存仍在诊断时，前一次写入按提示预算返回，不为旧正文请求 quickfix", async () => {
-		const firstPull = deferred<void>();
-		const releaseFirst = deferred<void>();
-		const releaseSecond = deferred<void>();
+		const firstPull = Promise.withResolvers<void>();
+		const releaseFirst = Promise.withResolvers<void>();
+		const releaseSecond = Promise.withResolvers<void>();
 		let pulls = 0;
 		const fake = await createProtocolServer(transport, {
 			capabilities,

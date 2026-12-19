@@ -2,7 +2,7 @@ import { useState } from "react";
 import sessionSchema from "../../../../../agent/schemas/session.schema.json" with { type: "json" };
 import { configAt } from "../../../../harness/config/values.ts";
 import { parseConfigDraft } from "@/forms/config-text.ts";
-import type { ModelInfo, SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
+import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import type { Query } from "../../../../protocol/queries.ts";
 import type { ClientAction } from "../../../../protocol/actions.ts";
 import type { Send } from "@/connection/connection.ts";
@@ -29,8 +29,8 @@ function sourceEditor(original: string | null): EditorState {
 	return { kind: "file", view: "source", original, content: original ?? "" };
 }
 
-export function AgentSettings({ settings, models, currentModel, send, query, disabled }: {
-	settings: SessionSnapshot["settings"]; models: ModelInfo[]; currentModel: ModelInfo | null;
+export function AgentSettings({ snapshot, send, query, disabled }: {
+	snapshot: Pick<SessionSnapshot, "settings" | "models" | "model"> | null;
 	send: Send<Extract<ClientAction, { action: "saveSettingsFile" | "settings" }>>; query: Query; disabled: boolean;
 }) {
 	const [editor, setEditor] = useState<EditorState>(form);
@@ -52,6 +52,16 @@ export function AgentSettings({ settings, models, currentModel, send, query, dis
 			setError("");
 		},
 	});
+	if (editor.kind === "file" && editor.view === "source") return <div className="settings-module">
+		<SettingsSection title="会话行为" source actions={<SettingsSourceButton file="session.jsonc" source disabled={locked || !!sourceError}
+			onClick={() => setEditor(sourceDirty ? { ...editor, view: "form" } : form)} />}>
+			<SourceEditor file="session.jsonc" label="设置 JSONC" value={editor.content} disabled={locked}
+				onChange={content => setEditor({ ...editor, content })} />
+			<Feedback message={sourceError} tone="error" />
+		</SettingsSection>
+	</div>;
+	if (!snapshot) return <SettingsSection title="会话行为"><p className="settings-empty">会话设置暂不可用</p></SettingsSection>;
+	const { settings, models, model: currentModel } = snapshot;
 	const blocked = locked || sourceDirty || loading;
 	const draft: Record<string, unknown> = changes;
 	const valueAt = (path: string) => Object.hasOwn(draft, path) ? draft[path] : configAt(settings, path);
@@ -71,14 +81,6 @@ export function AgentSettings({ settings, models, currentModel, send, query, dis
 			setError(error instanceof Error ? error.message : String(error));
 		}
 	};
-	if (editor.kind === "file" && editor.view === "source") return <div className="settings-module">
-		<SettingsSection title="会话行为" source actions={<SettingsSourceButton file="session.jsonc" source disabled={locked || !!sourceError}
-			onClick={() => setEditor(sourceDirty ? { ...editor, view: "form" } : form)} />}>
-			<SourceEditor file="session.jsonc" label="设置 JSONC" value={editor.content} disabled={locked}
-				onChange={content => setEditor({ ...editor, content })} />
-			<Feedback message={sourceError} tone="error" />
-		</SettingsSection>
-	</div>;
 	return <div className="settings-module">
 		{groups.map(({ title, fields: items }, index) => <SettingsSection key={title} title={title} actions={index === 0 &&
 			<SettingsSourceButton file="session.jsonc" disabled={loading || locked || formDirty} onClick={() => void openConfig()} />}>

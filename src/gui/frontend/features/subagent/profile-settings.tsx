@@ -1,13 +1,11 @@
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { AnimatePresence, useIsPresent } from "motion/react";
 import { ChevronRight, Plus } from "lucide-react";
 import { Trash2, Undo2 } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { parseAgentDocument } from "../../../../harness/context/resources/agent-profile.ts";
-import type { ClientQueryResults, GlobalQuery, Query } from "../../../../protocol/queries.ts";
-import type { ConfigCommand } from "@/connection/connection.ts";
-import { ConfigDocument } from "@/forms/config-document.tsx";
-import { useSettingsDraft, type DraftPlan } from "@/forms/drafts.tsx";
+import { configPage, type ConfigProps, type EditorProps } from "@/forms/config-document.tsx";
+import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
 import { SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
 import { Button } from "@/ui/button.tsx";
@@ -20,16 +18,11 @@ import { editForm, formEditor, profileDraft, profileRows, sourceEditor, type Pro
 import { ProfileForm, type ProfileOptions } from "./profile-fields.tsx";
 import "./profile-settings.css";
 
-type Props = ProfileOptions & { send: ConfigCommand; disabled: boolean };
+type Props = ProfileOptions & ConfigProps;
+export const SubagentProfilesSettings = configPage("代理预设", { query: "subagentProfiles" }, ProfileList);
 
-export function SubagentProfilesSettings({ query, ...props }: Props & { query: Query<GlobalQuery> }) {
-	const load = useCallback(() => query({ query: "subagentProfiles" }), [query]);
-	return <ConfigDocument title="代理预设" load={load}>
-		{initial => <ProfileList initial={initial} {...props} />}
-	</ConfigDocument>;
-}
-
-function ProfileList({ initial, ...props }: Props & { initial: ClientQueryResults["subagentProfiles"] }) {
+function ProfileList({ initial, settings: props }: EditorProps<"subagentProfiles", Props>) {
+	const { saving } = useSettingsState();
 	const [drafts, setDrafts] = useState(() => initial.files.map((file, id) => profileDraft(id, file)));
 	const [open, setOpen] = useState<number | null>(null);
 	const nextId = useRef(drafts.length);
@@ -38,7 +31,7 @@ function ProfileList({ initial, ...props }: Props & { initial: ClientQueryResult
 		setDrafts(previous => [...previous, profileDraft(id, null)]);
 		setOpen(id);
 	};
-	return <SettingsSection title="代理预设" actions={<Button size="sm" variant="outline" disabled={props.disabled} onClick={add}><Plus />添加预设</Button>}>
+	return <SettingsSection title="代理预设" actions={<Button size="sm" variant="outline" disabled={props.disabled || saving} onClick={add}><Plus />添加预设</Button>}>
 		<Feedback tone="warning" message={initial.warnings.join("\n")} />
 		<div className="settings-fields"><AnimatePresence initial={false}>
 			{!drafts.length && <Reveal key="empty"><p className="settings-empty py-3">暂无代理预设</p></Reveal>}
@@ -64,16 +57,10 @@ function ProfileRow({ row, open, toggle, update, send, disabled, models, tools }
 			editor: editor.mode === "source" ? editor : formEditor(parseAgentDocument(content)),
 		});
 	}
-	function plan(): DraftPlan {
-		if (!present) return { state: "clean" };
-		if (!deleted) {
-			if (editor.text === original?.content) return { state: "clean" };
-			if (invalid) return { state: "invalid" };
-		}
-		return { state: "ready", save };
-	}
+	const dirty = present && (deleted || editor.text !== original?.content);
 	const blocked = useSettingsDraft(`profile:${id}`, {
-		title: `${origin} / ${file}`, blocked: disabled, plan: plan(),
+		title: `${origin} / ${file}`, blocked: disabled,
+		plan: !dirty ? { state: "clean" } : !deleted && invalid ? { state: "invalid" } : { state: "ready", save },
 		discard: () => update(original && profileDraft(id, original)),
 	});
 	const readOnly = blocked || !!original?.link;

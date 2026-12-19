@@ -1,15 +1,14 @@
 import { writeConfigs } from "../../../../helpers/configs.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { deferredVoid, type DeferredVoid } from "../../../../helpers/async.ts";
 import { startModelServer } from "../../../../helpers/model-server.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { storeSession } from "../../../../helpers/session-fixture.ts";
 
-let finish: DeferredVoid;
+let finish: PromiseWithResolvers<void>;
 let model: Awaited<ReturnType<typeof startModelServer>>;
 test.beforeEach(async ({ workspace: { cwd, agentDir } }) => {
-	finish = deferredVoid();
+	finish = Promise.withResolvers<void>();
 	model = await startModelServer(async () => {
 		await finish.promise;
 		return { text: "已验证的结论", usage: { prompt_tokens: 51, completion_tokens: 3, total_tokens: 54 } };

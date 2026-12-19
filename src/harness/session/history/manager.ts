@@ -101,6 +101,7 @@ export class SessionManager {
 		} finally {
 			closeSync(fd);
 		}
+		this.flushed = true;
 	}
 
 	getCwd(): string {
@@ -131,9 +132,7 @@ export class SessionManager {
 
 	private persistEntries(entries: SessionEntry[]): void {
 		if (!this.flushed) {
-			if (!this.existingEmpty && !this.hasConversation()) return;
-			this.writeInitialFile();
-			this.flushed = true;
+			if (this.existingEmpty || this.hasConversation()) this.writeInitialFile();
 		} else {
 			const lines = entries.map(entry => JSON.stringify(entry)).join("\n");
 			appendFileSync(this.sessionFile, `${this.needsSeparator ? "\n" : ""}${lines}\n`);
@@ -353,10 +352,7 @@ export class SessionManager {
 			parentId = id;
 		}
 		this.startSession(entries, this.getHeader(), this.sessionFile);
-		if (this.hasConversation()) {
-			this.writeInitialFile();
-			this.flushed = true;
-		}
+		this.persistEntries(entries);
 	}
 
 	static create(cwd: string, sessionDir?: string): SessionManager {
@@ -401,6 +397,5 @@ export class SessionManager {
 		this.fileEntries = [this.header, ...entries];
 		this.buildIndex();
 		this.writeInitialFile();
-		this.flushed = true;
 	}
 }

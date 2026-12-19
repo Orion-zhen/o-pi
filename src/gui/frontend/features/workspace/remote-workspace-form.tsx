@@ -33,7 +33,7 @@ export function RemoteWorkspaceForm({ protocol, protocols, disabled, pending, ch
 			<label className="grid gap-1 text-sm">远端路径
 				<Input disabled={disabled} placeholder="~/repo/o-pi" value={path} onChange={event => setPath(event.target.value)} />
 			</label>
-			<Button type="submit" className="justify-self-end" disabled={disabled || !connections[protocol].validAuthority(authority)}><Crossfade value={label} /></Button>
+			<Button type="submit" className="justify-self-end" disabled={disabled || !connections[protocol].validAuthority(authority)}><Crossfade animateWidth value={label} /></Button>
 		</form>
 	</>;
 }

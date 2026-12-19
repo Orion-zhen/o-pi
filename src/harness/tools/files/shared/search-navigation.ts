@@ -5,10 +5,10 @@ export const searchNavigationSchema = Type.Object({
 	narrow: Type.Optional(Type.Immutable(Type.Array(scopeCount))),
 	incomplete: Type.Optional(Type.Immutable(Type.Array(Type.String()))),
 });
-export type SearchScopeCount = Static<typeof scopeCount>;
-export type SearchNavigation = Static<typeof searchNavigationSchema>;
+type SearchScopeCount = Static<typeof scopeCount>;
+type SearchNavigation = Static<typeof searchNavigationSchema>;
 
-export const SEARCH_HINT_LIMIT = 3;
+const SEARCH_HINT_LIMIT = 3;
 
 /** 只统计已发现的命中，不为导航额外遍历或读取正文。 */
 export class SearchScopeCounts {

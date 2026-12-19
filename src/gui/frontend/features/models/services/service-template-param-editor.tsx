@@ -3,6 +3,7 @@ import { useIsPresent } from "motion/react";
 import { Pencil, Plus } from "lucide-react";
 import type { ChatTemplateKwargValue } from "@earendil-works/pi-ai/providers/compat-schema";
 import { TEMPLATE_VARIABLES as variables } from "./compat-options.ts";
+import { textValue } from "./service-fields.tsx";
 import { equalConfigValues } from "../../../../../harness/config/values.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
@@ -77,7 +78,7 @@ function TemplateParamForm({ name, value = "", inherited, existing, disabled, ap
 	const id = useId();
 	const [nextName, setName] = useState(name ?? "");
 	const [kind, setKind] = useState<ValueType>(templateValueType(value));
-	const [text, setText] = useState(typeof value === "string" || typeof value === "number" ? String(value) : "");
+	const [text, setText] = useState(textValue(value));
 	const [boolean, setBoolean] = useState(value === true);
 	const [omit, setOmit] = useState(typeof value === "object" && value !== null && value.omitWhenOff === true);
 	const variable = variables.find((variable) => variable === kind);

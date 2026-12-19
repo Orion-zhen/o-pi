@@ -3,14 +3,14 @@ import path from "node:path";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
 import { isNotFound } from "../../config/loader.ts";
 import { modelsConfigSchema, type ModelsConfig, type ProviderConfig } from "./schema.ts";
-import { parseModelsDocument, type ConfigObject } from "./document.ts";
+import { parseModelsSource } from "./document.ts";
 import { createModelsValidator } from "./validation.ts";
 
 const validate = createModelsValidator(modelsConfigSchema);
 
-export function validateProviderConfig(id: string, provider: ConfigObject): ProviderConfig {
+export function validateProviderConfig(id: string, provider: unknown): ProviderConfig {
 	validate({ providers: { [id]: provider } });
-	return provider;
+	return provider as ProviderConfig;
 }
 
 function invalidModelsConfig(path: string, reason: string): Error {
@@ -22,7 +22,7 @@ export function defaultModelsPath(agentDir = getAgentDir()): string {
 }
 
 /** 沿用 SDK 原生 schema，并校验扩展字段。 */
-export async function loadModelsConfig(configPath: string): Promise<ModelsConfig | undefined> {
+export async function loadModelsConfig(configPath: string, onInvalidProvider: (reason: string) => void): Promise<ModelsConfig | undefined> {
 	let text: string;
 	try {
 		if (process.platform !== "win32" && ((await stat(configPath)).mode & 0o077) !== 0) {
@@ -33,10 +33,18 @@ export async function loadModelsConfig(configPath: string): Promise<ModelsConfig
 		if (isNotFound(error)) return undefined;
 		throw invalidModelsConfig(configPath, "file cannot be read");
 	}
-	return parseModelsConfig(text, configPath);
+	return parseModelsConfig(text, configPath, onInvalidProvider);
 }
 
-export function parseModelsConfig(text: string, configPath: string): ModelsConfig {
-	try { return validate(parseModelsDocument(text)); }
-	catch (error) { throw invalidModelsConfig(configPath, error instanceof Error ? error.message : String(error)); }
+export function parseModelsConfig(text: string, configPath: string, onInvalidProvider?: (reason: string) => void): ModelsConfig {
+	try {
+		const source = parseModelsSource(text);
+		if (!onInvalidProvider) return validate(source);
+		const config = validate({ ...source, providers: {} });
+		for (const [id, provider] of Object.entries(source.providers)) {
+			try { config.providers[id] = validateProviderConfig(id, provider); }
+			catch (error) { onInvalidProvider(String(error)); }
+		}
+		return config;
+	} catch (error) { throw invalidModelsConfig(configPath, error instanceof Error ? error.message : String(error)); }
 }

@@ -1,3 +1,5 @@
+import type { AssistantMessageEvent, ToolCall } from "@earendil-works/pi-ai";
+import { assistant } from "../../../helpers/transcript-fixtures.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -48,21 +50,21 @@ it("交互会话从流式编辑到执行结束，重载保留活动，切换档�
 	await pi.start();
 	expect(coordinator.activate).toHaveBeenCalledWith(expect.anything(), startedAt, expect.objectContaining({ details: `Waiting in ${path.basename(temp.path)}` }));
 	pi.turn();
-	const call = { type: "toolCall", id: "edit-1", name: "edit", arguments: {} };
-	const stream = (block: typeof call, event: object) => {
-		const message = { role: "assistant", timestamp: 1, content: [block] };
-		return presenceMessageUpdate(pi.service, { type: "message_update", message, assistantMessageEvent: { contentIndex: 0, partial: message, ...event } } as Parameters<typeof presenceMessageUpdate>[1]);
-	};
-	await stream(call, { type: "toolcall_start" });
+	const call: ToolCall = { type: "toolCall", id: "edit-1", name: "edit", arguments: {} };
+	const stream = (event: Extract<AssistantMessageEvent, { contentIndex: number }>) => presenceMessageUpdate(pi.service, {
+		type: "message_update", message: event.partial, assistantMessageEvent: event,
+	});
+	stream({ type: "toolcall_start", contentIndex: 0, partial: assistant([call], "pending") });
 	const args = { path: "src/main.ts", edits: [{ old: "before", new: "after" }] };
 	const prefix = '{"path":"src/ma';
-	await stream({ ...call, arguments: { path: "src/ma" } }, { type: "toolcall_delta", delta: prefix });
+	stream({ type: "toolcall_delta", contentIndex: 0, delta: prefix, partial: assistant([{ ...call, arguments: { path: "src/ma" } }], "pending") });
 	expect(latest()?.details).toBe("Editing");
 	await pi.command("reload");
 	const completed = { ...call, arguments: args };
-	await stream(completed, { type: "toolcall_delta", delta: JSON.stringify(args).slice(prefix.length) });
+	const partial = assistant([completed], "pending");
+	stream({ type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(args).slice(prefix.length), partial });
 	expect(latest()?.details).toBe("Editing main.ts");
-	await stream(completed, { type: "toolcall_end", toolCall: completed });
+	stream({ type: "toolcall_end", contentIndex: 0, toolCall: completed, partial });
 	pi.service.onToolStart(call.id, call.name, args);
 	expect(latest()?.details).toBe("Editing main.ts");
 	pi.service.onModelSelect({ id: "next", name: "provider/Next" });

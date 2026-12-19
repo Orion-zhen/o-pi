@@ -43,6 +43,8 @@ export class SessionBindings {
 
 	async start(event: SessionStartEvent) {
 		const s = this.session;
+		const modelError = s.modelRuntime.getError();
+		if (modelError) this.notify(`models.json error: ${modelError}`, "warning");
 		await s.mcp.start();
 		await s.tools.start(event);
 		const { host, workspace } = this.config;
@@ -87,6 +89,7 @@ export class SessionBindings {
 	}
 
 	async close(reason: "reload" | "quit") {
+		await this.session.mcp.close();
 		this.pet?.close();
 		try { await this.presence?.shutdown(); } finally { await this.session.tools.close(reason); }
 	}

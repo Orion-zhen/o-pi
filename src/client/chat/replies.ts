@@ -33,24 +33,24 @@ type LiveTranscript = Omit<TranscriptSource, "messages" | "models">;
 
 /** 流式更新只重建最后一组。 */
 export function prepareTranscript(messages: ChatMessage[], models: TranscriptSource["models"]) {
+	const index = modelIndex(models);
 	const offset = messages.findLastIndex(isReplyBoundary);
-	if (offset <= 0) return (live: LiveTranscript) => transcriptReplies({ ...live, models, messages });
+	if (offset <= 0) return (live: LiveTranscript) => transcriptReplies(messages, live, index);
 	// 保留下一组起点以判断上一轮是否接续，起点本身交给实时组显示。
 	const history = messages.slice(0, offset + 1);
-	const rows = transcriptReplies({ ...idleTranscript, models, messages: history });
+	const rows = transcriptReplies(history, idleTranscript, index);
 	rows.pop();
 	const tail = messages.slice(offset);
-	return (live: LiveTranscript) => rows.concat(transcriptReplies({ ...live, models, messages: tail }, offset));
+	return (live: LiveTranscript) => rows.concat(transcriptReplies(tail, live, index, offset));
 }
 
 /** 每条用户消息开启一组，直接按消息顺序投影。工具结果按调用 ID 关联。 */
-function transcriptReplies(source: TranscriptSource, offset = 0): TranscriptRow[] {
-	const messages = source.streamingMessage ? [...source.messages, source.streamingMessage] : source.messages;
+function transcriptReplies(history: ChatMessage[], source: LiveTranscript, models: ReturnType<typeof modelIndex>, offset = 0): TranscriptRow[] {
+	const messages = source.streamingMessage ? [...history, source.streamingMessage] : history;
 	const lastAssistant = messages.findLastIndex((message) => message.role === "assistant");
 	const results = new Map<string, Extract<ChatMessage, { role: "toolResult" }>>();
 	for (const message of messages) if (message.role === "toolResult") results.set(message.toolCallId, message);
 	const live = new Map(source.liveTools.map((event) => [event.toolCallId, event]));
-	const models = modelIndex(source.models);
 	const rows: TranscriptRow[] = [];
 	let current: ReplyDraft | undefined;
 	function begin(key: string) {
@@ -128,7 +128,7 @@ function transcriptReplies(source: TranscriptSource, offset = 0): TranscriptRow[
 	return rows;
 }
 
-function finishReply(draft: ReplyDraft, source: TranscriptSource, next?: ChatMessage): TranscriptReply | undefined {
+function finishReply(draft: ReplyDraft, source: LiveTranscript, next?: ChatMessage): TranscriptReply | undefined {
 	const active = !next && (source.streaming || source.retrying || !!source.compacting);
 	if (!draft.items.length && !draft.lastAssistant && !active) return;
 	const last = draft.lastAssistant;

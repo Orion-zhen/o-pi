@@ -48,12 +48,10 @@ export interface WebHttpBodyReader {
 }
 
 /** 重定向由安全网络边界显式处理。 */
-export interface WebHttpRequestInit {
+export type WebHttpFetch = (input: URL, init: {
 	method: "GET" | "POST" | "DELETE";
 	redirect: "manual";
 	signal: AbortSignal;
 	headers: Record<string, string>;
 	body?: string;
-}
-
-export type WebHttpFetch = (input: URL, init: WebHttpRequestInit) => Promise<WebHttpResponse>;
+}) => Promise<WebHttpResponse>;

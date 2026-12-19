@@ -19,7 +19,9 @@ export class ObservationStore {
 	private order = 0;
 	private disposed = false;
 
-	constructor(initial: readonly ObservationEntry[], private readonly platform: NodeJS.Platform) {
+	constructor(private readonly platform: NodeJS.Platform) {}
+
+	restore(initial: readonly ObservationEntry[]): void {
 		for (const observation of initial) this.remember(observation.canonicalPath, observation.version, 0);
 	}
 

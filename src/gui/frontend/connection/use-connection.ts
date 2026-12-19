@@ -2,7 +2,6 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import type { GuiConnection } from "../../shared/protocol/connection.ts";
 import type { ClientEvent } from "../../../protocol/events.ts";
 import { connectGui, type ConnectionStatus } from "./connection.ts";
-import { download } from "@/ui/download.ts";
 import { showBrowserNotification } from "./notifications.ts";
 
 export function useConnection(receive: (event: ClientEvent) => void) {
@@ -23,7 +22,6 @@ export function useConnection(receive: (event: ClientEvent) => void) {
 				void client.send({ action: "openSession", id: event.value.sessionId }, null)
 					.catch((error: unknown) => onReceive({ type: "feedback", message: String(error), tone: "error" }));
 			});
-			else if (event.type === "download") download(event);
 			else onReceive(event);
 		});
 		connection.current = client;

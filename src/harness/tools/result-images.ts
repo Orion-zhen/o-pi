@@ -22,7 +22,8 @@ export async function normalizeToolResultImages(
 
 		const processed = await processImage(Buffer.from(block.data, "base64"), block.mimeType, options);
 		if (!processed.ok) {
-			normalized.push(block);
+			normalized.push({ type: "text", text: processed.message });
+			changed = true;
 			continue;
 		}
 

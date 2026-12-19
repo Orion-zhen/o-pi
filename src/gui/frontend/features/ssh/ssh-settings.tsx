@@ -1,9 +1,7 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, Plus, Search, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
-import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
-import type { ConfigCommand } from "@/connection/connection.ts";
-import { ConfigDocument } from "@/forms/config-document.tsx";
+import { configPage, type EditorProps } from "@/forms/config-document.tsx";
 import { useSettingsDraft } from "@/forms/drafts.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
@@ -17,14 +15,9 @@ import "./ssh-settings.css";
 
 const filename = "~/.ssh/config";
 
-export function SshSettings({ query, send, disabled }: { query: Query<GlobalQuery>; send: ConfigCommand; disabled: boolean }) {
-	const load = useCallback(() => query({ query: "sshConfig" }), [query]);
-	return <ConfigDocument title={filename} load={load}>
-		{(document) => <SshEditor initial={document} send={send} disabled={disabled} />}
-	</ConfigDocument>;
-}
+export const SshSettings = configPage(filename, { query: "sshConfig" }, SshEditor);
 
-function SshEditor({ initial, send, disabled }: { initial: string | null; send: ConfigCommand; disabled: boolean }) {
+function SshEditor({ initial, settings: { send, disabled } }: EditorProps<"sshConfig">) {
 	const [original, setOriginal] = useState(initial);
 	const saved = original ?? "";
 	const [draft, setDraft] = useState(() => readSshDraft(saved));

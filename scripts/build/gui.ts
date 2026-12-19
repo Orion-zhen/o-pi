@@ -36,5 +36,4 @@ export async function buildGui(dir: string, output: string) {
 			await writeFile(file + ".gz", await compress(item.type === "chunk" ? item.code : item.source));
 		}
 	}));
-	return result;
 }

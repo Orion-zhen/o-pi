@@ -1,6 +1,6 @@
-import { expect, it, vi } from "vitest";
-import { providerConfig } from "./fixtures.ts";
-import { startModelSession, saveModelService } from "./session-fixture.ts";
+import { expect, it } from "vitest";
+import { captureModelRequests, providerConfig, saveModelService } from "./fixtures.ts";
+import { startModelSession } from "./session-fixture.ts";
 import { useModelServicesTestSetup } from "./test-support.ts";
 
 const temp = useModelServicesTestSetup();
@@ -10,34 +10,30 @@ it("混合 OpenAI、Anthropic 会话保留原生协议，重载不残留模型�
 		{ id: "m", api: "openai-completions" },
 		{ id: "claude", api: "anthropic-messages", baseUrl: "https://models.test" },
 	] });
-	const fetch = vi.spyOn(globalThis, "fetch");
+	const requests = captureModelRequests();
 	const runtime = await startModelSession(temp.path, config);
-	expect(fetch).not.toHaveBeenCalled();
-	const sent: unknown[] = [];
-	fetch.mockImplementation(async (_input, init) => {
-		sent.push(JSON.parse(String(init?.body)));
-		return new Response('{"error":{"message":"stop after payload","code":400,"status":"INVALID_ARGUMENT"}}', { status: 400 });
-	});
 	try {
+		expect(requests).toHaveLength(0);
 		for (const id of ["m", "claude"]) {
 			const model = runtime.session.modelRuntime.getModel("gateway", id);
 			if (!model) throw new Error("model missing");
 			await runtime.session.setModel(model);
 			await runtime.session.prompt("test");
-			expect(String(fetch.mock.calls.at(-1)?.[0])).toBe(id === "m"
+			const request = requests.at(-1);
+			expect(request?.url).toBe(id === "m"
 				? "https://gateway.example.test/v1/chat/completions" : "https://models.test/v1/messages?beta=true");
-			expect(sent.at(-1)).toHaveProperty("metadata.user_id", "test");
-			expect(sent.at(-1)).toHaveProperty("messages");
-			if (id === "claude") expect(sent.at(-1)).toHaveProperty("max_tokens", 16384);
+			expect(request?.body).toHaveProperty("metadata.user_id", "test");
+			expect(request?.body).toHaveProperty("messages");
+			if (id === "claude") expect(request?.body).toHaveProperty("max_tokens", 16384);
 		}
-		expect(sent).toHaveLength(2);
+		expect(requests).toHaveLength(2);
 		await saveModelService(temp.path, providerConfig());
 		await runtime.reload();
 		expect(runtime.session.model).toMatchObject({ provider: "gateway", id: "m" });
 		expect(runtime.session.modelRuntime.getModel("gateway", "claude")).toBeUndefined();
 		await runtime.session.prompt("reloaded");
-		expect(sent).toHaveLength(3);
-		expect(sent.at(-1)).not.toHaveProperty("metadata");
+		expect(requests).toHaveLength(3);
+		expect(requests.at(-1)?.body).not.toHaveProperty("metadata");
 	} finally { await runtime.dispose(); }
 });
 
@@ -46,15 +42,11 @@ it("Google 会话通过 pi-ai 发送配置的请求字段", async () => {
 		api: "google-generative-ai", baseUrl: "https://models.test/v1beta",
 		extraBody: { config: { temperature: 0.8 } }, models: [{ id: "gemini-2.5-flash" }],
 	}), { modelId: "gemini-2.5-flash" });
-	const requests: unknown[] = [];
-	vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
-		requests.push(JSON.parse(String(init?.body)));
-		return new Response('{"error":{"message":"stop after payload","code":400,"status":"INVALID_ARGUMENT"}}', { status: 400 });
-	});
+	const requests = captureModelRequests();
 	try {
 		await runtime.session.prompt("test");
 		expect(requests).toHaveLength(1);
-		expect(requests[0]).toMatchObject({ generationConfig: { temperature: 0.8 }, contents: expect.any(Array) });
+		expect(requests[0]?.body).toMatchObject({ generationConfig: { temperature: 0.8 }, contents: expect.any(Array) });
 	} finally { await runtime.dispose(); }
 });
 

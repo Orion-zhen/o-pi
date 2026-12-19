@@ -1,8 +1,6 @@
 import { app, BrowserWindow, dialog, protocol, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeFile } from "node:fs/promises";
-import type { ClientEvent } from "../protocol/events.ts";
 import { desktopScheme, installDesktopLaunch, parseLaunchUrl } from "./app/launch.ts";
 import { installDesktopPower } from "./app/power.ts";
 import { resolveShellEnvironment } from "./app/shell-environment.ts";
@@ -27,15 +25,6 @@ const directory = path.dirname(fileURLToPath(import.meta.url));
 const icon = path.join(directory, "icons", process.platform === "win32" ? "icon.ico" : process.platform === "darwin" ? "icon-macos.png" : "icon.png");
 if (process.platform === "win32") app.setAppUserModelId(app.isPackaged ? "dev.orion.opi" : "dev.orion.opi.test");
 const report = (error: unknown) => dialog.showErrorBox("Desktop 操作失败", error instanceof Error ? error.message : String(error));
-
-async function saveDownload(event: Extract<ClientEvent, { type: "download" }>, client: BackendClient): Promise<void> {
-	const result = await dialog.showSaveDialog({
-		defaultPath: path.join(app.getPath("downloads"), path.basename(event.name)),
-	});
-	if (result.canceled) return;
-	await writeFile(result.filePath, event.content, { mode: 0o600 });
-	client.send({ kind: "feedback", message: `已导出 ${path.basename(result.filePath)}`, tone: "success" });
-}
 
 async function startDesktop(): Promise<void> {
 	function focusWindow(): void {
@@ -112,14 +101,9 @@ async function startDesktop(): Promise<void> {
 					});
 					return;
 				}
-				const events = delivery.events.filter((event) => {
-					if (event.type !== "download") return true;
-					void saveDownload(event, client).catch((error: unknown) => client.send({ kind: "feedback", message: `导出失败：${error instanceof Error ? error.message : String(error)}`, tone: "error" }));
-					return false;
-				});
 				if (!window.isDestroyed()) {
 					const traced = diagnostics.delivery(delivery, at);
-					window.webContents.send("gui:event", { ...delivery, events }, traced);
+					window.webContents.send("gui:event", delivery, traced);
 				}
 				return;
 			}

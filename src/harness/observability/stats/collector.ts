@@ -45,49 +45,41 @@ export async function sessionStats(session: WorkspaceSession, workspace: Harness
 }
 
 function collectTools(messages: AgentMessage[], activeCount: number, totalCount: number): ToolStats {
-	const byName = new Map<string, { calls: number; failures: number; outputChars: number }>();
-	let calls = 0;
-	let successes = 0;
-	let failures = 0;
+	const byName = new Map<string, Required<ToolStats["byName"][number]>>();
+	function tool(name: string) {
+		const stats = byName.get(name) ?? { name, calls: 0, failures: 0, outputChars: 0 };
+		byName.set(name, stats);
+		return stats;
+	}
+	let results = 0;
 
 	for (const message of messages) {
 		if (message.role === "assistant") {
 			for (const part of message.content) {
-				if (part.type !== "toolCall") continue;
-				calls += 1;
-				const stats = ensureToolStats(byName, part.name);
-				stats.calls += 1;
+				if (part.type === "toolCall") tool(part.name).calls++;
 			}
 		} else if (message.role === "toolResult") {
-			const stats = ensureToolStats(byName, message.toolName);
+			results++;
+			const stats = tool(message.toolName);
 			stats.outputChars += countContentChars(message.content);
-			if (message.isError) {
-				failures += 1;
-				stats.failures += 1;
-			} else successes += 1;
+			if (message.isError) stats.failures++;
 		}
 	}
 
+	const rows = [...byName.values()];
+	const failures = rows.reduce((sum, row) => sum + row.failures, 0);
 	return {
 		activeCount,
 		totalCount,
-		calls,
-		results: successes + failures,
-		...(successes + failures > 0 ? { successes, failures } : {}),
-		byName: [...byName].map(([name, value]) => ({
-			name, calls: value.calls,
-			...(value.failures > 0 ? { failures: value.failures } : {}),
-			...(value.outputChars > 0 ? { outputChars: value.outputChars } : {}),
+		calls: rows.reduce((sum, row) => sum + row.calls, 0),
+		results,
+		...(results > 0 && { successes: results - failures, failures }),
+		byName: rows.map(({ name, calls, failures, outputChars }) => ({
+			name, calls,
+			...(failures > 0 && { failures }),
+			...(outputChars > 0 && { outputChars }),
 		})),
 	};
-}
-
-function ensureToolStats(map: Map<string, { calls: number; failures: number; outputChars: number }>, name: string): { calls: number; failures: number; outputChars: number } {
-	const existing = map.get(name);
-	if (existing !== undefined) return existing;
-	const created = { calls: 0, failures: 0, outputChars: 0 };
-	map.set(name, created);
-	return created;
 }
 
 const outputChars = new WeakMap<ToolResultMessage["content"], number>();

@@ -14,9 +14,7 @@ export type SymlinkRef = PathRef<"symlink">;
 export type OtherRef = PathRef<"other">;
 
 /** A guarded mutation destination. It may not exist yet. */
-export interface TargetRef extends PathRef<"target"> {
-	readonly existingKind?: ExistingPathKind;
-}
+export type TargetRef = PathRef<"target">;
 
 export type ExistingRef = FileRef | DirectoryRef | SymlinkRef | OtherRef;
 export type AnyPathRef = ExistingRef | TargetRef;

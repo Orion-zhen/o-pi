@@ -1,6 +1,6 @@
 import { writeConfigs } from "../../../helpers/configs.ts";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
-import { openFixtureSession } from "../../runtime/fixture-session.ts";
+import { openTestSession, type TestSession } from "../../../helpers/session.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getCurrentSystemMessage, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
@@ -11,7 +11,7 @@ import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle
 const temp = useTempDir("opi-prompt-transcript-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_SUBAGENT_CHILD");
 let cwd: string;
-let runtime: Awaited<ReturnType<typeof openFixtureSession>> | undefined;
+let runtime: TestSession | undefined;
 let server: Awaited<ReturnType<typeof startModelServer>>;
 
 beforeEach(async () => {
@@ -48,7 +48,7 @@ afterEach(async () => {
 });
 
 async function start(manager = SessionManager.create(cwd)) {
-	runtime = await openFixtureSession(manager);
+	runtime = await openTestSession(manager, { select: async () => "仅本次不信任" });
 	return runtime;
 }
 

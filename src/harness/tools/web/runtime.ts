@@ -1,11 +1,6 @@
 import type { Dispatcher } from "undici";
 
-import type {
-	WebFetchCapability,
-	WebSearchCapability,
-	WebCapabilityOptions,
-} from "./core/runtime-types.ts";
-import { loadWebToolsConfig } from "./config.ts";
+import type { BindWebFetch, WebFetchCapability, WebSearchCapability } from "./core/runtime-types.ts";
 import type { WebToolsConfig } from "./config-types.ts";
 import type { WebToolsRuntime } from "./core/types.ts";
 import { createNetworkDispatcher, networkConfigSignature, resolveWebProxy } from "./network/dispatcher.ts";
@@ -16,25 +11,20 @@ export function createWebToolsRuntime(): WebToolsRuntime {
 	const dispatchers = new Map<string, Dispatcher>();
 	const activeCalls = new Set<Promise<unknown>>();
 	let closePromise: Promise<void> | undefined;
-	const sharedOptions: WebCapabilityOptions = {
-		bindFetch(network, grant) {
-			return async (url, init) => {
-				const approved = grant?.origin === url.origin ? grant : undefined;
-				const proxy = await resolveWebProxy(url, network.proxy, init.signal);
-				if (proxy.enabled && approved?.scope === "loopback") throw new Error("Proxy access blocked by direct loopback grant.");
-				const undici = await loadUndici();
-				init.signal.throwIfAborted();
-				const route = { ...network, proxy };
-				const key = dispatcherKey(route, approved);
-				let dispatcher = dispatchers.get(key);
-				if (!dispatcher) {
-					dispatcher = createNetworkDispatcher(route, undici, approved && { pinnedAddressSet: approved });
-					dispatchers.set(key, dispatcher);
-				}
-				return undici.fetch(url, { ...init, dispatcher });
-			};
-		},
-		loadConfig: loadWebToolsConfig,
+	const bindFetch: BindWebFetch = (network, grant) => async (url, init) => {
+		const approved = grant?.origin === url.origin ? grant : undefined;
+		const proxy = await resolveWebProxy(url, network.proxy, init.signal);
+		if (proxy.enabled && approved?.scope === "loopback") throw new Error("Proxy access blocked by direct loopback grant.");
+		const undici = await loadUndici();
+		init.signal.throwIfAborted();
+		const route = { ...network, proxy };
+		const key = dispatcherKey(route, approved);
+		let dispatcher = dispatchers.get(key);
+		if (!dispatcher) {
+			dispatcher = createNetworkDispatcher(route, undici, approved);
+			dispatchers.set(key, dispatcher);
+		}
+		return undici.fetch(url, { ...init, dispatcher });
 	};
 	let searchRuntime: Promise<WebSearchCapability> | undefined;
 	let fetchRuntime: Promise<WebFetchCapability> | undefined;
@@ -49,13 +39,13 @@ export function createWebToolsRuntime(): WebToolsRuntime {
 	return {
 		search(params, context) {
 			return trackCall(async () => {
-				searchRuntime ??= import("./search/websearch-runtime.ts").then((module) => module.createWebSearchRuntime(sharedOptions));
+				searchRuntime ??= import("./search/websearch-runtime.ts").then((module) => module.createWebSearchRuntime(bindFetch));
 				return (await searchRuntime).search(params, context);
 			});
 		},
 		fetch(params, context) {
 			return trackCall(async () => {
-				fetchRuntime ??= import("./fetch/webfetch-runtime.ts").then((module) => module.createWebFetchRuntime(sharedOptions));
+				fetchRuntime ??= import("./fetch/webfetch-runtime.ts").then((module) => module.createWebFetchRuntime(bindFetch));
 				return (await fetchRuntime).fetch(params, context);
 			});
 		},

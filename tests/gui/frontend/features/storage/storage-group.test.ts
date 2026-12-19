@@ -1,4 +1,5 @@
 import { act, createElement } from "react";
+import { click, named } from "../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StorageEntry, StorageGroup } from "../../../../../src/protocol/storage.ts";
@@ -23,19 +24,8 @@ function section(title = "sessions"): HTMLElement {
 	if (!element) throw new Error(`缺少分类：${title}`);
 	return element;
 }
-function button(name: string, container = section()): HTMLButtonElement {
-	const element = [...container.querySelectorAll("button")].find((button) => button.textContent === name);
-	if (!element) throw new Error(`缺少按钮：${name}`);
-	return element;
-}
-async function click(element: HTMLElement) {
-	await act(async () => element.click());
-}
-async function expand(container = section()) {
-	const heading = container.querySelector<HTMLButtonElement>(".storage-group-heading");
-	if (!heading) throw new Error("缺少分类标题");
-	await click(heading);
-}
+const button = (name: string) => named(name, section());
+const expand = (container = section()) => click(container.querySelector<HTMLButtonElement>(".storage-group-heading"));
 const names = (container = section()) => [...container.querySelectorAll(".storage-entry:not([aria-hidden=true]) strong")].map((element) => element.textContent);
 
 beforeEach(async () => {
@@ -57,10 +47,10 @@ describe("存储分类选择与排序", () => {
 		expect(all.getAttribute("aria-checked")).toBe("mixed");
 		await click(all);
 		expect(checkboxes.map((checkbox) => checkbox.getAttribute("aria-checked"))).toEqual(["true", "true", "true"]);
-		expect(button("删除所选 (2)").disabled).toBe(false);
+		expect(button("删除所选 (2)")?.disabled).toBe(false);
 		await click(all);
 		expect(checkboxes.map((checkbox) => checkbox.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);
-		expect(button("删除所选").disabled).toBe(true);
+		expect(button("删除所选")?.disabled).toBe(true);
 	});
 
 	it("循环切换默认、降序、升序，同大小保持原序，各分类独立", async () => {
@@ -85,16 +75,14 @@ describe("存储分类选择与排序", () => {
 		const all = section().querySelector<HTMLButtonElement>('[aria-label="全选可删除的sessions"]');
 		if (!all) throw new Error("缺少全选复选框");
 		await click(all);
-		expect(button("删除所选 (32)").disabled).toBe(false);
+		expect(button("删除所选 (32)")?.disabled).toBe(false);
 		await click(all);
 		const list = section().querySelector<HTMLUListElement>(".storage-entries");
 		if (!list) throw new Error("缺少存储列表");
 		Object.defineProperties(list, { scrollTop: { value: 400, writable: true }, scrollHeight: { value: 1000 }, clientHeight: { value: 600 } });
 		await act(async () => { list.dispatchEvent(new window.Event("scroll")); });
 		expect(names()).toHaveLength(32);
-		const selected = section().querySelector<HTMLButtonElement>('[aria-label="选择 文件30"]');
-		if (!selected) throw new Error("缺少条目复选框");
-		await click(selected);
+		await click(section().querySelector<HTMLButtonElement>('[aria-label="选择 文件30"]'));
 		await click(button("文件大小：不排序"));
 		await click(button("文件大小：降序"));
 		expect(names()).toHaveLength(25);

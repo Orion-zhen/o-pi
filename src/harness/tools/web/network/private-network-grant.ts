@@ -1,4 +1,5 @@
 import type { NetworkScope, ResolvedAddresses } from "./network-policy.ts";
+import { normalizeHostname } from "./url-utils.ts";
 
 export interface PrivateNetworkGrant {
 	scope: Exclude<NetworkScope, "public">;
@@ -20,9 +21,4 @@ export function attachPrivateNetworkGrant(
 
 export function readPrivateNetworkGrant(input: object): PrivateNetworkGrant | undefined {
 	return grants.get(input);
-}
-
-function normalizeHostname(hostname: string): string {
-	const unwrapped = hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
-	return unwrapped.toLowerCase().replace(/\.$/u, "");
 }

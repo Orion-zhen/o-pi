@@ -26,7 +26,7 @@ function parseUsage(usage: Record<string, unknown>): PlanUsage {
 		if (status === 3 || (prefix === "current_interval" && status == null && remaining == null)) continue;
 		const endMs = optionalNumber(general[end]);
 		const reset = endMs !== undefined && endMs > 0 ? epochDate(endMs) : undefined;
-		windows.push(usageWindow(windowLabel(minutes), minutes, { remainingPercent: requiredNumber(remaining) }, reset));
+		windows.push(usageWindow(windowLabel(minutes), { remainingPercent: requiredNumber(remaining) }, reset));
 	}
 	return planUsage(windows);
 }

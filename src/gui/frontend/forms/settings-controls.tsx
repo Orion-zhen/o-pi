@@ -1,13 +1,15 @@
 import type { ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
-import { RotateCcw } from "lucide-react";
+import { ChevronRight, RotateCcw } from "lucide-react";
 import { Code, List } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { RadioOptions } from "@/ui/radio-group.tsx";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Disclosure } from "@/ui/disclosure.tsx";
+import { CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
 import { TextMorph } from "@/ui/motion/text-morph.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";
@@ -33,6 +35,14 @@ export function SettingsDisclosure({ title, children }: { title: string; childre
 	</Disclosure>;
 }
 
+export function SettingsExpandButton({ open, label, kind = "" }: { open: boolean; label: string; kind?: string }) {
+	return <CollapsibleTrigger className="disclosure-trigger" asChild>
+		<Button variant="ghost" size="icon-sm" aria-label={`${open ? "收起" : "展开"}${kind} ${label}`}>
+			<ChevronRight className="disclosure-chevron" />
+		</Button>
+	</CollapsibleTrigger>;
+}
+
 export function SettingsSourceButton({ file, source = false, disabled, onClick }: {
 	file: string; source?: boolean; disabled?: boolean; onClick: (() => void) | undefined;
 }) {
@@ -44,8 +54,26 @@ export function SettingsSourceButton({ file, source = false, disabled, onClick }
 	</Hint>;
 }
 
+type Options<T extends string> = readonly (T | { value: T; label: string })[];
+
+export function SettingsSelect({ label, value, options, emptyLabel, disabled, change, display }: {
+	label: string; value: string | null; options: Options<string>; disabled: boolean; change: (value: string | null) => void;
+	emptyLabel?: string | undefined; display?: string | undefined;
+}) {
+	return <Select value={value ?? "default"} disabled={disabled} onValueChange={next => change(emptyLabel && next === "default" ? null : next)}>
+		<SelectTrigger aria-label={label}><SelectValue>{display ?? value ?? emptyLabel}</SelectValue></SelectTrigger>
+		<SelectContent>
+			{emptyLabel && <SelectItem value="default">{emptyLabel}</SelectItem>}
+			{options.map(option => {
+				const { value, label } = typeof option === "string" ? { value: option, label: option } : option;
+				return <SelectItem key={value} value={value}>{label}</SelectItem>;
+			})}
+		</SelectContent>
+	</Select>;
+}
+
 export function SettingsChoice<T extends string>({ label, value, options, change, disabled }: {
-	label: string; value: string; options: readonly (T | { value: T; label: string })[]; change: (value: T) => void; disabled: boolean;
+	label: string; value: string; options: Options<T>; change: (value: T) => void; disabled: boolean;
 }) {
 	return <RadioOptions className="settings-radio-group" optionClassName="settings-radio-option"
 		label={label} value={value} options={options} disabled={disabled} change={change} />;

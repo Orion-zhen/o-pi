@@ -11,15 +11,24 @@ export function isMcpExposure(value: unknown): value is McpExposure {
 	return MCP_EXPOSURES.some(option => option === value);
 }
 
-export type McpServerConfig = (McpStdioServerConfig | (McpHttpServerConfig & { auth?: { provider: string } | undefined })) & {
+export type McpServerSettings = Pick<McpStdioServerConfig | McpHttpServerConfig, "enabled" | "description" | "protocol" | "timeout"> & {
 	exposure?: McpExposure;
 	toolExposure?: Record<string, McpExposure>;
 };
-export interface McpServerEntry {
+
+export type ValidatedMcpServer =
+	| { kind: "stdio"; config: McpStdioServerConfig & McpServerSettings }
+	| { kind: "http"; config: McpHttpServerConfig & McpServerSettings & { auth?: { provider: string } } };
+
+export type LocalMcpServerEntry = ValidatedMcpServer & { name: string; scope: "global" | "project" };
+export type McpServerEntry = LocalMcpServerEntry | {
+	kind: "remote";
+	transport: ValidatedMcpServer["kind"];
 	name: string;
-	config: McpServerConfig;
-	scope: "global" | "project";
-}
+	scope: "project";
+	config: McpServerSettings;
+};
+
 export interface LoadedMcpConfig {
 	servers: McpServerEntry[];
 	errors: string[];

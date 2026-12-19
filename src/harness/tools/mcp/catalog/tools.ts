@@ -48,7 +48,6 @@ export function connectionTools(enabled: McpServer[], catalog: ToolSelection, se
 			const exposure = getMcpToolExposure(entry.config, tool.name);
 			const definition = createMcpToolDefinition({
 				server: entry.name, tool, name, namespace, exposure,
-				timeoutMs: connection.timeoutMs,
 				getClient() {
 					if (connection.state === "connected" && !connection.tools.some(offered => offered.name === tool.name)) {
 						throw new Error(`MCP tool "${entry.name}/${tool.name}" is no longer available.`);

@@ -4,7 +4,6 @@ import type { StatsSnapshot } from "../harness/observability/stats/types.ts";
 import type { LiveTelemetryReport } from "../harness/observability/telemetry/report/types.ts";
 import type { GuiConfigDocument } from "./config/preferences.ts";
 import type { OfflineHistory, SessionActivity, SessionSnapshot, WorkspaceInfo } from "./session-snapshot.ts";
-import type { ClientPanel } from "./panels.ts";
 import type { PromptInput } from "./session-actions.ts";
 import type { SessionDialog, SessionNotice } from "./dialogs.ts";
 import type { SessionInfo } from "../harness/session/history/types.ts";
@@ -32,9 +31,7 @@ export type ClientEvent =
 	| { type: "workspaces"; value: WorkspaceInfo[] }
 	| { type: "dialogs"; value: SessionDialog[] }
 	| { type: "notices"; value: SessionNotice[] }
-	| { type: "panel"; panel: ClientPanel }
 	| { type: "editor"; sessionId: string; text: string; mode: "replace" | "prepend"; images?: PromptInput["images"] }
-	| { type: "download"; name: string; content: string; mimeType: string }
 	| { type: "auth"; value: import("@earendil-works/pi-ai").AuthEvent | null };
 
 export type HostEvent = ClientEvent

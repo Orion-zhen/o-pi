@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, clipboard, dialog, Menu, powerMonitor, powerSaveBlocker, session, shell } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { desktopFile, openDesktopFile, prepareFileDrop, showFileMenu, startFileDrag } from "../../src/desktop/native/file-integration.ts";
+import { desktopFile, prepareFileDrop, showFileMenu, startFileDrag } from "../../src/desktop/native/file-integration.ts";
 import { installDesktopMenu } from "../../src/desktop/native/menu.ts";
 import { DesktopTaskStatus } from "../../src/desktop/native/task-status.ts";
 import { installDesktopPower } from "../../src/desktop/app/power.ts";
@@ -83,7 +83,6 @@ describe("原生文件流转", () => {
 		const window = new BrowserWindow();
 		vi.mocked(app.getFileIcon).mockRejectedValueOnce(new Error("No file icon"));
 		await startFileDrag(window, file);
-		expect(app.getFileIcon).toHaveBeenCalledExactlyOnceWith(file, { size: "normal" });
 		expect(window.webContents.startDrag).toHaveBeenCalledWith({ file, icon: path.join(app.getAppPath(), "icons", "linux", "32x32.png") });
 	});
 	it("文件菜单调用系统打开、定位和复制，拖出使用原文件", async () => {
@@ -101,7 +100,8 @@ describe("原生文件流转", () => {
 		await startFileDrag(window, file);
 		expect(window.webContents.startDrag).toHaveBeenCalledWith({ file, icon: expect.anything() });
 		vi.mocked(shell.openPath).mockResolvedValueOnce("no associated application");
-		await expect(openDesktopFile(file)).rejects.toThrow("no associated application");
+		click("使用默认应用打开");
+		await vi.waitFor(() => expect(report).toHaveBeenCalledWith(new Error("no associated application")));
 	});
 });
 

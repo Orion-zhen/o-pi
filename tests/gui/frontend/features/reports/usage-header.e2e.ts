@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openUsage } from "./open-usage.ts";
 import { sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../../helpers/transcript-live-fixture.ts";
 import { usageReport } from "../../../../helpers/report-fixtures.ts";
@@ -9,7 +10,7 @@ test("档位紧随服务商标题，窄屏长档位左对齐换行", async ({ pa
 		await expect(page.getByRole("button", { name: "测试会话", exact: true })).toBeVisible();
 		const providers = usageReport.providers.map(provider => provider.id === "anthropic" && provider.kind === "plan"
 			? { ...provider, plan: "Enterprise Workspace Subscription for Teams" } : provider);
-		channel.accept({ type: "panel", panel: { kind: "usage", value: { ...usageReport, providers } } });
+		await openUsage(page, { ...usageReport, providers });
 		const header = page.getByRole("region", { name: "Claude", exact: true }).locator("header");
 		for (const width of [1200, 320]) {
 			await page.setViewportSize({ width, height: 844 });

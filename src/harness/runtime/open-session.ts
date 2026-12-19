@@ -72,8 +72,6 @@ export async function openWorkspaceSession(manager: SessionManager, options: Ope
 	const context = manager.buildSessionProjection();
 	const { model, thinking, warning } = selectSessionModel(context, settings.model.value, models, favorites.scopedModels[0], child?.selection);
 	const diagnostics: string[] = [];
-	const error = models.getError();
-	if (error) diagnostics.push(`models.json error: ${error}`);
 	if (settings.notices.models) {
 		diagnostics.push(...favorites.diagnostics.map(item => item.message));
 		if (warning) diagnostics.push(warning);
@@ -110,7 +108,6 @@ export async function openWorkspaceSession(manager: SessionManager, options: Ope
 	async function dispose() {
 		try {
 			await session.abort();
-			await session.mcp.close();
 			await session.bindings.close("quit");
 		} finally {
 			session.dispose();

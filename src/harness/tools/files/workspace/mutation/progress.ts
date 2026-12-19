@@ -1,9 +1,9 @@
 import { isRecord } from "../../../../platform/record.ts";
 import type { LspDiagnosticsSummary as DiagnosticsSummary } from "../../../../workspace/lsp/types.ts";
 
-export type MutationLspProgressStatus = "running" | DiagnosticsSummary["status"];
+type MutationLspProgressStatus = "running" | DiagnosticsSummary["status"];
 
-export interface MutationLspProgress {
+interface MutationLspProgress {
 	status: MutationLspProgressStatus;
 	errors: number;
 	warnings: number;

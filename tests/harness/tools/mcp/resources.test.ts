@@ -4,7 +4,7 @@ import { createMcpResourceToolDefinitions, type McpResourceServer } from "../../
 
 const resource = { name: "Guide", uri: "docs://guide" };
 const docs: McpResourceServer = {
-	name: "docs", timeoutMs: 1000,
+	name: "docs",
 	async resourcesPage(cursor) {
 		return cursor === "next" ? { resources: [resource] } : { resources: [], nextCursor: "next" };
 	},

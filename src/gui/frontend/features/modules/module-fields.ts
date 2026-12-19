@@ -31,6 +31,8 @@ export const sessionGroups = [
 	group("提示词缓存", ["cache_warming"]),
 ];
 
+export const searchGroupPaths = ["websearch.primary_providers", "websearch.auxiliary_providers"] as const;
+
 export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 	notices: [
 		group("更新提醒", ["pi_sdk_update"]),
@@ -67,7 +69,7 @@ export const moduleGroups: Record<ModuleConfigId, ConfigGroup[]> = {
 		group("网络代理", withToggle("network.proxy", "http_proxy", "https_proxy", "socks5_proxy")),
 		group("网页读取", ["webfetch.media.mode", ...withToggle("webfetch.cookies", "blacklist")]),
 		group("网页搜索", ["websearch.default_results", "websearch.include_domains", "websearch.exclude_domains"]),
-		group("搜索引擎", [{ path: "websearch.primary_providers", type: "searchProviders" }]),
+		group("搜索引擎", [{ path: searchGroupPaths[0], type: "searchProviders" }]),
 	],
 	resources: [
 		group("项目配置", ["default_project_trust"]),

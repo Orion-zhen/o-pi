@@ -29,8 +29,10 @@
 
 ::view-transition { pointer-events: none; }
 
-.crossfade { position: relative; display: inline-grid; align-items: center; vertical-align: middle; gap: inherit; }
-.crossfade-content { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: inherit; }
+.crossfade, .crossfade-width { display: inline-grid; vertical-align: middle; }
+.crossfade-content { grid-area: 1 / 1; }
+.crossfade-width { overflow: clip; transition: width var(--motion-duration-2) var(--motion-ease); }
+.crossfade-width > .crossfade { position: relative; inline-size: max-content; }
 
 .collapse-content {
 	display: grid;

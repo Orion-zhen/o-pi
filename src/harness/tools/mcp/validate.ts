@@ -1,6 +1,6 @@
 import { validateMcpServerConfig as validateMcpServerFields } from "@earendil-works/pi-mcp";
 import { isClientMetadataDocumentCallback, isSecureHttpUrl } from "./auth-urls.ts";
-import { isMcpExposure, MCP_EXPOSURES, resolveExposureAlias, type McpServerConfig, type McpExposure } from "./types.ts";
+import { isMcpExposure, MCP_EXPOSURES, resolveExposureAlias, type McpServerSettings, type McpExposure, type ValidatedMcpServer } from "./types.ts";
 import { isRecord } from "../../platform/record.ts";
 
 function toolPatternRegExp(pattern: string): RegExp {
@@ -23,7 +23,7 @@ function resolveExposureAliases(value: Record<string, unknown>): Record<string, 
 	return resolved;
 }
 
-export function getMcpToolExposure(config: McpServerConfig, toolName: string): McpExposure {
+export function getMcpToolExposure(config: McpServerSettings, toolName: string): McpExposure {
 	const overrides = config.toolExposure ?? {};
 	const exact = overrides[toolName];
 	if (exact !== undefined) return exact;
@@ -57,7 +57,7 @@ function checkAuth(auth: unknown, url: string): string | undefined {
 	return undefined;
 }
 
-export function validateMcpServerConfig(name: string, raw: unknown): McpServerConfig | string {
+export function validateMcpServerConfig(name: string, raw: unknown): ValidatedMcpServer | string {
 	const result = validateMcpServerFields(name, isRecord(raw) ? resolveExposureAliases(raw) : raw, {
 		checkMetadataDocumentCallback: (callbackUrl) =>
 			isClientMetadataDocumentCallback(callbackUrl)
@@ -69,5 +69,5 @@ export function validateMcpServerConfig(name: string, raw: unknown): McpServerCo
 		checkExposures(result.config) ??
 		(result.kind === "http" ? checkAuth(result.config.auth, result.config.url) : undefined);
 	if (error) return `server "${name}": ${error}`;
-	return result.config as McpServerConfig;
+	return result;
 }

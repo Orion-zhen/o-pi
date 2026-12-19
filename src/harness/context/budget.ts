@@ -1,36 +1,33 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { getCurrentSystemMessage, type AssistantMessage, type Usage } from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, type AssistantMessage } from "@earendil-works/pi-ai";
+import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { SessionProjection } from "../session/history/types.ts";
 
-export function calculateContextTokens(usage: Usage): number {
-	return usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+export function contextUsageTokens(message: AssistantMessage): number {
+	if (message.stopReason === "aborted" || message.stopReason === "error" || !message.usage) return 0;
+	return calculateContextTokens(message.usage);
 }
 
-function hasUsage(message: AgentMessage): message is AssistantMessage {
-	return message.role === "assistant" && message.stopReason !== "aborted" && message.stopReason !== "error"
-		&& !!message.usage && calculateContextTokens(message.usage) > 0;
-}
-
-export function estimateContextTokens(messages: AgentMessage[]) {
+function lastUsage({ entries, messages, branch }: SessionProjection) {
+	let next = messages.length;
 	let tokens = 0;
-	for (let i = messages.length - 1; i >= 0; i--) {
-		const message = messages[i];
-		if (!message) continue;
-		if (hasUsage(message)) return { tokens: tokens + calculateContextTokens(message.usage), lastUsage: message };
-		tokens += estimateTokens(message);
+	const entry = entries.findLast(({ messages }) => {
+		const [message] = messages;
+		if (message?.role === "assistant") {
+			tokens = contextUsageTokens(message);
+			if (tokens > 0) return true;
+		}
+		next -= messages.length;
+		return false;
+	});
+	return entry ? { tokens, next, later: branch.slice(branch.lastIndexOf(entry.sourceEntry) + 1) } : null;
+}
+
+export function estimateProjectedContextTokens(projection: SessionProjection, usage = lastUsage(projection)) {
+	const { messages } = projection;
+	if (usage && !usage.later.some(entry => entry.type === "context_edit" || entry.type === "compaction")) {
+		return messages.slice(usage.next).reduce((sum, message) => sum + estimateTokens(message), usage.tokens);
 	}
-	return { tokens, lastUsage: undefined };
-}
-
-function lastUsageIndex({ entries, branch }: SessionProjection) {
-	const entry = entries.findLast(entry => entry.messages.some(hasUsage));
-	return entry ? branch.lastIndexOf(entry.sourceEntry) : -1;
-}
-
-export function estimateProjectedContextTokens(projection: SessionProjection, usageIndex = lastUsageIndex(projection)) {
-	const { branch, messages } = projection;
-	const invalidated = branch.findLastIndex(entry => entry.type === "context_edit" || entry.type === "compaction");
-	if (usageIndex > invalidated) return estimateContextTokens(messages).tokens;
 
 	// 旧用量不包含后续编辑或压缩。根据当前消息重估，系统指令只计最终生效的版本。
 	const currentSystem = getCurrentSystemMessage(messages);
@@ -44,11 +41,12 @@ export function estimateProjectedContextTokens(projection: SessionProjection, us
 export type ContextUsage = ReturnType<typeof contextUsage>;
 
 export function contextUsage(projection: SessionProjection, contextWindow: number) {
-	const usageIndex = lastUsageIndex(projection);
-	const compactionIndex = projection.branch.findLastIndex(entry => entry.type === "compaction");
+	const usage = lastUsage(projection);
 	// 压缩前的模型用量已经失效，等待当前投影中首条有效的压缩后用量。
-	if (compactionIndex >= 0 && usageIndex <= compactionIndex) return { tokens: null, contextWindow, percent: null };
-	const tokens = estimateProjectedContextTokens(projection, usageIndex);
+	if ((usage?.later ?? projection.branch).some(entry => entry.type === "compaction")) {
+		return { tokens: null, contextWindow, percent: null };
+	}
+	const tokens = estimateProjectedContextTokens(projection, usage);
 	return { tokens, contextWindow, percent: (tokens / contextWindow) * 100 };
 }
 

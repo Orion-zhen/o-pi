@@ -1,4 +1,6 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, expect, it, vi } from "vitest";
+import { requestJson } from "../../../../src/harness/models/usage/request.ts";
 import { UsageService } from "../../../../src/harness/models/usage/service.ts";
 import { codexAuth, usageContext } from "./fixtures.ts";
 
@@ -55,15 +57,26 @@ it("/usage 查询已登录服务商的额度与重置卡", async () => {
 it("Kimi 次数换算区分零用量与未知上限，保留独立重置时间", async () => {
 	const resetTime = "2026-12-05T13:00:00+08:00";
 	vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
-		limits: [{ window: { timeUnit: "TIME_UNIT_MINUTE", duration: 300 }, detail: { used: "0", limit: "4", resetTime } }],
+		limits: [{ window: { timeUnit: "TIME_UNIT_MINUTE", duration: 90 }, detail: { used: "0", limit: "4", resetTime } }],
 		usage: { used: "1", limit: "0" },
 	}));
 	const ctx = usageContext({ "kimi-coding": { source: "OAuth", auth: { headers: { Authorization: "Bearer kimi-token" } } } });
 	const { providers } = await new UsageService().load(ctx, false);
-	expect(providers).toMatchObject([{ id: "kimi-coding", windows: [
-		{ label: "Session (5h)", usedPercent: 0, resetsAt: "2026-12-05T05:00:00.000Z" },
+	expect(providers).toEqual([expect.objectContaining({ id: "kimi-coding", windows: [
+		{ label: "Session (90m)", usedPercent: 0, resetsAt: "2026-12-05T05:00:00.000Z" },
 		{ label: "Week", usedPercent: undefined, resetsAt: undefined },
-	] }]);
+	] })]);
+});
+
+it.each([
+	{ currentPeriod: { start: "invalid" } },
+	{ currentPeriod: { start: "2026-12-05", end: "2026-12-04" } },
+	{ billingPeriodStart: "2026-12-05", billingPeriodEnd: "2026-12-04", monthlyLimit: { val: 100 } },
+])("Grok 拒绝无效日期和倒序额度周期：%j", async config => {
+	vi.spyOn(globalThis, "fetch").mockImplementation(async url => Response.json(url === grok ? { config } : responses[settings]));
+	const ctx = usageContext({ xai: { source: "OAuth", auth: { apiKey: "grok-token" } } });
+	const { providers } = await new UsageService().load(ctx, false);
+	expect(providers).toMatchObject([{ id: "xai", kind: "error", error: { code: "invalid_response" } }]);
 });
 
 it("Codex 未返回档位时仍展示额度，不补写套餐名", async () => {
@@ -88,6 +101,28 @@ it("仅配置订阅服务商的 API key 时，用量查询返回空列表且不�
 	const ctx = usageContext({ anthropic: { source: "ANTHROPIC_API_KEY", auth: { apiKey: "key" } } });
 	expect(await new UsageService().load(ctx, false)).toMatchObject({ providers: [] });
 	expect(fetch).not.toHaveBeenCalled();
+});
+
+it("用量请求区分自身超时与响应过大，不取消调用方", async () => {
+	const request = { signal: new AbortController().signal, headers: {} };
+	vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (_url, init) => {
+		await delay(1000, undefined, { signal: init?.signal ?? undefined });
+		return Response.json({});
+	}).mockResolvedValueOnce(new Response("x".repeat(1_048_577)));
+	await expect(requestJson(claude, request, { timeoutMs: 1 })).rejects.toMatchObject({ code: "timeout" });
+	await expect(requestJson(claude, request)).rejects.toMatchObject({ code: "response_too_large" });
+	expect(request.signal.aborted).toBe(false);
+});
+
+it("用量查询取消会中断认证，不把取消当作单家认证失败", async () => {
+	const controller = new AbortController();
+	const ctx = usageContext({}, controller.signal);
+	const auth = vi.spyOn(ctx.models, "getAuth").mockImplementation((_id, { signal }) =>
+		new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true })));
+	const pending = new UsageService().load(ctx, false);
+	controller.abort();
+	await expect(pending).rejects.toMatchObject({ code: "aborted" });
+	expect(auth).toHaveBeenCalledWith("anthropic", { signal: controller.signal });
 });
 
 it("等待重置卡明细时取消查询，不返回部分报告", async () => {

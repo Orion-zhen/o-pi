@@ -1,29 +1,26 @@
-import { writeFile } from "node:fs/promises";
-import { afterEach, beforeEach } from "vitest";
+import { readFile } from "node:fs/promises";
 import type { EditParams } from "../../../../src/harness/tools/files/edit/types.ts";
+import type { FindParams } from "../../../../src/harness/tools/files/find/types.ts";
 import type { ReadParams } from "../../../../src/harness/tools/files/read/types.ts";
 import type { WriteParams } from "../../../../src/harness/tools/files/write/types.ts";
-import { LocalFileTools } from "../../../../src/harness/tools/files/workspace/local-tools.ts";
+import type { LspFileOperations } from "../../../../src/harness/workspace/lsp/file-operations.ts";
 import { executeFile } from "../../../helpers/file-invocation.ts";
-import { useTestConfigs, useTempDir } from "../../../helpers/lifecycle.ts";
+import { useFileWorkspace } from "./workspace-fixtures.ts";
 
-export function createCrudTestContext() {
-	const workspace = useTempDir("o-pi-crud-workspace-");
-	const outside = useTempDir("o-pi-crud-outside-");
-	const configFile = useTestConfigs();
-	let host: LocalFileTools;
-	beforeEach(() => { host = new LocalFileTools(); });
-	afterEach(() => host.dispose());
-	const invocation = () => ({ host, cwd: workspace.path, sessionId: "crud" });
+export function createCrudTestContext(name = "crud", lsp?: LspFileOperations) {
+	const { invocation, ...workspace } = useFileWorkspace(name, lsp);
+	const read = (params: ReadParams, signal?: AbortSignal) => executeFile(["read", params], { ...invocation(), ...(signal && { signal }) });
 	return {
-		get workspace() { return workspace.path; },
-		get outside() { return outside.path; },
-		read: (params: ReadParams, signal?: AbortSignal) => executeFile(["read", params], { ...invocation(), ...(signal && { signal }) }),
+		...workspace, read,
+		get workspace() { return workspace.file(); },
+		get outside() { return workspace.external(); },
+		text: (path: string) => readFile(workspace.file(path), "utf8"),
+		async seedRead(path: string, content: string | Buffer, range: Omit<ReadParams, "path"> = {}) {
+			await workspace.seed(path, content);
+			return read({ path, ...range });
+		},
+		find: (params: FindParams) => executeFile(["find", params], invocation()),
 		write: (params: WriteParams) => executeFile(["write", params], invocation()),
 		edit: (params: EditParams) => executeFile(["edit", params], invocation()),
-		async useConfig(config: Record<string, unknown>) {
-			const file = configFile("file-tools");
-			await writeFile(file, JSON.stringify(config));
-		},
 	};
 }

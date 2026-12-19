@@ -97,11 +97,7 @@ export class NodeNativeFileSystem implements NativeFileSystem {
 		}, false);
 	}
 
-	async atomicReplace<TCommit>(
-		pathname: string,
-		bytes: Uint8Array,
-		options: NativeAtomicReplaceOptions<TCommit>,
-	): Promise<TCommit> {
+	async atomicReplace(pathname: string, bytes: Uint8Array, options: NativeAtomicReplaceOptions): Promise<void> {
 		return await runNative("atomic-replace", pathname, options.signal, async () => {
 			requireWritablePath(pathname, "atomic-replace");
 			const temporary = await createTemporaryFile(pathname, options.mode);
@@ -113,12 +109,11 @@ export class NodeNativeFileSystem implements NativeFileSystem {
 					await temporary.handle.close();
 				}
 				throwIfAborted(options.signal, "atomic-replace", pathname);
-				const commitResult = await options.beforeCommit();
+				await options.beforeCommit();
 				await retryWindowsIo(() => {
 					throwIfAborted(options.signal, "rename", pathname);
 					return rename(temporary.path, pathname);
 				}, options.signal);
-				return commitResult;
 			} catch (error) {
 				// 清理不随写入取消，也不覆盖原始失败。
 				await retryWindowsIo(() => unlink(temporary.path)).catch(() => {});

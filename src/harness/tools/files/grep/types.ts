@@ -2,9 +2,9 @@ import { Type, type Static } from "typebox";
 import { analysisCoverage, codeNavigation, relationStatus, structureIssue } from "../../../workspace/code-index/result-schema.ts";
 import { scopeErrorSchema } from "../shared/errors.ts";
 import { searchNavigationSchema } from "../shared/search-navigation.ts";
-import type { grepParameters } from "./schema.ts";
+import type { fileParameters } from "../schema.ts";
 
-export type GrepParams = Static<typeof grepParameters>;
+export type GrepParams = Static<typeof fileParameters.grep>;
 export type GrepQueryMode = NonNullable<GrepParams["mode"]>;
 
 const matchedBy = Type.Enum(["exact-qualified-symbol", "exact-symbol", "symbol-prefix", "literal", "regex", "lexical", "related"]);
@@ -26,21 +26,26 @@ const grepStatsSchema = Type.Object({
 });
 
 const displayLine = Type.Object({ line: Type.Number(), text: Type.String(), type: Type.Enum(["match", "evidence"]) });
-const grepRegionSchema = Type.Object({
+const regionFields = {
 	path: Type.String(), start_line: Type.Number(), end_line: Type.Number(), kind: Type.String(),
 	symbol: Type.Optional(Type.String()),
 	enclosing_symbol: Type.Optional(Type.String()),
 	context: Type.Optional(Type.String()),
 	declaration: Type.Optional(Type.String()),
-	query_match: Type.Enum(["verified", "semantic"]),
 	roles: Type.Optional(Type.Array(Type.String())),
 	matched_by: Type.Array(matchedBy),
 	sources: Type.Array(Type.String()),
-	match_lines: Type.Optional(Type.Array(Type.Number())),
 	display_lines: Type.Optional(Type.Array(displayLine)),
 	navigation: Type.Optional(Type.Immutable(Type.Array(codeNavigation))),
 	relation_status: Type.Optional(relationStatus),
-});
+};
+const grepRegionSchema = Type.Union([
+	Type.Object({
+		...regionFields, query_match: Type.Literal("verified"),
+		match_lines: Type.Unsafe<[number, ...number[]]>(Type.Array(Type.Number(), { minItems: 1 })),
+	}),
+	Type.Object({ ...regionFields, query_match: Type.Literal("semantic"), match_lines: Type.Optional(Type.Array(Type.Number())) }),
+]);
 
 const regionRanking = Type.Object({
 	relevance_rank: Type.Number(), tier: Type.Number(),

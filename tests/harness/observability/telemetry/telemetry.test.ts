@@ -7,7 +7,6 @@ import { captureGitRevision } from "../../../../src/harness/observability/teleme
 import { TelemetryService } from "../../../../src/harness/observability/telemetry/service.ts";
 import { webFetchTelemetry } from "../../../../src/harness/tools/web/telemetry/webfetch.ts";
 import { assistant } from "../../../helpers/transcript-fixtures.ts";
-import { deferred } from "../../../helpers/async.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-telemetry-");
@@ -70,7 +69,7 @@ describe("遥测收集与写盘", () => {
 
 	it("会话切换前完成的调用按顺序写入旧文件，新快照不混入旧调用", async () => {
 		start();
-		const pending = deferred<undefined>();
+		const pending = Promise.withResolvers<undefined>();
 		git.mockReturnValueOnce(pending.promise);
 		const oldId = service.snapshot().run_id;
 		let closing: Promise<void>;

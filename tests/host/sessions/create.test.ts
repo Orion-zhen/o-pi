@@ -1,25 +1,19 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { CODEX_SPEED_ENTRY, getCodexSpeed } from "../../../src/harness/models/codex-speed/state.ts";
 import { forkSession, newSessionFrom } from "../../../src/host/sessions/create.ts";
 import { appendPiReplacement } from "../../helpers/session-manager.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
-import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
+import { disableBackground, useHostHome } from "../fixtures.ts";
 import { openTestSession } from "../../helpers/session.ts";
 
-const temp = useTempDir("opi-navigation-");
-preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
+const temp = useHostHome("opi-navigation-");
 
 it("新建继承当前模型偏好，分支沿用起点的偏好并取回用户原文", async () => {
-	setTestHome(temp.path);
 	const cwd = temp.path;
-	const agent = join(cwd, "agent");
-	process.env.PI_CODING_AGENT_DIR = agent;
-	process.env.PI_OFFLINE = "1";
-	await mkdir(join(agent, "configs"), { recursive: true });
-	await writeFile(join(agent, "configs", "discord-presence.jsonc"), '{"enabled":false}');
-	await writeFile(join(agent, "models.json"), JSON.stringify({ providers: {
+	await disableBackground(temp.agentDir);
+	await writeFile(join(temp.agentDir, "models.json"), JSON.stringify({ providers: {
 		openai: { api: "openai-completions", apiKey: "fixture", models: [{ id: "fixture", reasoning: true }] },
 	} }), { mode: 0o600 });
 

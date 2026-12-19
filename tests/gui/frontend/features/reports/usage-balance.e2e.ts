@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { usageReport } from "../../../../helpers/report-fixtures.ts";
+import { openUsage } from "./open-usage.ts";
 import { sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../../helpers/transcript-live-fixture.ts";
 
@@ -7,7 +8,7 @@ test("DeepSeek 主余额位于分项上方，分项在宽屏并排、窄屏堆�
 	const channel = await replayTranscript(page, sessionSnapshot());
 	try {
 		await expect(page.getByRole("button", { name: "测试会话", exact: true })).toBeVisible();
-		channel.accept({ type: "panel", panel: { kind: "usage", value: usageReport } });
+		await openUsage(page, usageReport);
 		const card = page.getByRole("region", { name: "DeepSeek", exact: true });
 		await expect(card).toBeVisible();
 		for (const width of [1200, 320]) {

@@ -6,7 +6,6 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { startModelServer, type ModelResponse } from "../../../../helpers/model-server.ts";
-import { deferred } from "../../../../helpers/async.ts";
 import { storeSession } from "../../../../helpers/session-fixture.ts";
 
 test.use({ actionTimeout: 15_000 });
@@ -21,11 +20,11 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 	const other = path.join(projects, "project-b");
 	const agentDir = path.join(home, ".pi", "agent");
 	const bashCommand = `printf '%s\\n' '${"中文 <script>不是网页脚本</script> ".repeat(30)}' > output.txt`;
-	const startup = deferred<void>();
-	const startupEntered = deferred<void>();
-	const first = deferred<ModelResponse>();
-	const parallel = deferred<ModelResponse>();
-	const last = deferred<ModelResponse>();
+	const startup = Promise.withResolvers<void>();
+	const startupEntered = Promise.withResolvers<void>();
+	const first = Promise.withResolvers<ModelResponse>();
+	const parallel = Promise.withResolvers<ModelResponse>();
+	const last = Promise.withResolvers<ModelResponse>();
 	const model = await startModelServer((request) => {
 		if (!Array.isArray(request.messages)) return { text: "" };
 		if (JSON.stringify(request.messages).includes("并行任务")) return parallel.promise;

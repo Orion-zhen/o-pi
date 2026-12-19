@@ -102,9 +102,6 @@ function applyModelsJson(
 	baseModels: readonly AnyModel[],
 	config: ProviderConfig,
 ): AnyModel[] {
-	if (config.oauth && !config.baseUrl) {
-		throw new Error(`Provider ${providerId}: "baseUrl" is required when "oauth" is set.`);
-	}
 	if (!hasPiProviderSettings(config) && !(baseModels.length && (config.extraBody || config.dropParams))) {
 		throw new Error(
 			`Provider ${providerId}: must specify "baseUrl", "headers", "compat", "modelOverrides", or "models".`,

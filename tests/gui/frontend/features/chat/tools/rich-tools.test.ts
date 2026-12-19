@@ -28,11 +28,10 @@ describe("文件列表图标", () => {
 	it("find 区分目录和文件类型，同名文件使用相同图标", () => {
 		const paths = ["src", "src/index.ts", "package.json", "nested/package.json"];
 		const doc = render("find", { matches: paths.map(path => ({ path, kind: path === "src" ? "directory" : "file" })) });
-		const icons = [...doc.querySelectorAll(".path-list .file-type-icon")];
+		const icons = [...doc.querySelectorAll('.path-list .file-type-icon[aria-hidden="true"]')].map(icon => icon.innerHTML);
 		expect(icons).toHaveLength(paths.length);
-		expect(new Set(icons.map(icon => icon.innerHTML)).size).toBe(3);
-		expect(icons[2]?.outerHTML).toBe(icons[3]?.outerHTML);
-		expect(icons.every(icon => icon.getAttribute("aria-hidden") === "true")).toBe(true);
+		expect(new Set(icons).size).toBe(3);
+		expect(icons[2]).toBe(icons[3]);
 		expect([...doc.querySelectorAll(".path-list code")].map(code => code.textContent)).toEqual(paths);
 	});
 });

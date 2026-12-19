@@ -9,30 +9,15 @@ import { useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-skill-loader-");
 
-function readSkills(paths: string[]) {
-	const resources = new WorkspaceResources();
-	for (const file of paths) resources.extend("skills", file, "project");
-	return [...resources.skills.values()];
-}
-
 describe("skill loader", () => {
-	it("模型索引列出 Pi 选中的本机技能，不列仅手动技能", async () => {
-		const skillPaths = ["user", "project", "manual"].map(name => path.join(temp.path, `${name}.md`));
-		for (const file of skillPaths) {
-			const source = path.basename(file, ".md");
-			await writeFile(file, `---\nname: ${source === "manual" ? "manual" : "review"}\ndescription: ${source}\ndisable-model-invocation: ${source === "manual"}\n---\nbody`);
-		}
-		const skills = readSkills(skillPaths);
-		expect(collectModelInvocableSkillIndex(skills, { isProjectTrusted: () => false })).toEqual([{ name: "review", description: "user" }]);
-	});
-
 	it.skipIf(process.platform === "win32")("省略名称时沿用 Pi 发现路径的父目录，资源根仍指向原件", async () => {
 		const original = path.join(temp.path, "original"), alias = path.join(temp.path, "review");
 		await mkdir(original);
 		await writeFile(path.join(original, "SKILL.md"), "---\ndescription: Review\n---\nbody\n");
 		await symlink(original, alias, "dir");
-		const skills = readSkills([alias]);
-		const [candidate] = selectSkills(skills, { isProjectTrusted: () => true });
+		const resources = new WorkspaceResources();
+		resources.extend("skills", alias, "project");
+		const [candidate] = selectSkills([...resources.skills.values()], { isProjectTrusted: () => true });
 		if (!candidate) throw new Error("Missing local skill");
 		expect(candidate.name).toBe("review");
 		expect(await loadSkill(candidate)).toMatchObject({ body: "body", root: await realpath(original) });

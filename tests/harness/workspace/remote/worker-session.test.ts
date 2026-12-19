@@ -4,11 +4,12 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createServer, type Server } from "node:http";
 import { McpServerConnection, McpOAuthCredentialStore, McpServerLog } from "../../../../src/harness/tools/mcp/client/connection.ts";
-import { STATELESS_PROTOCOL_VERSION } from "@earendil-works/pi-mcp";
+import { type McpServerConfig, STATELESS_PROTOCOL_VERSION } from "@earendil-works/pi-mcp";
 import { remoteMcp } from "../../../../src/harness/tools/mcp/remote.ts";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { CONFIG_DEFINITIONS } from "../../../../src/harness/config/loader.ts";
 import { loadLspConfigResult } from "../../../../src/harness/workspace/lsp/config/loader.ts";
+import { readWorkspaceInfo } from "../../../../src/harness/workspace/remote/client/path.ts";
 import { openWorkerSession, type WorkerProcess } from "../../../../src/harness/workspace/remote/client/session.ts";
 import { RemoteFileTools } from "../../../../src/harness/tools/files/workspace/remote-tools.ts";
 import { fileConfig } from "../../../helpers/file-config.ts";
@@ -23,6 +24,12 @@ function launch(env = process.env): WorkerProcess {
 	return { child: spawn("bun", [worker], { stdio: "pipe", env, windowsHide: true }), label: "Worker",
 		spawnError: error => error.message, exitMessage: (_code, stderr) => stderr };
 }
+
+it("工作区握手只接受布尔型 hasPowerShell", () => {
+	const info = { platform: "linux", root: "/work", homeDirectory: "/home/user", temporaryDirectory: "/tmp" };
+	for (const hasPowerShell of [false, true]) expect(readWorkspaceInfo({ ...info, hasPowerShell }).hasPowerShell).toBe(hasPowerShell);
+	expect(() => readWorkspaceInfo({ ...info, hasPowerShell: "false" })).toThrow("Invalid remote workspace");
+});
 
 it("握手后取消启动信号不影响文件预览", async () => {
 	const root = await realpath(project.path);
@@ -112,7 +119,7 @@ it("远端项目 LSP 配置读取失败不误报用户配置，仍可写入普�
 		const report = await files.report(project.path, ["status"]);
 		expect(report.text).toContain(file);
 		expect(report.text).not.toContain("\nconfig: ");
-		const options = { config: await fileConfig(), sessionId: "lsp", pathAccess: { mounts: [], managedSchemes: [] } };
+		const options = { config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] } };
 		await expect(files.execute(["write", { path: "note.ts", content: "export {};" }], options)).resolves.toMatchObject({ status: "written" });
 		await files.dispose();
 	} finally { await session.dispose(); }
@@ -168,8 +175,9 @@ it("MCP 转发跨帧消息，服务报错后仍能使用工作区", async () => 
 	} finally { await session.dispose(); }
 });
 
-async function withProjectConnection(config: { url: string } | { command: string; args: string[] }, use: (connection: McpServerConnection) => Promise<void>) {
+async function withProjectConnection(config: McpServerConfig & Record<string, unknown>, use: (connection: McpServerConnection) => Promise<void>) {
 	const root = project.path;
+	process.env.PI_CODING_AGENT_DIR = path.join(root, "agent");
 	const projectFile = path.join(root, ".pi/mcp.json");
 	await mkdir(path.dirname(projectFile));
 	await writeFile(projectFile, JSON.stringify({ mcpServers: { fixture: config } }));
@@ -187,19 +195,22 @@ async function withProjectConnection(config: { url: string } | { command: string
 	} finally { await session.dispose(); }
 }
 
-it("只支持无状态协议的远端 stdio 服务能被发现并列出工具", async () => {
+it("远端 stdio 忽略多余的 url，协商失败后重启进程并直接发现无状态工具", async () => {
 	await writeFile(path.join(project.path, "server.cjs"), `
+		let rejected = false;
 		require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
 			const { id, method } = JSON.parse(line);
-			const response = method === "server/discover" ? { result: { supportedVersions: [${JSON.stringify(STATELESS_PROTOCOL_VERSION)}], capabilities: { tools: {} } } }
+			if (method === "initialize") rejected = true;
+			const response = method === "server/discover" && !rejected ? { result: { supportedVersions: [${JSON.stringify(STATELESS_PROTOCOL_VERSION)}], capabilities: { tools: {} } } }
 				: method === "tools/list" ? { result: { tools: [{ name: "search", inputSchema: { type: "object" } }] } }
 				: { error: { code: -32601, message: "method not found" } };
 			console.log(JSON.stringify({ jsonrpc: "2.0", id, ...response }));
 		});
 	`);
-	await withProjectConnection({ command: process.execPath, args: ["server.cjs"] }, async connection => {
+	await withProjectConnection({ type: "stdio", command: process.execPath, args: ["server.cjs"], url: "ignored" }, async connection => {
 		await connection.getClient();
 		expect(connection.tools.map(tool => tool.name)).toEqual(["search"]);
+		expect(connection.entry).toEqual({ name: "fixture", kind: "remote", transport: "stdio", scope: "project", config: {} });
 	});
 });
 
@@ -210,6 +221,22 @@ async function listen(server: Server) {
 	if (!address || typeof address === "string") throw new Error("缺少监听端口");
 	return `http://127.0.0.1:${address.port}`;
 }
+
+it("远端 HTTP 仅由 worker 发送认证头，临时错误后重试，不把凭据或地址带回宿主目录", async () => {
+	const headers: (string | undefined)[] = [];
+	const server = createServer((req, res) => {
+		headers.push(req.headers.authorization);
+		res.writeHead(headers.length === 1 ? 503 : 401).end("private-body");
+	});
+	const config = { url: `${await listen(server)}/secret`, headers: { Authorization: "Bearer worker-token" }, timeout: 2 };
+	await withProjectConnection(config, async connection => {
+		await expect(connection.getClient()).rejects.toThrow("requires authentication");
+		expect(headers).toEqual(["Bearer worker-token", "Bearer worker-token"]);
+		expect(connection.entry).toEqual({ name: "fixture", kind: "remote", transport: "http", scope: "project", config: { timeout: 2 } });
+		expect(connection.oauthUrl).toBeUndefined();
+		expect(connection.status).toEqual({ state: "failed", error: "MCP server requires authentication" });
+	});
+});
 
 it("远端 HTTP 服务更新工具列表后，可调用新工具读取工作区根目录", async () => {
 	const root = await realpath(project.path);
@@ -270,11 +297,59 @@ it("远端 HTTP 会话过期后，工具调用在新会话完成", async () => {
 	});
 });
 
+it("重开 worker 文件服务时隔离会话，恢复观测后可跟踪 Shell 修改并继续编辑", async () => {
+	const { session } = await openWorkerSession(launch(), project.path);
+	try {
+		const open = () => new RemoteFileTools(session, async () => ({ path: "lsp.jsonc", error: "disabled" }));
+		const options = { cwd: project.path, config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] } };
+		const file = "note.txt";
+		const first = open();
+		await first.execute(["write", { path: file, content: "before" }], options);
+		const saved = await first.sessionObservations();
+		expect(saved).toHaveLength(1);
+		await first.dispose();
+		const other = open();
+		const edit = { path: file, edits: [{ old: "before", new: "after" }] };
+		expect(await other.execute(["edit", edit], options)).toMatchObject({ error: { code: "READ_REQUIRED" } });
+		expect(await other.beginMutation("empty", options)).toBe(false);
+		await other.dispose();
+		const restored = open();
+		await restored.restoreSession(saved);
+		expect(await restored.beginMutation("shell", options)).toBe(true);
+		await writeFile(path.join(project.path, file), "before shell");
+		await restored.endMutation("shell", true);
+		expect(await restored.execute(["edit", edit], options)).toMatchObject({ status: "applied" });
+		await restored.dispose();
+	} finally { await session.dispose(); }
+});
+
+it("远端批次仅为未执行和请求异常的调用补发 ended", async () => {
+	const { session } = await openWorkerSession(launch(), project.path);
+	try {
+		using requests = vi.spyOn(session, "request");
+		const files = new RemoteFileTools(session, async () => ({ path: "lsp.jsonc", error: "disabled" }));
+		const options = { config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] } };
+		await files.batches.capture(["write", "missing", "blocked", "failed"]);
+		const writing = files.execute(["write", { path: "a.txt", content: "ok" }], options, { id: "write", onUpdate: undefined });
+		const edit = { path: "missing.txt", edits: [{ old: "a", new: "b" }] };
+		expect(await files.execute(["edit", edit], options, { id: "missing", onUpdate: undefined })).toMatchObject({ error: { code: "FILE_NOT_FOUND" } });
+		await files.batches.ended("missing");
+		vi.spyOn(session, "collect").mockRejectedValueOnce(new Error("request failed"));
+		await expect(files.execute(["edit", edit], options, { id: "failed", onUpdate: undefined })).rejects.toThrow("request failed");
+		await Promise.all(["failed", "blocked", "blocked"].map(id => files.batches.ended(id)));
+		expect(await writing).toMatchObject({ status: "written" });
+		await files.batches.ended("write");
+		const ended = requests.mock.calls.flatMap(([request]) => request[0] === "files" && request[1][0] === "ended" ? [request[1][1]] : []);
+		expect(ended.sort()).toEqual(["blocked", "failed"]);
+		await files.dispose();
+	} finally { await session.dispose(); }
+});
+
 it("同批远端写入可以分别开启和关闭进度", async () => {
 	const { session } = await openWorkerSession(launch(), project.path);
 	try {
 		const files = new RemoteFileTools(session, async () => ({ path: "lsp.jsonc", error: "disabled" }));
-		const options = { config: await fileConfig(), sessionId: "batch", pathAccess: { mounts: [], managedSchemes: [] } };
+		const options = { config: await fileConfig(), pathAccess: { mounts: [], managedSchemes: [] } };
 		const statuses: string[] = [];
 		await files.batches.capture(["a", "b"]);
 		const results = await Promise.all([

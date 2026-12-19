@@ -12,7 +12,7 @@ import { createWebTools } from "../../tools/web/register.ts";
 import { lspCommand } from "../../workspace/lsp/commands.ts";
 import { skillStatusCommand } from "../../context/skills/commands.ts";
 import type { NestedToolExecutionEvent } from "../../tools/nested-calls.ts";
-import type { BoundTool } from "./catalog.ts";
+import { bindToolCatalog, type BoundTool } from "./catalog.ts";
 import type { GateContext } from "./context.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 
@@ -39,10 +39,9 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 		});
 	}, telemetry);
 	const appendEntry = (type: string, data: unknown) => session.appendEntry(type, data);
-	const port = { onApproval: event => session.bindings.approval(event), appendEntry, appendUsage: ({ kind, provider, model, usage, note }) => {
-		const entry = sessionManager.appendUsage(kind, provider, model, usage, note);
-		session.emit({ type: "entry_appended", entry });
-	} } satisfies Parameters<typeof createApprovalGate>[0];
+	const port = {
+		onApproval: event => session.bindings.approval(event), appendEntry, appendUsage: session.appendUsage,
+	} satisfies Parameters<typeof createApprovalGate>[0];
 	const gate = createApprovalGate(port, target, host);
 	bindShellTools(register, target.shell);
 	const files = createFileTools(register, appendEntry, target.files);
@@ -56,7 +55,7 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 	}, workspace.agentWorkspace, host.observeSubagent, host.approval);
 	const commands: WorkspaceCommand[] = [lspCommand(target.lsp, target.site.cwd), gate.command, skillStatusCommand, ...(subagent ? [subagent.command] : [])];
 	return {
-		catalog, commands, context, assignedTools: child ? host.tools : undefined,
+		...bindToolCatalog(session, catalog), commands, context,
 		captureGroup: files.captureGroup,
 		runUserBash(command: string, signal: AbortSignal, onChunk: (text: string) => void) {
 			return captureUserBash(onData => target.shell.runUserBash(command, context(signal), onData), signal, onChunk);

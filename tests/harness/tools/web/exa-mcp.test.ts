@@ -1,54 +1,57 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setTimeout as delay } from "node:timers/promises";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createWebSearchRuntime } from "../../../../src/harness/tools/web/search/websearch-runtime.ts";
-import type { WebSearchCapability } from "../../../../src/harness/tools/web/core/runtime-types.ts";
 import type { WebHttpFetch, WebHttpResponse } from "../../../../src/harness/tools/web/network/types.ts";
-import { defaultWebToolsConfig } from "./config-fixture.ts";
 import { httpResponse } from "../../../helpers/http.ts";
-import { deferredVoid } from "../../../helpers/async.ts";
 import { preserveEnv } from "../../../helpers/lifecycle.ts";
+import { apiResponse, useWebSearch, waitForAbort } from "./search-fixture.ts";
 
-preserveEnv("BRAVE_SEARCH_API_KEY", "EXA_API_KEY", "TAVILY_API_KEY", "TINYFISH_API_KEY", "ANYSEARCH_API_KEY");
-let config: ReturnType<typeof defaultWebToolsConfig>;
-let runtime: WebSearchCapability;
+const credentials = ["BRAVE_SEARCH_API_KEY", "EXA_API_KEY", "TAVILY_API_KEY", "TINYFISH_API_KEY", "ANYSEARCH_API_KEY"];
+preserveEnv(...credentials);
+const fixture = useWebSearch(config => {
+	for (const name of credentials) delete process.env[name];
+	config.anysearch.enabled = false;
+});
+const { fetchImpl } = fixture;
 let format: "json" | "sse";
-const fetchImpl = vi.fn<WebHttpFetch>();
 const rows = [{ title: "Pi docs", url: "https://example.com/docs?utm_source=exa#top", highlights: ["Pi reference"] }];
-let callResponse: (id: number) => Promise<WebHttpResponse>;
+let callResponse: (id: number, signal: AbortSignal) => Promise<WebHttpResponse>;
 
-function rpc(id: unknown, result: unknown): WebHttpResponse {
-	const json = JSON.stringify({ jsonrpc: "2.0", id, result });
+function rpcResponse(json: string, session: boolean): WebHttpResponse {
 	return httpResponse(200, format === "sse" ? `event: message\ndata: ${json}\n\n` : json, {
 		"content-type": format === "sse" ? "text/event-stream" : "application/json",
-		"mcp-session-id": "test-session",
+		...(session && { "mcp-session-id": "test-session" }),
 	});
 }
+
+function rpc(id: number, result: unknown) {
+	return rpcResponse(JSON.stringify({ jsonrpc: "2.0", id, result }), true);
+}
+
 function toolResult(id: number, content: unknown, isError = false): WebHttpResponse {
 	return rpc(id, { content: [{ type: "text", text: typeof content === "string" ? content : JSON.stringify(content) }], isError });
 }
 
-beforeEach(() => {
-	for (const name of ["BRAVE_SEARCH_API_KEY", "EXA_API_KEY", "TAVILY_API_KEY", "TINYFISH_API_KEY", "ANYSEARCH_API_KEY"]) delete process.env[name];
-	config = defaultWebToolsConfig();
-	config.websearch.anysearch.enabled = false;
-	format = "sse";
-
-	callResponse = async id => toolResult(id, { results: rows });
-	fetchImpl.mockReset().mockImplementation(async (_url, init) => {
-		if (init.method === "DELETE") return httpResponse(204, "");
-		if (init.method === "GET") return httpResponse(405, "");
-		const request = JSON.parse(init.body ?? "null");
-		if (request.method === "initialize") return rpc(request.id, { protocolVersion: request.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "exa", version: "test" } });
-		if (request.method === "notifications/initialized" || request.method === "notifications/cancelled") return httpResponse(202, "");
-		if (request.method === "tools/call") return callResponse(request.id);
-		throw new Error(`unexpected request: ${init.body}`);
+const mcpFetch: WebHttpFetch = async (_url, init) => {
+	if (init.method === "DELETE") return httpResponse(204, "");
+	if (init.method === "GET") return httpResponse(405, "");
+	const request = JSON.parse(init.body ?? "null");
+	if (request.method === "initialize") return rpc(request.id, {
+		protocolVersion: request.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "exa", version: "test" },
 	});
-	runtime = createWebSearchRuntime({ loadConfig: async () => structuredClone(config), bindFetch: () => fetchImpl });
+	if (request.method === "notifications/initialized" || request.method === "notifications/cancelled") return httpResponse(202, "");
+	if (request.method === "tools/call") return callResponse(request.id, init.signal);
+	throw new Error(`unexpected request: ${init.body}`);
+};
+
+beforeEach(() => {
+	format = "sse";
+	callResponse = async id => toolResult(id, { results: rows });
+	fetchImpl.mockImplementation(mcpFetch);
 });
-afterEach(() => runtime.close());
 
 function search(signal?: AbortSignal) {
-	return runtime.search({ query: "site:example.com Pi", limit: 2 }, signal === undefined ? {} : { signal });
+	return fixture.runtime.search({ query: "site:example.com Pi", limit: 2 }, signal === undefined ? {} : { signal });
 }
 function calls(method: string) {
 	return fetchImpl.mock.calls.filter(([, init]) => init.method === "POST" && JSON.parse(init.body ?? "null").method === method);
@@ -85,10 +88,10 @@ describe("Exa MCP 免 key 搜索", () => {
 	});
 
 	it("MCP 将日期范围转换为结构化参数", async () => {
-		await expect(runtime.search({ query: "Pi after:2026-01-01 before:2026-06-01" }, {}))
+		await expect(fixture.runtime.search({ query: "Pi after:2026-01-01 before:2026-06-01" }, {}))
 			.resolves.toMatchObject({ details: { status: "success" } });
 		expect(JSON.parse(calls("tools/call")[0]?.[1].body ?? "null").params.arguments).toEqual({
-			query: "Pi", numResults: config.websearch.exa_mcp.max_results, type: "auto", enableHighlights: true,
+			query: "Pi", numResults: fixture.config.exa_mcp.max_results, type: "auto", enableHighlights: true,
 			excludeDomains: ["csdn.com", "gitcode.com"],
 			startPublishedDate: "2026-01-01T00:00:00.000Z", endPublishedDate: "2026-06-01T00:00:00.000Z",
 		});
@@ -96,7 +99,7 @@ describe("Exa MCP 免 key 搜索", () => {
 
 	it("MCP 将 recent:7d 转换为滚动发布时间下界", async () => {
 		const startedAt = Date.now();
-		await expect(runtime.search({ query: "Pi recent:7d" }, {})).resolves.toMatchObject({ details: { status: "success" } });
+		await expect(fixture.runtime.search({ query: "Pi recent:7d" }, {})).resolves.toMatchObject({ details: { status: "success" } });
 		const args = JSON.parse(calls("tools/call")[0]?.[1].body ?? "null").params.arguments;
 		expect(args).toMatchObject({ query: "Pi", startPublishedDate: expect.any(String) });
 		const lowerBound = Date.parse(args.startPublishedDate);
@@ -110,16 +113,15 @@ describe("Exa MCP 免 key 搜索", () => {
 		const text = "```ts\n  const pi = 3.14;\n```\n".repeat(100);
 		callResponse = async id => toolResult(id, { results: [{ title, url: "https://example.com/docs", highlights, text }] });
 		const result = await search();
-		expect(result.details).toMatchObject({ status: "success", results: [{ title, snippet: [...highlights, text].join("\n\n") }] });
+		const snippet = [...highlights, text].join("\n\n");
+		expect(result.details).toMatchObject({ status: "success", results: [{ title, snippet }] });
 		expect(result.content).toContain(title);
-		expect(result.content).toContain([...highlights, text].join("\n\n"));
+		expect(result.content).toContain(snippet);
 	});
 
 	it("前序主引擎失败或空结果后才回退到 MCP，主结果成功则不连接 MCP", async () => {
-		config.websearch.primary_providers = ["brave_api", "exa_api", "tavily", "exa_mcp"];
-		for (const id of ["brave_api", "exa_api", "tavily"] as const) config.websearch[id].api_key = "test-key";
-		const mcpFetch = fetchImpl.getMockImplementation();
-		if (mcpFetch === undefined) throw new Error("missing HTTP boundary");
+		fixture.config.primary_providers = ["brave_api", "exa_api", "tavily", "exa_mcp"];
+		for (const id of ["brave_api", "exa_api", "tavily"] as const) fixture.config[id].api_key = "test-key";
 		fetchImpl.mockImplementation(async (url, init) => {
 			if (url.hostname === "mcp.exa.ai") return mcpFetch(url, init);
 			return url.hostname === "api.search.brave.com" ? httpResponse(503, "unavailable") : httpResponse(200, '{"results":[]}');
@@ -128,13 +130,13 @@ describe("Exa MCP 免 key 搜索", () => {
 			{ provider: "brave_api", status: "failed" }, { provider: "exa_api", result_count: 0 },
 			{ provider: "tavily", result_count: 0 }, { provider: "exa_mcp", status: "success" },
 		] } });
-		fetchImpl.mockClear().mockImplementation(async () => httpResponse(200, JSON.stringify({ grounding: { generic: rows } })));
+		fetchImpl.mockClear().mockImplementation(async () => apiResponse("brave_api", rows));
 		await expect(search()).resolves.toMatchObject({ details: { providers: ["brave_api"] } });
 		expect(fetchImpl).toHaveBeenCalledOnce();
 	});
 
 	it("禁用 MCP 后，缺少凭据时不请求网络", async () => {
-		config.websearch.exa_mcp.enabled = false;
+		fixture.config.exa_mcp.enabled = false;
 		await expect(search()).resolves.toMatchObject({ details: { error: { code: "NO_PROVIDER_AVAILABLE" }, attempts: [] } });
 		expect(fetchImpl).not.toHaveBeenCalled();
 	});
@@ -142,7 +144,7 @@ describe("Exa MCP 免 key 搜索", () => {
 	it.each([
 		[429, "limited", "RATE_LIMITED"], [402, "quota exhausted", "QUOTA_EXHAUSTED"],
 		[503, "unavailable", "HTTP_ERROR"], [307, "redirect", "CONFIG_ERROR"],
-	] as const)("HTTP %i 映射为 %s，不重试或跟随重定向", async (status, body, code) => {
+	] as const)("HTTP %i %s 映射为 %s，不重试或跟随重定向", async (status, body, code) => {
 		callResponse = async () => httpResponse(status, body, { location: "https://outside.test/mcp" });
 		await expect(search()).resolves.toMatchObject({ details: { error: { code }, http_status: status } });
 		expect(calls("tools/call")).toHaveLength(1);
@@ -166,7 +168,7 @@ describe("Exa MCP 免 key 搜索", () => {
 
 	it.each(["json", "sse"] as const)("%s 协议响应损坏时立即失败，不等待超时", async (responseFormat) => {
 		format = responseFormat;
-		callResponse = async () => httpResponse(200, format === "sse" ? "event: message\ndata: invalid\n\n" : "invalid", { "content-type": format === "sse" ? "text/event-stream" : "application/json" });
+		callResponse = async () => rpcResponse("invalid", false);
 		await expect(search()).resolves.toMatchObject({ details: { error: { code: "PARSE_FAILED" } } });
 	});
 
@@ -178,7 +180,7 @@ describe("Exa MCP 免 key 搜索", () => {
 	});
 
 	it.each(["header", "stream"] as const)("%s 超过响应上限会取消正文并保留 RESPONSE_TOO_LARGE", async (source) => {
-		config.websearch.exa_mcp.response_bytes = 65536;
+		fixture.config.exa_mcp.response_bytes = 65536;
 		const cancel = vi.fn(async () => undefined);
 		callResponse = async () => {
 			const response = httpResponse(200, "x".repeat(65537), { "content-type": "text/event-stream", ...(source === "header" ? { "content-length": "65537" } : {}) });
@@ -191,14 +193,12 @@ describe("Exa MCP 免 key 搜索", () => {
 	});
 
 	it.each(["provider", "total"] as const)("初始化和搜索共用 %s 超时预算", async (budget) => {
-		if (budget === "provider") config.websearch.exa_mcp.timeout_seconds = 1;
-		else config.websearch.total_deadline_seconds = 1;
-		const original = fetchImpl.getMockImplementation();
-		if (original === undefined) throw new Error("missing HTTP boundary");
+		if (budget === "provider") fixture.config.exa_mcp.timeout_seconds = 1;
+		else fixture.config.total_deadline_seconds = 1;
+		callResponse = (_id, signal) => waitForAbort(signal);
 		fetchImpl.mockImplementation(async (url, init) => {
-			if (init.method === "POST" && JSON.parse(init.body ?? "null").method === "initialize") await new Promise((resolve) => setTimeout(resolve, 650));
-			if (init.method === "POST" && JSON.parse(init.body ?? "null").method === "tools/call") return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
-			return original(url, init);
+			if (init.method === "POST" && JSON.parse(init.body ?? "null").method === "initialize") await delay(650);
+			return mcpFetch(url, init);
 		});
 		const started = Date.now();
 		await expect(search()).resolves.toMatchObject({ details: { error: { code: "TIMEOUT" } } });
@@ -206,53 +206,33 @@ describe("Exa MCP 免 key 搜索", () => {
 		expect(calls("tools/call")).toHaveLength(1);
 	});
 
-	it("用户取消中止请求，仍尝试终止会话", async () => {
-		const started = deferredVoid();
-		callResponse = () => {
+	it.each([
+		["握手", "不发送搜索"],
+		["搜索", "仍尝试终止会话"],
+	] as const)("用户取消%s时中止 HTTP 请求，%s", async (phase, _outcome) => {
+		const started = Promise.withResolvers<void>();
+		function block(signal: AbortSignal) {
 			started.resolve();
-			return new Promise((_, reject) => {
-				const signal = calls("tools/call")[0]?.[1].signal;
-				if (signal === undefined) throw new Error("missing signal");
-				signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-			});
-		};
+			return waitForAbort(signal);
+		}
+		if (phase === "握手") fetchImpl.mockImplementationOnce((_url, init) => block(init.signal));
+		else callResponse = (_id, signal) => block(signal);
 		const controller = new AbortController();
 		const pending = search(controller.signal);
 		await started.promise;
 		controller.abort();
 		await expect(pending).resolves.toMatchObject({ details: { error: { code: "ABORTED" } } });
-		expect(fetchImpl.mock.calls.some(([, init]) => init.method === "DELETE")).toBe(true);
+		if (phase === "握手") expect(calls("tools/call")).toHaveLength(0);
+		else expect(fetchImpl.mock.calls.some(([, init]) => init.method === "DELETE")).toBe(true);
 	});
 
-	it("用户取消握手时中止 HTTP 请求，不发送搜索", async () => {
-		const started = deferredVoid();
-		fetchImpl.mockImplementationOnce(async (_url, init) => {
-			started.resolve();
-			return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
+	it.each(["超时（最多等一秒）", "失败"] as const)("会话终止%s不覆盖成功结果", async (failure) => {
+		fetchImpl.mockImplementation(async (url, init) => {
+			if (init.method !== "DELETE") return mcpFetch(url, init);
+			return failure === "失败" ? httpResponse(503, "unavailable") : waitForAbort(init.signal);
 		});
-		const controller = new AbortController();
-		const pending = search(controller.signal);
-		await started.promise;
-		controller.abort();
-		await expect(pending).resolves.toMatchObject({ details: { error: { code: "ABORTED" } } });
-		expect(calls("tools/call")).toHaveLength(0);
-	});
-
-	it("会话终止超时最多等待一秒，仍返回成功结果", async () => {
-		const original = fetchImpl.getMockImplementation();
-		if (original === undefined) throw new Error("missing HTTP boundary");
-		fetchImpl.mockImplementation(async (url, init) => init.method === "DELETE"
-			? new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }))
-			: original(url, init));
 		const started = Date.now();
-		await expect(search()).resolves.toMatchObject({ details: { status: "success" } });
-		expect(Date.now() - started).toBeLessThan(1400);
-	});
-
-	it("会话终止失败不覆盖成功结果", async () => {
-		const original = fetchImpl.getMockImplementation();
-		if (original === undefined) throw new Error("missing HTTP boundary");
-		fetchImpl.mockImplementation(async (url, init) => init.method === "DELETE" ? httpResponse(503, "unavailable") : original(url, init));
 		await expect(search()).resolves.toMatchObject({ details: { status: "success", providers: ["exa_mcp"] } });
+		if (failure !== "失败") expect(Date.now() - started).toBeLessThan(1400);
 	});
 });

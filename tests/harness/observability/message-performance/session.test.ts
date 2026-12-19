@@ -1,5 +1,5 @@
-import { writeConfigs } from "../../../helpers/configs.ts";
-import { mkdir, writeFile } from "node:fs/promises";
+import { configureModel } from "../../../helpers/model-fixture.ts";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { SessionManager } from "../../../../src/harness/session/history/manager.ts";
 import { openTestSession, type TestSession } from "../../../helpers/session.ts";
@@ -11,32 +11,19 @@ import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle
 const temp = useTempDir("opi-performance-session-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_OFFLINE");
 let cwd: string;
-let agentDir: string;
 let runtime: TestSession | undefined;
 let server: Awaited<ReturnType<typeof startModelServer>> | undefined;
 
 beforeEach(async () => {
 	setTestHome(temp.path);
 	cwd = path.join(temp.path, "workspace");
-	agentDir = path.join(temp.path, "agent");
-	process.env.PI_CODING_AGENT_DIR = agentDir;
+	const agentDir = process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
 	process.env.PI_OFFLINE = "1";
 	await mkdir(cwd, { recursive: true });
-	await mkdir(agentDir, { recursive: true });
 	server = await startModelServer((request) => request.messages.filter((message) => message.role === "user").length === 1
 		? { text: "Hello world", chunks: ["Hello", " world"], intervalMs: 20 }
 		: { text: "Buffered response" });
-	await writeConfigs(agentDir, {
-		model: { default_provider: "fixture", default_model: "test", default_thinking_level: "off", retry: { enabled: false } },
-		session: { compaction: { enabled: false } },
-	});
-	await writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: {
-		baseUrl: server.url, api: "openai-completions", apiKey: "fixture",
-		models: [{
-			id: "test", name: "test", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		}],
-	} } }));
+	await configureModel(agentDir, server.url, "fixture", { reasoning: false });
 });
 
 afterEach(async () => {

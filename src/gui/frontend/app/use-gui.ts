@@ -16,7 +16,6 @@ import { useConnection } from "@/connection/use-connection.ts";
 import { useGuiConfig } from "@/features/preferences/use-gui-config.ts";
 import { inspectorTab, usePanels } from "./use-panels.ts";
 import { isTouchInput } from "@/ui/input-mode.ts";
-import { useOperation } from "@/connection/use-operation.ts";
 import type { DesktopCommand } from "../../shared/protocol/desktop.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
 import { useNotifications } from "@/ui/notifications.tsx";
@@ -57,7 +56,6 @@ export function useGui() {
 			case "historyInvalidated": sessionSearch.invalidate(event.workspaces); break;
 			case "feedback": notifications.notify(event.message, event.tone); break;
 			case "guiConfig": config.accept(event.value); break;
-			case "panel": panels.setPanel(event.panel); break;
 			case "editor":
 				views.writeDraft(event.sessionId, event.text, event.mode, event.images);
 				if (currentId === event.sessionId && !isTouchInput()) editor.input.current?.focus();
@@ -106,15 +104,11 @@ export function useGui() {
 	const { referenceFile } = editor;
 	const canSubmit = connected && snapshot?.canSubmit === true;
 	const canChangeSession = connected && snapshot?.canChangeSession === true;
-	const { run: openUsage, pending: usageLoading } = useOperation(useCallback(async (mobile: boolean) => {
-		if (!send || !canSubmit) return;
-		if (mobile) panels.setPanel({ kind: "usage", value: "loading" });
-		try { await send({ action: "view", view: "usage" }); }
-		catch (error) {
-			panels.setPanel((panel) => panel?.kind === "usage" && panel.value === "loading" ? undefined : panel);
-			setError(error);
-		}
-	}, [canSubmit, send, panels.setPanel, setError]));
+	const { openReport, usageLoading } = panels;
+	const query = boundSession?.query;
+	const openUsage = useCallback((mobile: boolean) => {
+		if (query && canSubmit && !usageLoading) void openReport(query, "usage", mobile).catch(setError);
+	}, [canSubmit, query, usageLoading, openReport, setError]);
 	const sessionRows = useMemo(() => sessionList(host.sessions ?? [], activity, selectedId), [host.sessions, activity, selectedId]);
 	const history = useMemo(() => ({
 		cwd, sessionRows, sessions: host.sessions, sessionsLoading, refreshSessions: () => refreshSessions(true), send: globalSend, connected,

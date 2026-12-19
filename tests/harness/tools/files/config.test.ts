@@ -14,6 +14,13 @@ beforeEach(() => {
 });
 afterEach(() => provider.dispose());
 const save = (config: unknown) => writeFile(configFile("file-tools"), JSON.stringify(config));
+async function saveProject(content: string, root = temp.path) {
+	const project = path.join(root, ".pi", "configs", "file-tools.jsonc");
+	await mkdir(path.dirname(project), { recursive: true });
+	await writeFile(project, content);
+	return project;
+}
+
 async function load(cwd = temp.path) {
 	const result = await provider.load(cwd);
 	if (isFailed(result)) throw new Error(result.error.message);
@@ -38,14 +45,10 @@ describe("文件工具配置", () => {
 	it("项目追加保护路径并覆盖限制，各工作区并发读取互不串用", async () => {
 		await save({ blocked_path: ["user-block/"], ignored_path: ["user-ignore/"], limits: { write_max_file_bytes: 2048 } });
 		const roots = ["a", "b"].map((name) => path.join(temp.path, name));
-		await Promise.all(roots.map(async (root, index) => {
-			const directory = path.join(root, ".pi/configs");
-			await mkdir(directory, { recursive: true });
-			await writeFile(path.join(directory, "file-tools.jsonc"), JSON.stringify({
-				blocked_path: ["project-block/"], ignored_path: ["project-ignore/"],
-				limits: { find_result_limit: index + 1 }, ignore: { builtin_profile: "performance" },
-			}));
-		}));
+		await Promise.all(roots.map((root, index) => saveProject(JSON.stringify({
+			blocked_path: ["project-block/"], ignored_path: ["project-ignore/"],
+			limits: { find_result_limit: index + 1 }, ignore: { builtin_profile: "performance" },
+		}), root)));
 		const values = await Promise.all(roots.map(load));
 		expect(values.map((value) => value.limits.find_result_limit)).toEqual([1, 2]);
 		for (const value of values) expect(value).toMatchObject({
@@ -59,18 +62,14 @@ describe("文件工具配置", () => {
 
 	it("用户范围读取本机用户配置，不应用项目覆盖", async () => {
 		await save({ limits: { find_result_limit: 12 } });
-		const project = path.join(temp.path, ".pi", "configs", "file-tools.jsonc");
-		await mkdir(path.dirname(project), { recursive: true });
-		await writeFile(project, "invalid JSONC");
+		const project = await saveProject("invalid JSONC");
 		await expect(provider.load()).resolves.toMatchObject({ limits: { find_result_limit: 12 } });
 		await expect(provider.load(temp.path)).resolves.toMatchObject({ status: "failed", error: { details: { path: project } } });
 	});
 
 	it("远端项目配置每次读取，与宿主用户配置合并", async () => {
 		await save({ blocked_path: ["user"] });
-		const local = path.join(temp.path, ".pi", "configs", "file-tools.jsonc");
-		await mkdir(path.dirname(local), { recursive: true });
-		await writeFile(local, "invalid JSONC");
+		await saveProject("invalid JSONC");
 		let content = '{"blocked_path":["remote"]}';
 		const remote = async () => ({ path: "/workspace/.pi/configs/file-tools.jsonc", content });
 		await expect(provider.load(remote)).resolves.toMatchObject({ filesystem: { blockedPaths: ["user", "remote"] } });
@@ -80,9 +79,7 @@ describe("文件工具配置", () => {
 
 	it("最近的 .pi 决定项目层，项目可覆盖查找结果数量限制", async () => {
 		await save({ blocked_path: ["user"], limits: { find_result_limit: 12 } });
-		const configs = path.join(temp.path, ".pi/configs");
-		await mkdir(configs, { recursive: true });
-		await writeFile(path.join(configs, "file-tools.jsonc"), JSON.stringify({ blocked_path: ["project"], limits: { find_result_limit: 1 } }));
+		await saveProject(JSON.stringify({ blocked_path: ["project"], limits: { find_result_limit: 1 } }));
 		const subdirectory = path.join(temp.path, "sub");
 		await mkdir(subdirectory);
 		expect(await provider.load(subdirectory)).toMatchObject({ filesystem: { blockedPaths: ["user", "project"] }, limits: { find_result_limit: 1 } });
@@ -92,9 +89,7 @@ describe("文件工具配置", () => {
 
 	it.each(["piignore", "gitignore", "git_tracked_files_bypass"])("项目不能改写用户开关 %s", async (field) => {
 		await save({ ignore: { [field]: false } });
-		const project = path.join(temp.path, ".pi", "configs", "file-tools.jsonc");
-		await mkdir(path.dirname(project), { recursive: true });
-		await writeFile(project, JSON.stringify({ ignore: { [field]: true } }));
+		const project = await saveProject(JSON.stringify({ ignore: { [field]: true } }));
 		await expect(provider.load(temp.path)).resolves.toMatchObject({
 			status: "failed", error: { details: { path: project, fields: [`ignore.${field}`] } },
 		});

@@ -1,7 +1,8 @@
 import type { SessionQuery, ClientQueryResults } from "../../protocol/queries.ts";
 import { ModelServices } from "./model-catalog.ts";
 import { setCodexSpeed } from "../../harness/models/codex-speed/state.ts";
-import type { UsageSnapshot } from "../../harness/models/usage/types.ts";
+import { serializeSessionBranch } from "../../harness/session/history/export.ts";
+import type { AppHost } from "../app-host.ts";
 import type { SessionStartEvent } from "../../harness/session/events.ts";
 import type { SessionManager } from "../../harness/session/history/manager.ts";
 import type { SessionHost } from "../../harness/session/options.ts";
@@ -25,10 +26,7 @@ type InteractiveHost = Extract<SessionHost, { kind: "interactive" }>;
 export interface InteractionHandlers extends Omit<InteractiveHost, "kind" | "store"> {
 	auth: AuthHandlers;
 	changed(): void;
-	system(text: string): void;
-	usage(value: UsageSnapshot | "aborted"): void;
 	editor(text: string, mode: "replace" | "prepend", images?: PromptInput["images"]): void;
-	export(session: WorkspaceSession, format: "jsonl" | "html"): Promise<void>;
 }
 
 /** 启动时即可取消交互。停止当前操作后仍可继续使用会话。 */
@@ -63,7 +61,7 @@ interface InteractiveOptions {
 	takeRemote?: TakeRemoteWorkspace | undefined;
 }
 
-type InteractiveQuery = Extract<SessionQuery, { query: "modelServiceCatalog" | "complete" | "settingsFile" | "lastReply" }>;
+type InteractiveQuery = Extract<SessionQuery, { query: "modelServiceCatalog" | "complete" | "settingsFile" | "lastReply" | "systemPrompt" | "usage" | "export" }>;
 
 /** 每个交互会话独占一个工作区会话，统一处理输入、命令、查询和取消。 */
 export class InteractiveSession {
@@ -87,7 +85,7 @@ export class InteractiveSession {
 	) {
 		this.models = new InteractiveModels(runtime, cachedScope, lifetime.signal, handlers.changed, handlers.auth);
 		this.input = new InteractiveInput(runtime.session, remote, handlers);
-		this.usage = new InteractiveUsage(runtime.session, handlers.usage);
+		this.usage = new InteractiveUsage(runtime.session);
 	}
 
 	static async open(manager: SessionManager, options: InteractiveOptions, handlers: InteractionHandlers) {
@@ -152,12 +150,22 @@ export class InteractiveSession {
 		if (!allowChanging && this.changing) throw new Error("正在处理会话操作，请稍后再试。");
 	}
 
-	query(query: InteractiveQuery): Promise<ClientQueryResults[InteractiveQuery["query"]]> {
+	async query(query: InteractiveQuery, exportHtml: AppHost["exportHtml"]): Promise<ClientQueryResults[InteractiveQuery["query"]]> {
 		this.assertAvailable();
+		const { session } = this.runtime;
 		switch (query.query) {
-			case "modelServiceCatalog": return this.track(this.modelServices.read(this.runtime.session.modelRuntime, query, this.commandSignal));
-			case "complete": return this.track(completeCommand(this.runtime.session, query.text));
-			case "lastReply": return Promise.resolve(this.runtime.session.getLastAssistantText() ?? "");
+			case "systemPrompt": return this.track(session.readSystemPrompt());
+			case "usage": return this.track(this.usage.view(query.refresh ?? false, this.commandSignal));
+			case "export": {
+				const { sessionManager, sessionId, state } = session;
+				if (query.format === "jsonl") return { name: `${sessionId}.jsonl`, mimeType: "application/x-ndjson", content: serializeSessionBranch(sessionManager) };
+				if (!exportHtml) throw new Error("当前界面仅支持导出 JSONL。");
+				const content = await this.track(exportHtml(sessionManager, state));
+				return { name: `${sessionId}.html`, mimeType: "text/html", content };
+			}
+			case "modelServiceCatalog": return this.track(this.modelServices.read(session.modelRuntime, query, this.commandSignal));
+			case "complete": return this.track(completeCommand(session, query.text));
+			case "lastReply": return session.getLastAssistantText() ?? "";
 			case "settingsFile": return this.track(readSettingsFile());
 		}
 	}
@@ -184,11 +192,7 @@ export class InteractiveSession {
 			case "refreshModelCatalog": return this.models.refresh();
 			case "login": return this.models.login(action.provider, action.type);
 			case "logout": return this.models.logout(action.provider);
-			case "view":
-				if (action.view === "system") return this.handlers.system(await session.readSystemPrompt());
-				return this.usage.view(action.refresh ?? false, this.commandSignal);
 			case "consumeCodexCredit": return this.usage.consume(action, this.commandSignal);
-			case "export": return this.handlers.export(session, action.format);
 			case "compact":
 				try { await session.recovery.compact(action.instructions || undefined); } finally { this.handlers.changed(); }
 				return;

@@ -84,11 +84,11 @@ export function runLocal(ui: Workbench, { name, args }: NonNullable<ReturnType<t
 		case "codex-speed": return isCodexSpeed(args) ? send({ action: "codexSpeed", speed: args }) : ui.flash("用法: /codex-speed normal|fast|ultrafast");
 		case "login": case "logout": return popups.panel({ kind: "auth" });
 		case "mcp": return popups.panel({ kind: "settings", category: "mcp" });
-		case "system": return send({ action: "view", view: "system" });
+		case "system": return popups.report({ query: "systemPrompt" }).catch(ui.error);
 		case "usage":
 			if (args && args !== "refresh") return ui.flash("用法: /usage [refresh]");
-			return send({ action: "view", view: "usage", refresh: !!args });
-		case "export": return args === "jsonl" ? send({ action: "export", format: "jsonl" }) : ui.flash("终端仅支持 /export jsonl。");
+			return popups.report({ query: "usage", refresh: !!args }).catch(ui.error);
+		case "export": return args === "jsonl" ? ui.exportSession().catch(ui.error) : ui.flash("终端仅支持 /export jsonl。");
 		case "import": return args ? send({ action: "import", path: args }) : popups.panel({ kind: "import" });
 	}
 	name satisfies never;

@@ -67,7 +67,7 @@ function publicRegion(candidate: RankedRegion, displayLimit: number, navigation:
 		candidate.symbolRole === "enclosing" ? "occurrence" : candidate.symbolRole,
 		candidate.authority,
 	].filter((value): value is string => value !== undefined);
-	return {
+	const region = {
 		path: candidate.path,
 		start_line: candidate.startLine,
 		end_line: candidate.endLine,
@@ -78,13 +78,14 @@ function publicRegion(candidate: RankedRegion, displayLimit: number, navigation:
 		...(candidate.enclosingSymbol === undefined ? {} : { enclosing_symbol: candidate.enclosingSymbol }),
 		...(candidate.context === undefined ? {} : { context: candidate.context }),
 		...(candidate.context !== undefined || candidate.declaration === undefined ? {} : { declaration: candidate.declaration }),
-		query_match: candidate.queryMatch,
 		...(roles.length === 0 ? {} : { roles }),
 		matched_by: [...candidate.matchedBy],
 		sources: candidate.evidence === undefined ? [] : [candidate.evidence.source],
-		...(candidate.matchLines.length === 0 ? {} : { match_lines: [...candidate.matchLines] }),
 		...(displayLines.length === 0 ? {} : { display_lines: displayLines.map((line) => ({ ...line })) }),
 	};
+	return candidate.queryMatch === "verified"
+		? { ...region, query_match: "verified", match_lines: [...candidate.matchLines] }
+		: { ...region, query_match: "semantic", ...(candidate.matchLines.length > 0 && { match_lines: [...candidate.matchLines] }) };
 }
 
 function representativeLines(lines: readonly GrepDisplayLine[], limit: number): GrepDisplayLine[] {

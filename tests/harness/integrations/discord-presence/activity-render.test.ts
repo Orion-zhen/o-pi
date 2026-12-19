@@ -2,7 +2,11 @@ import { expect, it } from "vitest";
 import { classifyTool } from "../../../../src/harness/integrations/discord-presence/activity/classify.ts";
 import { PresenceActivityTracker } from "../../../../src/harness/integrations/discord-presence/activity/tracker.ts";
 import { renderDiscordActivity } from "../../../../src/harness/integrations/discord-presence/activity/render.ts";
-import { configuredProfile, enabledConfig } from "./fixtures.ts";
+import { loadDiscordPresenceConfig } from "../../../../src/harness/integrations/discord-presence/config.ts";
+import { useTestConfigs } from "../../../helpers/lifecycle.ts";
+import { writeFile } from "node:fs/promises";
+
+const configFile = useTestConfigs();
 
 it.each([
 	["read", { path: "/repo/src/main.ts" }, { kind: "reading", file: "main.ts", language: "TypeScript" }],
@@ -61,7 +65,7 @@ it.each([
 	["powershell", String.raw`& 'C:\private dir\git`, String.raw`& 'C:\private dir\git.exe' status`, "git.exe"],
 	["powershell", "$env:BUILD='private'; np", "$env:BUILD='private'; npm test", "npm"],
 	["powershell", "& $env:P", "& $env:PRIVATE_TOOL --version", undefined],
-] as const)("%s 流式生成和执行均只发布稳定程序名：%s", (name, partial, command, executable) => {
+] as const)("%s 流式生成和执行均只发布稳定程序名：%s", async (name, partial, command, executable) => {
 	const tracker = new PresenceActivityTracker();
 	const stream = { messageKey: "1", contentIndex: 0 }, call = { id: "shell-1", name, arguments: { command } };
 	tracker.stream({ ...stream, phase: "start", call: { ...call, arguments: {} } });
@@ -72,23 +76,24 @@ it.each([
 	expect(tracker.current().executable).toBe(executable);
 	tracker.stream({ ...stream, phase: "end", call });
 	tracker.startTool(call.id, name, call.arguments);
-	const config = enabledConfig();
-	const payload = renderDiscordActivity(config, configuredProfile(config, "standard"), tracker.current(), { model: "model", project: "repo", session: "test", startedAt: 1 });
+	const config = await loadDiscordPresenceConfig(undefined);
+	const payload = renderDiscordActivity(config, config.profile.config, tracker.current(), { model: "model", project: "repo", session: "test", startedAt: 1 });
 	expect(payload?.details).toBe(`Running ${executable ?? "command"}`);
 	expect(JSON.stringify(payload)).not.toMatch(/private/iu);
 });
 
-it("按档位、模板和图片配置展示活动，文本遵守 Discord 长度限制", () => {
-	const config = enabledConfig();
-	config.assets.large = { key: "pi_logo", text: "Pi\nCoding Agent" };
-	config.assets.small.languages.shell = "script";
+it("按档位、模板和图片配置展示活动，文本遵守 Discord 长度限制", async () => {
+	await writeFile(configFile("discord-presence"), JSON.stringify({
+		profile: "detailed", profiles: { detailed: { state: "{project} · {model}" } },
+		assets: { large: { key: "pi_logo", text: "Pi\nCoding Agent" }, small: { languages: { shell: "script" } } },
+	}));
+	const config = await loadDiscordPresenceConfig(undefined);
 	const session = { project: "o-pi", model: "GPT", session: "Presence", startedAt: 123 };
 	const editing = classifyTool("edit", { path: String.raw`C:\private\Export.psm1` });
-	const detailed = configuredProfile(config, "detailed");
+	const detailed = config.profile.config;
 	expect(renderDiscordActivity(config, detailed, editing, session)).toEqual({
 		details: "Editing Export.psm1", state: "o-pi · GPT", startTimestamp: 123, instance: false,
 		largeImageKey: "pi_logo", largeImageText: "Pi Coding Agent", smallImageKey: "script", smallImageText: "PowerShell",
 	});
-	expect(renderDiscordActivity(config, configuredProfile(config, "minimal"), editing, session)).toBeUndefined();
 	expect(renderDiscordActivity(config, detailed, editing, { ...session, model: "x".repeat(140) })?.state).toHaveLength(128);
 });

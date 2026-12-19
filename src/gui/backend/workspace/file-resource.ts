@@ -1,5 +1,9 @@
 import { openResource, RESOURCE_BLOCK, type AuthorizedFile, type ResourceRead } from "../../../host/workspace/file-resource.ts";
 
+export function isFileMethod(method: string | undefined) {
+	return method === "GET" || method === "HEAD";
+}
+
 function byteRange(value: string, size: number): [number, number] | undefined {
 	const match = /^bytes=(\d*)-(\d*)$/.exec(value);
 	if (!match || (!match[1] && !match[2])) return;
@@ -11,7 +15,6 @@ function byteRange(value: string, size: number): [number, number] | undefined {
 
 /** Web 和 Electron 共用有背压的读取，每个分段均核验同一文件版本。 */
 export async function fileResourceResponse(resource: AuthorizedFile | null, request: Request, read: ResourceRead): Promise<Response> {
-	if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405 });
 	request.signal.throwIfAborted();
 	const handle = resource && await openResource(resource, request.signal, read);
 	if (!resource || !handle) return new Response("文件已变化，请刷新预览。", { status: 409 });
