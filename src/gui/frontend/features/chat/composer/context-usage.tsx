@@ -1,12 +1,12 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
-import type { SessionSnapshot } from "../../../../../protocol/session-snapshot.ts";
+import type { SessionFrame } from "@/features/sessions/session-state.ts";
 import type { ClientQueryResults } from "../../../../../protocol/queries.ts";
 import { contextMessages } from "../../../../../client/chat/locate.ts";
 import { summarizeUsage } from "../../../../../harness/observability/stats/usage.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { ContextRing } from "@/ui/context-ring.tsx";
 
-type UsageProps = { snapshot: SessionSnapshot | ClientQueryResults["subagentTranscript"] };
+type UsageProps = { snapshot: SessionFrame | ClientQueryResults["subagentTranscript"] };
 
 export function ContextUsage({ snapshot }: UsageProps) {
 	const main = "stats" in snapshot;

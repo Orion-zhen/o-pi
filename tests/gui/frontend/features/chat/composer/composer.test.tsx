@@ -32,7 +32,7 @@ async function composer(draft = "") {
 		const current = views.open(target);
 		const gui = { workspaceMissing: false, views, editor, setPanel() {} };
 		await renderRoot(<TooltipProvider><Composer key={target.id} ref={null} style={{}} gui={gui} contextCount={0}
-			session={{ state: "ready", target, view: current, snapshot, send, query: query as Query, dialogs: [], notices: [], stats: undefined, telemetry: undefined }}
+			session={{ view: current, snapshot, send, query: query as Query }}
 			preferences={undefined} referenceVersion={0} onSubmit={() => {}} /></TooltipProvider>);
 		return current;
 	};

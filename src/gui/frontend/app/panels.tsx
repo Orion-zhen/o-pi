@@ -4,7 +4,7 @@ import type { ViewPanel } from "./use-panels.ts";
 import type { BoundAction } from "@/connection/connection.ts";
 import type { ClientQueryResults, Query } from "../../../protocol/queries.ts";
 import type { ClientActionResult } from "../../../protocol/actions.ts";
-import type { SessionSnapshot } from "../../../protocol/session-snapshot.ts";
+import type { SessionFrame } from "@/features/sessions/session-state.ts";
 import { ToolSelection } from "@/features/chat/tools/tool-selection.tsx";
 import { PanelDialog } from "@/ui/panel-dialog.tsx";
 import { ModelManager } from "@/features/models/model-manager.tsx";
@@ -21,7 +21,7 @@ const titles: Record<PanelView["kind"], string> = {
 
 export function Panel({ panel, snapshot, send, query, onUsage, canSubmit, ...dialog }: Pick<ComponentProps<typeof PanelDialog>, "ref" | "close" | "restoreFocus"> & {
 	panel: PanelView;
-	snapshot: SessionSnapshot;
+	snapshot: SessionFrame;
 	query: Query;
 	onUsage(value: ClientQueryResults["usage"]): void;
 	send<A extends BoundAction>(action: A): Promise<ClientActionResult<A>>;

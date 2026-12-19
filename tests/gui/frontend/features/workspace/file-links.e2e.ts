@@ -59,7 +59,7 @@ test("聊天文件链接打开右侧文件预览，刷新后仍可用且网页�
 		["上级文件", "outside.txt", "工作区外的文件"],
 	] as const) {
 		await reply.getByRole("link", { name: label, exact: true }).click();
-		await expect(sidebar).toHaveAttribute("data-open", "true");
+		await expect(sidebar).toBeVisible();
 		await expect(sidebar.getByRole("tab", { name: "文件", exact: true })).toHaveAttribute("aria-selected", "true");
 		await expect(sidebar.locator(".file-preview-path")).toHaveText(name);
 		await expect(sidebar.getByLabel("文件内容", { exact: true })).toContainText(content);

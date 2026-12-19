@@ -28,7 +28,6 @@ test("从会话树自定义分支总结，切换后可查看全树统计和保�
 	if (info.project.name === "phone") await page.getByRole("button", { name: "菜单", exact: true }).click();
 	await page.getByRole("button", { name: "分支任务", exact: true }).click();
 	await expect(page.locator(".message.user")).toContainText("历史问题");
-	if (!await page.locator('.session-sidebar[data-open="true"]').count()) await page.getByRole("button", { name: "展开会话信息" }).click();
 	await page.getByRole("tab", { name: "会话树" }).click();
 	const row = page.locator(".tree-row").filter({ hasText: "历史问题" });
 	await row.getByRole("button", { name: "总结后切换" }).click();

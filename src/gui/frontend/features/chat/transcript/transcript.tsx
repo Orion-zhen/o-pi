@@ -1,7 +1,6 @@
 import { memo, useMemo, useRef } from "react";
 import { AnimatePresence } from "motion/react";
-import { fade } from "@/ui/motion/transitions.ts";
-import { Fade, Reveal } from "@/ui/motion/animated.tsx";
+import { Reveal } from "@/ui/motion/animated.tsx";
 import { Message } from "../messages/message.tsx";
 import { MessageIdentity, ReplyMetrics } from "../messages/message-meta.tsx";
 import { MessageFooter } from "../messages/message-footer.tsx";
@@ -9,7 +8,7 @@ import { ReplyContent, useAutoFold } from "./transcript-sections.tsx";
 import { ReplyBreathing, replyTiming } from "./reply-breathing.tsx";
 import type { TranscriptSource } from "../../../../../client/chat/items.ts";
 import type { TranscriptReply, TranscriptRow } from "../../../../../client/chat/replies.ts";
-import { TranscriptNavigation } from "./transcript-navigation.tsx";
+import { NavigableRow, TranscriptNavigation } from "./transcript-navigation.tsx";
 import { useTranscriptRows } from "./use-transcript-rows.ts";
 import { NoticeGroupContent, type NoticeGroup } from "../messages/notices.tsx";
 
@@ -46,14 +45,13 @@ export const Transcript = memo(function Transcript({ source, entryIds = noEntrie
 const TimelineRow = memo(function TimelineRow({ row, index, animate, entryIds }: {
 	row: Row; index: number; animate: boolean; entryIds: (string | undefined)[];
 }) {
-	return <Fade initial={animate ? fade.initial : false} className="transcript-row" data-first={index === 0}
-		role="article" tabIndex={-1} aria-label={`消息 ${index + 1}`} aria-description="上下键浏览，回车进入操作，Esc 返回消息">
+	return <NavigableRow index={index} animate={animate}>
 		<AnimatePresence initial={false} presenceAffectsLayout={false}>
 			{row.kind === "message" ? <Message key={row.key} value={row.message} entryId={entryIds[row.messageIndex]} />
 				: row.kind === "reply" ? <Reply key={row.key} reply={row} entryIds={entryIds} />
 				: <InlineNotices key={row.group.latestId} group={row.group} live={row.live} clear={row.clear} />}
 		</AnimatePresence>
-	</Fade>;
+	</NavigableRow>;
 });
 
 function InlineNotices({ group, live, clear }: InlineNotice) {

@@ -1,30 +1,33 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useVirtualRows } from "./use-virtual-rows.ts";
 
+const focusable = () => true;
+
 export function useNavigableRows<T extends object>(items: readonly T[], keyOf: (item: T) => string, estimate: number,
-	threshold = 100, canFocus: (item: T) => boolean = () => true) {
+	threshold = 100, canFocus: (item: T) => boolean = focusable) {
 	const [lastKey, setLastKey] = useState<string>();
 	const remembered = items.findIndex(item => keyOf(item) === lastKey && canFocus(item));
 	const tabStop = remembered < 0 ? items.findIndex(canFocus) : remembered;
 	const list = useVirtualRows(items, keyOf, estimate, threshold, tabStop);
 	const pending = useRef<string | undefined>(undefined);
-	const buttonAt = (index: number) => list.root.current?.querySelector<HTMLButtonElement>(`[data-index="${index}"] [data-list-entry]`);
+	const { root, virtualizer } = list;
+	const buttonAt = useCallback((index: number) => root.current?.querySelector<HTMLButtonElement>(`[data-index="${index}"] [data-list-entry]`), [root]);
 	useLayoutEffect(() => {
 		if (pending.current === undefined) return;
 		if (pending.current !== lastKey || remembered < 0) { pending.current = undefined; return; }
 		const button = buttonAt(remembered);
 		if (button) { pending.current = undefined; button.focus(); }
 	});
-	const focus = (index: number) => {
+	const focus = useCallback((index: number) => {
 		const item = items[index];
 		if (!item) return;
 		const button = buttonAt(index);
 		if (button) { button.focus(); return; }
 		pending.current = keyOf(item);
-		setLastKey(keyOf(item));
-		list.virtualizer.scrollToIndex(index, { align: "auto" });
-	};
-	const entryProps = (index: number) => ({
+		setLastKey(pending.current);
+		virtualizer.scrollToIndex(index, { align: "auto" });
+	}, [buttonAt, items, keyOf, virtualizer]);
+	const entryProps = useCallback((index: number) => ({
 		"data-list-entry": "", tabIndex: index === tabStop ? 0 : -1,
 		onFocus: () => { const item = items[index]; if (item) setLastKey(keyOf(item)); },
 		onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
@@ -39,6 +42,6 @@ export function useNavigableRows<T extends object>(items: readonly T[], keyOf: (
 				if (item && canFocus(item)) { focus(next); break; }
 			}
 		},
-	});
+	}), [items, keyOf, tabStop, canFocus, focus]);
 	return { ...list, entryProps, focus };
 }

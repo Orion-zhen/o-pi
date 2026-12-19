@@ -42,6 +42,7 @@ export function RevealedText({ text, start }: { text: string; start: number }) {
 		setState({ text, enabled: frame.enabled, settled: append ? state.settled : text.length,
 			pieces: append ? [...state.pieces, { from: state.text.length, to: text.length }] : [] });
 	}
+	if (!state.pieces.length) return state.text;
 	return <>{state.text.slice(0, state.settled)}{state.pieces.map((piece) =>
 		<span key={piece.from} className="text-reveal" onAnimationEnd={() => setState((current) => {
 			const settled = Math.max(current.settled, piece.to);

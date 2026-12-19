@@ -6,7 +6,7 @@ import { ListItem } from "@/ui/motion/animated.tsx";
 import { Cpu, ListX, LoaderCircle, Search } from "lucide-react";
 import { Check, LoaderCircle as LoaderCircleData, Play, Save } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
+import type { SessionFrame } from "@/features/sessions/session-state.ts";
 import type { Send } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import { modelScope, sameModel, type ScopeRow } from "../../../../client/model-catalog.ts";
@@ -20,7 +20,7 @@ import { SearchInput } from "@/ui/search-input.tsx";
 import "./models.css";
 
 export function ModelManager({ snapshot, send, disabled: blocked }: {
-	snapshot: SessionSnapshot; send: Send; disabled: boolean;
+	snapshot: SessionFrame; send: Send; disabled: boolean;
 }) {
 	const notifyError = useContext(NotificationErrorContext);
 	useEffect(() => { void send({ action: "refreshModelCatalog" }).catch(notifyError); }, [send, notifyError]);

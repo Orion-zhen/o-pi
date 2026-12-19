@@ -38,12 +38,18 @@
 .reply-metrics span { overflow-wrap: anywhere; }
 .message-footer { display: flex; align-items: center; flex-wrap: wrap; column-gap: var(--space-3); min-width: 0; }
 .message-footer > .reply-metrics { flex: 1 1 24rem; min-width: 0; margin-inline-start: auto; }
-.message-actions-slot { flex: 0 0 auto; max-width: 100%; overflow: clip; }
-.message-actions { display: flex; min-width: 0; transform-origin: left center; }
+.message-actions-slot { flex: none; max-width: 100%; }
+/* 操作栏先占位，按钮按需挂载时不改变阅读位置。 */
+.message-actions {
+	display: flex; align-items: center; margin-block-start: var(--space-3); font-size: var(--text-caption);
+	min-inline-size: 11em; min-block-size: 2.25em;
+	transition: display var(--motion-duration-3) allow-discrete;
+}
+.message-actions-slot[inert] .message-actions { display: none; }
 .message-actions button:focus-visible { outline-offset: -2px; }
 .message-actions .entry-label-editor { width: 16rem; max-width: 100%; }
 .message.user > .message-footer { justify-content: flex-end; max-width: 100%; }
-.message.user .message-actions { transform-origin: right center; }
+.message.user .message-actions { justify-content: flex-end; }
 .transcript-rows, .transcript-row { display: flex; flex-direction: column; min-width: 0; }
 .transcript-row:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-md); scroll-margin: var(--space-2); }
 .transcript-row[data-first="false"] > .message.user { margin-top: var(--space-8); }
@@ -84,8 +90,8 @@ pre:has(> code) { white-space: pre; overflow-wrap: normal; overflow-x: auto; pad
 .reply-counts { font-size: var(--text-caption); }
 .pruned-text-active { text-decoration: line-through; }
 .reply-process-content { min-width: 0; margin: var(--space-1) 0 var(--space-2) 0.5em; padding-inline-start: var(--space-4); border-inline-start: 1px solid var(--divider); }
-.reply-content, .reply-sections, .reply-section { min-width: 0; }
-.reply-section > [data-slot="collapsible-content"] > .collapse-content > .collapse-inner { overflow-clip-margin: 3px; }
+.reply-content, .reply-section { min-width: 0; }
+.reply-section > .collapse-inner { overflow-clip-margin: 3px; }
 .reply-body { margin-block: var(--space-3) var(--space-6); }
 .reply-body[data-first="false"] { margin-block-start: 0; }
 .reply-body[data-first="false"] > .message { padding-block-start: 0; }
@@ -95,7 +101,7 @@ pre:has(> code) { white-space: pre; overflow-wrap: normal; overflow-x: auto; pad
 	padding-block-end: 0;
 	> :last-child, > .streaming-markdown > :last-child { margin-block-end: 0; }
 }
-.reply-section[data-tail="true"] > [data-slot="collapsible-content"] > .collapse-content > .collapse-inner {
+.reply-section[data-tail="true"] > .collapse-inner {
 	> .reply-body, > .reply-activity { margin-block-end: 0; }
 	> .reply-activity .reply-process-content { margin-block-end: 0; }
 }

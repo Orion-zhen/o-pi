@@ -2,7 +2,6 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react
 import { useEditor } from "./use-editor.ts";
 import { useSessionCommands } from "./use-session-commands.ts";
 import type { GlobalQuery, Query, WorkspaceQuery } from "../../../protocol/queries.ts";
-import type { ClientEvent } from "../../../protocol/events.ts";
 import { notificationSessionLabel } from "../../shared/notification.ts";
 import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
 import { useWorkbench } from "@/features/workspace/use-workbench.ts";
@@ -31,7 +30,7 @@ export function useGui() {
 	const panels = usePanels(selectedId);
 	const { activity, markRead: recordRead, forget } = useSessionActivity(host.activities, setError);
 	const markRead = useCallback((id: string, completedAt: number) => { if (views.get(id)) recordRead(id, completedAt); }, [views, recordRead]);
-	const connection = useConnection((event: ClientEvent) => {
+	const connection = useConnection(event => {
 		const currentId = receive(event, report);
 		auth.receive(event);
 		switch (event.type) {
@@ -88,8 +87,9 @@ export function useGui() {
 	const layout = useLayout(setError);
 	const sessionSearch = useSessionSearch(cwd, connected, globalQuery, globalSend, setError);
 	const workbench = useWorkbench(cwd, connected && Boolean(cwd) && !workspaceMissing && (!isRemoteLocation(cwd) || Boolean(snapshot && !snapshot.remoteDisconnected)), activity.some((item) => item.cwd === cwd && item.state !== "idle"), globalQuery);
-	const tab = panels.sessionPanelOpen && snapshot && inspectorTab(panels, false, Boolean(workbench.preview));
-	const report = tab === "stats" ? "sessionStats" : tab === "telemetry" ? "telemetry" : undefined;
+	const tab = inspectorTab(panels, session?.state === "offline", Boolean(workbench.preview));
+	const report = !panels.sessionPanelOpen || !snapshot ? undefined
+		: tab === "stats" ? "sessionStats" : tab === "telemetry" ? "telemetry" : undefined;
 	useEffect(() => {
 		if (!connected) return;
 		const observe = () => {
@@ -119,7 +119,7 @@ export function useGui() {
 	}), [cwd, workspaceMissing, activity, history, connected, canSubmit, canChangeSession, usageLoading, openUsage,
 		workbench, sessionSearch, layout, openFile, referenceFile, send, globalSend, globalQuery, panels.setPanel, host.workspaceRoot, host.workspaces, host.remoteProtocols, setError]);
 	return {
-		session: boundSession, startupError: host.startupError, navigation, panels,
+		session: boundSession, startupError: host.startupError, navigation, panels: { ...panels, tab },
 		editor, connection, auth, config, notifications, markRead, canCopySession,
 	};
 }

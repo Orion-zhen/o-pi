@@ -7,8 +7,8 @@ import { Fade } from "@/ui/motion/animated.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
 import { useSectionEntrance } from "@/ui/motion/startup-entrance.tsx";
-import type { SidebarView } from "./use-gui.ts";
-import { inspectorTab, type usePanels, type SessionTab } from "./use-panels.ts";
+import type { SidebarView, useGui } from "./use-gui.ts";
+import type { inspectorTab, SessionTab } from "./use-panels.ts";
 import type { SessionView } from "@/features/sessions/session-state.ts";
 import { SessionTree } from "@/features/sessions/session-tree.tsx";
 import { StatsReport } from "@/features/reports/stats-report.tsx";
@@ -58,18 +58,17 @@ function SessionContent({ tab, session, locate }: { tab: SessionTab; session: Se
 
 export function SessionInspector({ session, panels, workspace, locate }: {
 	session: SessionView;
-	panels: Pick<ReturnType<typeof usePanels>, "sessionTab" | "activeTab" | "selectTab" | "child" | "closeSubagent" | "sessionPanelOpen">;
+	panels: Pick<ReturnType<typeof useGui>["panels"], "sessionTab" | "tab" | "selectTab" | "child" | "closeSubagent" | "sessionPanelOpen">;
 	workspace: Pick<SidebarView, "cwd" | "setError" | "workbench" | "referenceFile">;
 	locate: (entryId: string) => void;
 }) {
 	const root = useRef<HTMLDivElement>(null);
 	const { animation, interaction } = useSectionEntrance("right");
 	const highlightId = useId();
-	const { selectTab } = panels;
+	const { selectTab, tab: active } = panels;
 	const offline = session.state === "offline";
 	const sessionTab = offline ? "tree" : panels.sessionTab;
 	const { workbench } = workspace;
-	const active = inspectorTab(panels, offline, Boolean(workbench.preview));
 	return <Tabs.Root asChild value={active} onValueChange={(value) => {
 		if (value === "file" || value === "child") selectTab(value);
 		else {
@@ -77,7 +76,7 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 			if (tab) selectTab(tab.id);
 		}
 	}}>
-	<motion.div ref={root} className="session-tabs" data-child-open={active === "child" && panels.sessionPanelOpen} {...animation} {...interaction}>
+	<motion.div ref={root} className="session-tabs" {...animation} {...interaction}>
 		<div className="session-sidebar-header">
 			<Tabs.List data-focus-entry aria-label="会话信息" className="session-tab-list">
 				<AnimatePresence initial={false} mode="popLayout">

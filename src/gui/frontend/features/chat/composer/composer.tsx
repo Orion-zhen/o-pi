@@ -49,7 +49,7 @@ interface ComposerControls {
 	views: SessionViews;
 }
 export function Composer({ ref, style, gui, session, contextCount, preferences, onSubmit, referenceVersion }: {
-	ref: Ref<HTMLElement>; style: MotionStyle; gui: ComposerControls; session: ReadySession; contextCount: number;
+	ref: Ref<HTMLElement>; style: MotionStyle; gui: ComposerControls; session: Pick<ReadySession, "view" | "snapshot" | "send" | "query">; contextCount: number;
 	preferences: GuiPreferences | undefined; onSubmit: () => void; referenceVersion: number;
 }) {
 	const { view, snapshot, send, query } = session;

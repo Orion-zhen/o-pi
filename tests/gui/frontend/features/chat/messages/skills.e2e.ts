@@ -97,14 +97,12 @@ test("技能卡片、按需正文、会话树与按需查询", async ({ gui: { p
 	await expect(skill.locator(".tool-raw pre")).toHaveCount(0);
 	await skill.locator(".activity-summary").click();
 
-	if (!await page.locator('.session-sidebar[data-open="true"]').count()) await page.getByRole("button", { name: "展开会话信息", exact: true }).click();
 	const skillRows = page.locator(".tree-row").filter({ has: page.locator(".tree-role", { hasText: /^技能$/ }) });
 	await expect(skillRows.locator(".tree-role svg")).toHaveCount(2);
 	await expect(skillRows).not.toContainText(["invoked_skill", "invoked_skill"]);
 	await page.screenshot({ path: info.outputPath("skills.png"), animations: "disabled" });
 	await page.reload();
 	await expect(page.locator(".reply-answer")).toContainText("技能验证完成");
-	if (!await page.locator('.session-sidebar[data-open="true"]').count()) await page.getByRole("button", { name: "展开会话信息", exact: true }).click();
 	const entryId = await page.locator(".skill-message").first().getAttribute("data-entry-id");
 	if (!entryId) throw new Error("缺少技能消息定位 ID");
 	await skillRows.first().getByRole("button", { name: `定位消息 ${entryId}`, exact: true }).click();

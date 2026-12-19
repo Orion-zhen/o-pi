@@ -44,6 +44,20 @@ bun scripts/bench-file-tools-ranking.mjs --runs=15
 
 独立 CPU 基准使用 1000、5000 和 20000 个候选，测量 find 的有界 fzf Top-50 与 grep 的排序、Top-32 选择。默认预热 3 次，同时验证稳定性和层级边界。
 
+## GUI
+
+```bash
+bun run build:gui
+bun tests/gui/benchmark.ts
+CPU_RATE=4 bun tests/gui/benchmark.ts
+```
+
+独立基准在无头 Chromium 中回放 100 轮会话，视口为 1920 × 1080。依次采样回复等待动画、左右侧栏收放、滚动、流式输出和设置弹窗。流式场景在 60 段富文本后每隔约 32 ms 追加一次，共 40 次。最后切换到空白会话，分别采样欢迎页的吹风和捧起动画，不计入动作触发前的空闲时间。
+
+首行显示浏览器版本、渲染器、GPU 合成状态和 CPU 降速倍数。脚本参数会传给 Chromium。对比核显性能前，先确认渲染器是目标设备。`CPU_RATE` 只控制 CPU 降速，不模拟核显。
+
+每个场景输出一行 JSON。`ms` 是采样时长。`intervals` 是 `requestAnimationFrame` 回调间隔数，`p95`、`max` 是间隔的第 95 百分位和最大值，`over25` 是超过 25 ms 的次数。这些间隔反映主线程调度，不等于屏幕实际呈现的帧率。`main`、`js`、`style`、`layout` 分别统计主线程任务、脚本、样式计算和布局耗时，单位为 ms，不能直接相加。`heapMB` 是场景结束时的 JS 堆用量，单位为 MiB。
+
 ## 比较
 
 统计采用最近秩 P50、P95，并记录最小值，汇总表还可包含最大值。多数套件每次采样启动新进程，文件系统已预热。

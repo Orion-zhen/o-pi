@@ -143,16 +143,10 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 			interrupt();
 			mode.current = "paused";
 			const expanding: Element[] = [];
-			let ancestor = target.parentElement;
-			while (ancestor && ancestor !== content.current) {
-				if (ancestor.matches('[data-slot="collapsible"][data-state="closed"]')) {
-					const trigger = ancestor.querySelector<HTMLButtonElement>(':scope > [data-slot="collapsible-trigger"]');
-					const controls = trigger?.getAttribute("aria-controls");
-					const body = ancestor.querySelector(':scope > [data-slot="collapsible-content"] > .collapse-content');
-					if (trigger && (body?.contains(target) || controls?.split(/\s+/).some((id) => target.ownerDocument.getElementById(id)?.contains(target)))) trigger.click();
-					if (body) expanding.push(body);
-				}
-				ancestor = ancestor.parentElement;
+			const closed = '.collapse-content[data-state="closed"]';
+			for (let body = target.closest(closed); body; body = body.parentElement?.closest(closed) ?? null) {
+				expanding.push(body);
+				body.closest('[data-slot="collapsible"]')?.querySelector<HTMLButtonElement>(':scope > [data-slot="collapsible-trigger"]')?.click();
 			}
 			const version = locationVersion.current;
 			requestAnimationFrame(() => {
@@ -164,8 +158,9 @@ export function useTranscriptScroll(sessionId: string | undefined, view: Session
 		onScroll: () => {
 			const viewport = scroll.current;
 			if (!viewport || mode.current === "returning" || restoring.current !== undefined) return;
-			const delta = viewport.scrollTop - lastScrollTop.current;
-			lastScrollTop.current = viewport.scrollTop;
+			const top = viewport.scrollTop;
+			const delta = top - lastScrollTop.current;
+			lastScrollTop.current = top;
 			if (mode.current === "follow" && delta >= 0) return;
 			const atBottom = atEnd();
 			if (mode.current !== "paused" || delta > 0) mode.current = atBottom ? "follow" : "paused";

@@ -1,6 +1,7 @@
 import { fileResourceUrl } from "../../shared/file-resource.ts";
 import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { SessionStream } from "@/features/sessions/session-state.ts";
 import { AnimatePresence } from "motion/react";
 import type { useStartupMotion } from "./welcome/use-startup-motion.ts";
 import { Fade } from "@/ui/motion/animated.tsx";
@@ -30,7 +31,7 @@ type Props = Pick<ReturnType<typeof useGui>, "navigation" | "editor" | "config" 
 	session: Exclude<Content, { state: "placeholder" }>; showWelcome: boolean;
 	startup: Pick<ReturnType<typeof useStartupMotion>, "time" | "enterWelcome">;
 	clearLocation: () => void;
-	transcript: Pick<ReturnType<typeof useTranscriptScroll>, "toEntry" | "followLatest">;
+	transcript: Pick<ReturnType<typeof useTranscriptScroll>, "toEntry" | "followLatest" | "scroll">;
 };
 
 export function ConversationPlaceholder({ content, setError }: {
@@ -58,6 +59,8 @@ function WorkspaceImage({ query, cwd, path, label, hint }: { query: Query<Worksp
 	</ImagePreviewButton>;
 }
 
+const idleStream = new SessionStream(idleTranscript);
+
 export function SessionConversation({ navigation, editor, config, panels, session, showWelcome, startup, clearLocation, transcript }: Props) {
 	const { snapshot: history, notices, send, query, view, located, entryId: target } = session;
 	const snapshot = session.state === "ready" ? session.snapshot : null;
@@ -77,13 +80,18 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 			void desktop.openFile(cwd, path).catch((error: unknown) => setError(`无法打开文件：${error instanceof Error ? error.message : String(error)}`));
 		} };
 	}, [cwd, homeDirectory, openFile, setError, openFileLinksExternally, query]);
-	const source = useMemo<TranscriptSource>(() => ({
-		...(snapshot && !located.preview ? snapshot : idleTranscript),
-		models: snapshot?.models ?? idleTranscript.models, messages: located.messages,
-	}), [snapshot, located]);
+	const stream = session.stream ?? idleStream;
+	const live = useSyncExternalStore(stream.subscribe, stream.read);
+	// 预览只切换展示内容，通知锚点始终属于当前会话。
+	const display = located.preview ? null : live;
+	const source = useMemo<TranscriptSource>(() => {
+		const { messages } = located;
+		if (snapshot && display) return { ...snapshot, ...display, messages };
+		return { ...idleTranscript, models: snapshot?.models ?? idleTranscript.models, messages };
+	}, [snapshot, located, display]);
 	const count = located.contextCount;
 	const noticeGroups = useMemo(() => groupNotices(notices), [notices]);
-	const noticeTail = count + (snapshot?.streamingMessage ? 1 : 0);
+	const noticeTail = count + (live.streamingMessage ? 1 : 0);
 	const clearNoticeGroup = useCallback((ids: string[]) => { void send({ action: "clearNotices", ids }).catch(setError); }, [send, setError]);
 	const inlineNotices = useMemo(() => !located.preview && count > 0
 		? { groups: noticeGroups, tail: noticeTail, clear: clearNoticeGroup } : undefined,
@@ -97,7 +105,7 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 				onAnimationComplete={() => { if (target) transcript.toEntry(target); }}>
 				{located.preview && <div className="toolbar" role="status">正在只读预览历史分支或已压缩消息<Button variant="outline" onClick={() => { clearLocation(); requestAnimationFrame(transcript.followLatest); }}>返回当前会话</Button></div>}
 				<FileLinksContext value={fileLinks}><DisclosureMemoryContext value={view.disclosures}>
-					<MessageActionsProvider entries={located.entriesById} visible={snapshot !== null && !panels.sessionPanelOpen} send={send}>
+					<MessageActionsProvider entries={located.entriesById} root={transcript.scroll} visible={!panels.sessionPanelOpen} send={snapshot ? send : undefined}>
 						<Transcript source={source} entryIds={located.entryIds} notices={inlineNotices} />
 					</MessageActionsProvider>
 				</DisclosureMemoryContext></FileLinksContext>

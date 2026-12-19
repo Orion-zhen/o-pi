@@ -1,5 +1,9 @@
-html:has(#root), body:has(> #root) { block-size: 100%; overflow: clip; }
-#root { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); block-size: 100dvh; overflow: clip; isolation: isolate; }
+html, body { block-size: 100%; overflow: clip; }
+#root {
+	/* 各面板独立滚动，不继承 Radix 锁定 body 时写入的滚动条补偿值。 */
+	--removed-body-scroll-bar-size: initial;
+	display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); block-size: 100dvh; overflow: clip; isolation: isolate;
+}
 .app {
 	grid-area: 1 / 1;
 	display: flex;

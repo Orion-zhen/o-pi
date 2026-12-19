@@ -1,38 +1,49 @@
-import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useInView } from "motion/react";
 import type { HistoryEntry } from "../../../../../protocol/messages.ts";
 import type { Send } from "@/connection/connection.ts";
+import { CollapseBody, ContentVisible } from "@/ui/collapsible.tsx";
 import { EntryActions } from "../../sessions/entry-actions.tsx";
 import { entryMessage, hasEntryActions, type EntryMessage } from "../../../../../client/chat/session-tree.ts";
-import { listDepth, motionDuration, motionEase } from "@/ui/motion/transitions.ts";
+import { PrepareRowActions } from "../transcript/transcript-navigation.tsx";
 
-interface MessageActions { entries: ReadonlyMap<string, HistoryEntry>; visible: boolean; send: Send }
-const MessageActionsContext = createContext<MessageActions | null>(null);
+interface Actions {
+	entries: ReadonlyMap<string, HistoryEntry>;
+	root: RefObject<HTMLDivElement | null>;
+	visible: boolean;
+	send: Send;
+}
+const MessageActionsContext = createContext<Actions | null>(null);
 
-export function MessageActionsProvider({ entries, visible, send, children }: MessageActions & { children: ReactNode }) {
-	const value = useMemo(() => ({ entries, visible, send }), [entries, visible, send]);
+export function MessageActionsProvider({ entries, visible, send, root, children }: Omit<Actions, "send"> & { send: Send | undefined; children: ReactNode }) {
+	const value = useMemo(() => send ? { entries, visible, send, root } : null, [entries, visible, send, root]);
 	return <MessageActionsContext value={value}>{children}</MessageActionsContext>;
 }
 
 export function MessageFooter({ entryId, children }: { entryId: string | undefined; children?: ReactNode }) {
 	const actions = useContext(MessageActionsContext);
 	const entry = entryId === undefined ? undefined : actions?.entries.get(entryId);
-	const message = entry ? entryMessage(entry) : undefined;
-	return <div className="message-footer">
-		<AnimatePresence initial={false}>
-			{actions?.visible && entry && message && hasEntryActions(message) && <FloatingActions key={entry.id} entry={entry} message={message} send={actions.send} />}
-		</AnimatePresence>
-		{children}
-	</div>;
+	const message = entry && entryMessage(entry);
+	if (!actions || !entry || !message || !hasEntryActions(message)) return <div className="message-footer">{children}</div>;
+	return <LazyEntryActions key={entry.id} actions={actions} entry={entry} message={message}>{children}</LazyEntryActions>;
 }
 
-function FloatingActions({ entry, message, send }: { entry: HistoryEntry; message: EntryMessage; send: Send }) {
-	const present = useIsPresent();
-	const transition = { duration: present ? motionDuration[3] : motionDuration[2], ease: motionEase };
-	return <motion.div className="message-actions-slot" inert={!present} aria-hidden={!present}
-		initial={{ height: 0, marginTop: 0 }} animate={{ height: "auto", marginTop: "var(--space-3)" }} exit={{ height: 0, marginTop: 0 }} transition={transition}>
-		<motion.div className="message-actions" initial={listDepth.hidden} animate={listDepth.visible} exit={listDepth.hidden} transition={transition}>
-			<EntryActions entry={entry} message={message} send={send} />
-		</motion.div>
-	</motion.div>;
+function LazyEntryActions({ actions: { root, visible, send }, entry, message, children }: {
+	actions: Actions; entry: HistoryEntry; message: EntryMessage; children: ReactNode;
+}) {
+	const footer = useRef<HTMLDivElement>(null);
+	const near = useInView(footer, { root, margin: "75% 0px" });
+	const prepare = useContext(PrepareRowActions);
+	const expanded = useContext(ContentVisible);
+	const [mounted, setMounted] = useState(false);
+	// 滚出视口保留焦点、草稿和弹窗，只在操作栏退场后卸载。
+	if (!mounted && visible && expanded && (near || prepare)) setMounted(true);
+	return <div ref={footer} className="message-footer">
+		<CollapseBody className="message-actions-slot" open={visible} onTransitionEnd={event => {
+			if (!visible && event.target === event.currentTarget && event.propertyName === "grid-template-rows") setMounted(false);
+		}}>
+			<div className="message-actions">{mounted && <EntryActions entry={entry} message={message} send={send} />}</div>
+		</CollapseBody>
+		{children}
+	</div>;
 }

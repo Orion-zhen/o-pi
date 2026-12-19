@@ -105,7 +105,7 @@ test("等待初始快照或切换会话时显示加载页，就绪后显示对�
 		channel.accept({ type: "snapshot", value: next });
 		await page.clock.runFor(600);
 		await expect(loading).toHaveCount(0);
-		await expect(page.getByRole("article")).toContainText("已有会话消息");
+		await expect(page.getByRole("article", { name: "消息 1", exact: true })).toContainText("已有会话消息");
 		channel.accept({ type: "workspaceRoot", path: next.cwd });
 		channel.accept({ type: "selected", session: null });
 		await page.clock.runFor(600);

@@ -5,11 +5,29 @@ import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts"
 import type { Page } from "@playwright/test";
 import type { ClientQuery } from "../../../src/protocol/queries.ts";
 import type { SessionSnapshot } from "../../../src/protocol/session-snapshot.ts";
-import type { HistoryEntry } from "../../../src/protocol/messages.ts";
+import type { HistoryEntry, ChatMessage } from "../../../src/protocol/messages.ts";
 import { connectReplay } from "./gui-connection.ts";
 import { readGuiDefaults } from "../../../src/host/config/preferences.ts";
 import { assistant } from "../../helpers/transcript-fixtures.ts";
 import { sessionSnapshot } from "../../helpers/snapshot-fixture.ts";
+
+export function scrollSnapshot(turns: number) {
+	const entries: HistoryEntry[] = [];
+	const append = (message: ChatMessage & { timestamp: number }) => {
+		const id = `entry-${entries.length}`;
+		entries.push({ id, parentId: entries.at(-1)?.id ?? null, type: "message",
+			timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined });
+		return id;
+	};
+	for (let index = 0; index < turns; index++) {
+		append({ role: "user", content: `问题-${index}`, timestamp: index * 2 + 1 });
+		append({ ...assistant([{ type: "text", text: `回复-${index}\n\n` + "检查状态与组件边界。\n\n".repeat(4) }], "stop"), timestamp: index * 2 + 2 });
+	}
+	const leafId = append({ role: "user", content: "继续输出", timestamp: turns * 2 + 1 });
+	return { ...sessionSnapshot(), streaming: true, running: true, canChangeSession: false,
+		entries, contextEntryIds: entries.map((entry) => entry.id), leafId,
+		streamingMessage: { ...assistant([{ type: "text", text: "新内容" }], "pending"), timestamp: turns * 2 + 2 } };
+}
 
 export function liveSnapshot(): SessionSnapshot {
 	const entries: HistoryEntry[] = [];

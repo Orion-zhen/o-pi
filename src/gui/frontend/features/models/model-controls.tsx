@@ -6,7 +6,7 @@ import { Rocket, Zap } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { CODEX_SPEEDS, type CodexSpeed } from "../../../../harness/models/codex-speed/types.ts";
-import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
+import type { SessionFrame } from "@/features/sessions/session-state.ts";
 import type { ClientAction } from "../../../../protocol/actions.ts";
 import { Hint } from "@/ui/tooltip.tsx";
 import { TextLoop } from "@/ui/motion/text-loop.tsx";
@@ -58,7 +58,7 @@ function CodexSpeedControl({ speed, change, disabled }: { speed: CodexSpeed; cha
 }
 
 export function ThinkingControl({ snapshot, change, disabled, toolbar = false }: {
-	toolbar?: boolean; snapshot: SessionSnapshot; change: (level: SessionSnapshot["thinking"]) => void; disabled: boolean;
+	toolbar?: boolean; snapshot: SessionFrame; change: (level: SessionFrame["thinking"]) => void; disabled: boolean;
 }) {
 	const levels = snapshot.model?.thinking.levels ?? MODEL_THINKING_LEVELS;
 	const Trigger = toolbar ? ToolbarSelectTrigger : SelectTrigger;
@@ -70,7 +70,7 @@ export function ThinkingControl({ snapshot, change, disabled, toolbar = false }:
 }
 
 export function ModelControls({ snapshot, change, disabled, openManager }: {
-	snapshot: SessionSnapshot; disabled: boolean; openManager: () => void;
+	snapshot: SessionFrame; disabled: boolean; openManager: () => void;
 	change: (action: Extract<ClientAction, { action: "model" | "thinking" | "codexSpeed" }>) => void;
 }) {
 	const manageOnClose = useRef(false);

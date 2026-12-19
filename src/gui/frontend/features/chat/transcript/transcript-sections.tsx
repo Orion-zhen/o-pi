@@ -3,7 +3,7 @@ import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { useDisclosureMemory } from "@/ui/disclosure-memory.ts";
 import { Disclosure } from "@/ui/disclosure.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
+import { CollapseBody, Collapsible, CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { ChevronRight } from "lucide-react";
 import { StreamingText } from "@/ui/content/markdown.tsx";
 import { Message } from "../messages/message.tsx";
@@ -53,38 +53,37 @@ export function ReplyContent({ reply, entryIds }: { reply: TranscriptReply; entr
 		} else sections.push({ ...item, entryId, showActions });
 	}
 	const lastBody = sections.findLastIndex((section) => section.kind === "text");
-	const processIds = sections.flatMap((section, index) => section.kind === "text" && section.answer ? [] : [`${id}-${index}`]);
+	const showProcess = !activityOnly && (count > 0 || running && !hasAnswer);
 	return <Collapsible className="reply-content" open={activityOnly || open} onOpenChange={setOpen}>
-		<CollapsibleTrigger className="disclosure-trigger reply-process-trigger" aria-controls={processIds.join(" ")}
-			hidden={activityOnly || !count && (!running || hasAnswer)}>
+		{showProcess && <CollapsibleTrigger className="disclosure-trigger reply-process-trigger"
+			aria-controls={sections.flatMap((section, index) => section.kind === "text" && section.answer ? [] : [`${id}-${index}`]).join(" ")}>
 			<ChevronRight className="disclosure-chevron" aria-hidden="true" />
 			{pruned && <span className="reply-pruned-label">已裁剪</span>}
 			<ReplyStatusLabel active={running}>{reply.retrying ? "正在重试" : "本轮过程"}</ReplyStatusLabel>
 			{counts && <span className="reply-counts">{counts}</span>}
-		</CollapsibleTrigger>
-		<div className="reply-sections">{sections.map((section, index) => {
+		</CollapsibleTrigger>}
+		{sections.map((section, index) => {
 			const answer = section.kind === "text" && section.answer;
 			const continues = (neighbor: Section | undefined) => section.kind === "text" && neighbor?.kind === "text"
 				&& neighbor.messageIndex === section.messageIndex && neighbor.answer === answer;
 			const first = !continues(sections[index - 1]);
 			const last = !continues(sections[index + 1]);
 			// 分类只改变可见性与样式，正文块始终保留原来的父节点和 key。
-			return <Collapsible key={section.key} className={`reply-section ${answer ? "reply-answer" : "reply-process-section"}`}
-				open={answer || activityOnly || open} data-tail={index === sections.length - 1 && (running || answer)}>
-				<CollapsibleContent id={`${id}-${index}`}>
-					{section.kind === "text" && <ReplyBody {...section.identity} {...section.metrics} text={section.text}
-						active={section.active} speed={section.speed} entryId={section.entryId} first={first} last={last}
-						showMetrics={!answer && last} showActions={section.showActions} />}
-					{section.kind === "activity" && <Activity id={section.key} items={section.items}
-						animateInitial={!initialItems.has(section.key)} tracking={running && !hasAnswer && index > lastBody} />}
-					{section.kind === "message" && <Message value={section.message} entryId={section.entryId} />}
-					{section.kind === "error" && <>
-						<pre data-entry-id={section.entryId} className="message error">{section.text}</pre>
-						{section.showActions && <MessageFooter entryId={section.entryId} />}
-					</>}
-				</CollapsibleContent>
-			</Collapsible>;
-		})}</div>
+			return <CollapseBody key={section.key} id={`${id}-${index}`} open={answer || activityOnly || open}
+				className={`reply-section ${answer ? "reply-answer" : "reply-process-section"}`}
+				data-tail={index === sections.length - 1 && (running || answer)}>
+				{section.kind === "text" && <ReplyBody {...section.identity} {...section.metrics} text={section.text}
+					active={section.active} speed={section.speed} entryId={section.entryId} first={first} last={last}
+					showMetrics={!answer && last} showActions={section.showActions} />}
+				{section.kind === "activity" && <Activity id={section.key} items={section.items}
+					animateInitial={!initialItems.has(section.key)} tracking={running && !hasAnswer && index > lastBody} />}
+				{section.kind === "message" && <Message value={section.message} entryId={section.entryId} />}
+				{section.kind === "error" && <>
+					<pre data-entry-id={section.entryId} className="message error">{section.text}</pre>
+					{section.showActions && <MessageFooter entryId={section.entryId} />}
+				</>}
+			</CollapseBody>;
+		})}
 	</Collapsible>;
 }
 

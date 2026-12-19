@@ -45,7 +45,8 @@ export function App() {
 	const gui = useGui();
 	const { session, navigation, editor, panels, connection, config, auth } = gui;
 	const { status } = connection;
-	const { panel } = panels;
+	const { panel, sessionPanelOpen } = panels;
+	const inspector = !sessionPanelOpen ? "closed" : panels.tab === "child" ? "child" : "open";
 	const [location, setLocation] = useState<{ sessionId: string; entryId: string }>();
 	const content = useConversation(gui, location);
 	const { snapshot: history, located, entryId: target } = content;
@@ -113,14 +114,14 @@ export function App() {
 					<ResizeHandle label="调整左侧栏宽度" className="sidebar-resize" value={navigation.layout.values.left} change={(value, persist) => navigation.layout.set("left", value, persist)} measure={() => {
 						const sidebar = app.current?.querySelector<HTMLElement>(".sidebar");
 						const available = app.current?.clientWidth ?? 0;
-						const right = workspace.current?.querySelector<HTMLElement>('.session-sidebar[data-open="true"]');
+						const right = sessionPanelOpen ? workspace.current?.querySelector<HTMLElement>(".session-sidebar") : null;
 						const beside = window.matchMedia("(min-width: 64.001em)").matches;
 						const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 						const min = Math.min(8 * rem, available * 0.25);
 						const mainMin = Math.min(20 * rem, (workspace.current?.clientWidth ?? available) * 0.45);
 						return { value: sidebar?.getBoundingClientRect().width ?? 0, min, max: Math.max(min, available - mainMin - (beside ? right?.getBoundingClientRect().width ?? 0 : 0) - 16) };
 					}} />
-					<div className="chat-workspace" ref={workspace}>
+					<div className="chat-workspace" ref={workspace} data-inspector={inspector}>
 					<main className="main-panel" data-focus-region ref={main} tabIndex={-1} {...startup.interaction}>
 						<RegionBoundary scope="toolbar"><header className="topbar" data-focus-fallback>
 							<SheetTrigger asChild>
@@ -142,12 +143,12 @@ export function App() {
 									canCopySession={gui.canCopySession} openSystem={() => panels.openReport(session.query, "system")} setPanel={panels.setPanel} notifications={gui.notifications} />
 									: <ToolbarIconButton label="会话操作" disabled><Ellipsis /></ToolbarIconButton>}
 								<ToolbarIconButton
-									label={panels.sessionPanelOpen ? "收起会话信息" : "展开会话信息"}
-									aria-expanded={panels.sessionPanelOpen}
+									label={sessionPanelOpen ? "收起会话信息" : "展开会话信息"}
+									aria-expanded={sessionPanelOpen}
 									disabled={!navigation.canSubmit && !offline}
 									onClick={() => {
-										panels.setSessionPanelOpen(!panels.sessionPanelOpen);
-										if (panels.sessionPanelOpen) restoreFocus();
+										panels.setSessionPanelOpen(!sessionPanelOpen);
+										if (sessionPanelOpen) restoreFocus();
 									}}
 								><PanelRight /></ToolbarIconButton>
 							</Toolbar.Root>
@@ -197,7 +198,7 @@ export function App() {
 						const min = Math.min(12 * rem, available * 0.4);
 						return { value: sidebar?.getBoundingClientRect().width ?? 0, min, max: Math.max(min, available - Math.min(20 * rem, available * 0.45) - 8), scale: -1 };
 					}} />
-					<aside className="session-sidebar" data-focus-region aria-label="会话信息" data-open={panels.sessionPanelOpen} inert={!panels.sessionPanelOpen} aria-hidden={!panels.sessionPanelOpen}>
+					<aside className="session-sidebar" data-focus-region aria-label="会话信息" inert={!sessionPanelOpen} aria-hidden={!sessionPanelOpen}>
 						{session && <RegionBoundary scope="session-sidebar" key={sessionId}><SessionInspector session={session} panels={panels} workspace={navigation} locate={locate} /></RegionBoundary>}
 					</aside>
 					</div>

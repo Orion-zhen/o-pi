@@ -4,7 +4,7 @@ import type { SessionInfo } from "../../../harness/session/history/types.ts";
 import type { ReportKind } from "../../../protocol/actions.ts";
 import type { ClientEvent } from "../../../protocol/events.ts";
 import { SessionViews } from "@/features/sessions/session-views.ts";
-import type { SessionState } from "@/features/sessions/session-state.ts";
+import { SessionStream, type SessionState } from "@/features/sessions/session-state.ts";
 
 export function useHostState() {
 	const [views] = useState(() => new SessionViews());
@@ -32,7 +32,7 @@ export function useHostState() {
 			case "workspaces": setWorkspaces(event.value); break;
 			case "selected":
 				select(event.session ? {
-					state: "loading", target: event.session, view: views.open(event.session, event.draftFrom), snapshot: null,
+					state: "loading", target: event.session, view: views.open(event.session, event.draftFrom), snapshot: null, stream: null,
 					dialogs: [], notices: [], stats: undefined, telemetry: undefined,
 				} : null);
 				break;
@@ -58,12 +58,21 @@ function updateSession(session: SessionState, event: ClientEvent, report: Report
 	const { id } = session.target;
 	switch (event.type) {
 		case "offlineHistory":
-			if (event.value.sessionId === id) return { ...session, state: "offline", snapshot: event.value };
+			if (event.value.sessionId === id) return { ...session, state: "offline", snapshot: event.value, stream: null };
 			break;
-		case "snapshot":
-			if (!event.value) return { ...session, state: "loading", snapshot: null };
-			if (event.value.sessionId === id) return { ...session, state: "ready", snapshot: event.value };
-			break;
+		case "snapshot": {
+			if (!event.value) return { ...session, state: "loading", snapshot: null, stream: null };
+			if (event.value.sessionId !== id) return;
+			const { streamingMessage, liveTools, ...snapshot } = event.value;
+			const live = { streamingMessage, liveTools };
+			// 增量合并会保留未变字段的引用，只比较这一帧的最终快照。
+			const keys = Object.keys(snapshot) as (keyof typeof snapshot)[];
+			if (session.state === "ready" && keys.every(key => snapshot[key] === session.snapshot[key])) {
+				session.stream.update(live);
+				return;
+			}
+			return { ...session, state: "ready", snapshot, stream: new SessionStream(live) };
+		}
 		case "sessionStats": if (event.type === report && event.sessionId === id) return { ...session, stats: event.value }; break;
 		case "telemetry": if (event.type === report && event.sessionId === id) return { ...session, telemetry: event.value }; break;
 		case "dialogs": return { ...session, dialogs: event.value };

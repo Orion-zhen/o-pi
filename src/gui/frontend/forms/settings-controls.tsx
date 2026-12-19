@@ -29,8 +29,8 @@ export function SettingsSection({ title, actions, children, source = false }: { 
 	</section>;
 }
 
-export function SettingsDisclosure({ title, children }: { title: string; children: ReactNode }) {
-	return <Disclosure className="settings-disclosure" summary={title}>
+export function SettingsDisclosure({ title, children, lazy }: { title: string; children: ReactNode; lazy?: boolean }) {
+	return <Disclosure className="settings-disclosure" summary={title} lazy={lazy}>
 		<div className="settings-disclosure-body">{children}</div>
 	</Disclosure>;
 }

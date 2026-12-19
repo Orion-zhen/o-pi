@@ -6,7 +6,9 @@ export function modelIndex(models: readonly ModelInfo[]) {
 	return new Map(models.map(model => [modelKey(model), model]));
 }
 
-export function modelCatalog({ models, scopedModels }: SessionSnapshot) {
+type Catalog = Pick<SessionSnapshot, "models" | "scopedModels">;
+
+export function modelCatalog({ models, scopedModels }: Catalog) {
 	const available = modelIndex(models);
 	const scoped = scopedModels.map(id => available.get(id)).filter(model => model !== undefined);
 	return { available, scoped };
@@ -21,7 +23,7 @@ export type ScopeRow =
 	| { id: string; index: undefined; model: ModelInfo };
 
 /** 管理列表保留不可用项和原始索引。快速切换只使用 modelCatalog 中可用的常用模型。 */
-export function modelScope(snapshot: SessionSnapshot, query?: string) {
+export function modelScope(snapshot: Catalog, query?: string) {
 	const { scopedModels: ids, models } = snapshot;
 	const available = modelIndex(models);
 	const included = new Set(ids);

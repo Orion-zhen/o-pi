@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
-import { useChatFixture } from "../../../../helpers/render.ts";
+import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
 import { assistant, call, manualSkill, result, source, text, thinking, user } from "../../../../../helpers/transcript-fixtures.ts";
 
@@ -67,41 +67,41 @@ describe("整轮处理过程折叠", () => {
 			assistant([thinking, text("检查完成"), text("没有发现问题"), text("\n\t")], "stop"),
 		] });
 		await mount(createElement(Transcript, { source: snapshot }));
-		expect(document.querySelector(".assistant-reply > .reply-content")?.getAttribute("data-state")).toBe("closed");
-		expect([...document.querySelectorAll(".reply-process-section .reply-body")].map((body) => body.querySelector("article .streaming-markdown > p")?.textContent))
-			.toEqual(["先检查组件", "接下来检查样式"]);
-		expect(document.querySelectorAll(".reply-activity .reply-body")).toHaveLength(0);
-		expect([...document.querySelectorAll(".reply-activity .reply-counts")].map((counts) => counts.textContent))
-			.toEqual(["3 段思考 · 2 次工具调用", "1 段思考 · 1 次工具调用"]);
-		expect([...document.querySelectorAll(".reply-activity")].every((activity) => activity.getAttribute("data-state") === "closed")).toBe(true);
-		expect(document.querySelectorAll(".reply-body > .message-identity")).toHaveLength(3);
-		expect(document.querySelectorAll('.reply-process-section [aria-label="本条消息统计"]')).toHaveLength(2);
-		expect([...document.querySelectorAll(".reply-answer article .streaming-markdown > p")].map((paragraph) => paragraph.textContent))
+		expect(document.querySelector(".reply-process-trigger")?.getAttribute("aria-expanded")).toBe("false");
+		expect([...document.querySelectorAll(".reply-answer article")].map(article => article.textContent))
 			.toEqual(["检查完成", "没有发现问题"]);
+		await clickButton(".reply-process-trigger");
+		expect(document.querySelector(".reply-process-trigger")?.getAttribute("aria-expanded")).toBe("true");
+		expect([...document.querySelectorAll(".reply-process-section article")].map(article => article.textContent))
+			.toEqual(["先检查组件", "接下来检查样式"]);
+		expect([...document.querySelectorAll(".reply-activity .reply-counts")].map(counts => counts.textContent))
+			.toEqual(["3 段思考 · 2 次工具调用", "1 段思考 · 1 次工具调用"]);
+		expect(document.querySelector('.reply-activity > [aria-expanded="true"]')).toBeNull();
 	});
 
 	it("流式正文出现时仅折叠前面的思考和工具，后续工具不隐藏中途正文", async () => {
-		const snapshot = source({ messages: [user], streamingMessage: assistant([thinking], "pending"), streaming: true });
-		await mount(createElement(Transcript, { source: snapshot }));
-		expect(document.querySelectorAll(".reply-process")).toHaveLength(1);
-		expect(document.querySelector(".reply-activity")?.getAttribute("data-state")).toBe("open");
-		expect(document.querySelectorAll(".assistant-reply .reply-body, .assistant-reply .message-identity")).toHaveLength(0);
-		const live = assistant([thinking, text("我先检查")], "pending");
-		await mount(createElement(Transcript, {
-			source: source({ messages: [user], streamingMessage: live, streaming: true }),
-		}));
-		expect(document.querySelectorAll(".reply-process")).toHaveLength(1);
-		expect(document.querySelector(".reply-activity")?.getAttribute("data-state")).toBe("closed");
-		expect(document.querySelector(".reply-answer")?.textContent).toContain("我先检查");
-		await mount(createElement(Transcript, {
-			source: source({ messages: [user], streamingMessage: assistant([...live.content, call], "pending"), streaming: true }),
-		}));
-		expect(document.querySelector(".assistant-reply > .reply-content")?.getAttribute("data-state")).toBe("open");
-		expect([...document.querySelectorAll(".reply-activity")].map((activity) => activity.getAttribute("data-state"))).toEqual(["closed", "open"]);
-		expect(document.querySelector(".reply-process-section .reply-body article .streaming-markdown > p")?.textContent).toBe("我先检查");
-		const completed = source({ messages: [user, assistant([...live.content, call]), result, assistant([text("最终报告")], "stop")] });
-		await mount(createElement(Transcript, { source: completed }));
-		expect(document.querySelector(".reply-answer article")?.textContent).toBe("最终报告");
+		const progress = [thinking, text("我先检查")];
+		const request = assistant([...progress, call]);
+		const messages = [user, request, result];
+		const stream = (content: typeof request.content, history: typeof messages = [user]) => {
+			const snapshot = source({ messages: history, streamingMessage: assistant(content, "pending"), streaming: true });
+			return mount(createElement(Transcript, { source: snapshot }));
+		};
+		const activities = () => [...document.querySelectorAll(".reply-activity > button")].map(button => button.getAttribute("aria-expanded"));
+		await stream([thinking]);
+		expect(activities()).toEqual(["true"]);
+		await stream(progress);
+		expect(activities()).toEqual(["false"]);
+		expect(document.querySelector(".reply-answer article")?.textContent).toBe("我先检查");
+		await stream(request.content);
+		expect(activities()).toEqual(["false", "true"]);
+		expect(document.querySelector(".reply-process-section article")?.textContent).toBe("我先检查");
+		const report = "检查完成。\n\n**结论**：没有发现问题。";
+		await stream([text("检查完成。")], messages);
+		await stream([text(report)], messages);
+		expect(document.querySelector(".reply-answer article strong")?.textContent).toBe("结论");
+		await mount(createElement(Transcript, { source: source({ messages: [...messages, assistant([text(report)], "stop")] }) }));
+		expect(document.querySelector(".reply-answer article")?.textContent).toBe("检查完成。\n结论：没有发现问题。");
 	});
 
 	it("上一轮完成后手动加载，再开始下一轮，技能卡片保持在两轮之间", async () => {

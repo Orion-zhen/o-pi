@@ -17,14 +17,20 @@ function CollapsibleTrigger(props: ComponentProps<typeof Primitive.Trigger>) {
 	return <Primitive.Trigger data-slot="collapsible-trigger" {...props} />;
 }
 
-function CollapsibleContent({ className, children, lazy = false, ...props }: Omit<ComponentProps<typeof Primitive.Content>, "forceMount"> & { lazy?: boolean }) {
-	const open = useContext(Expanded);
+export function CollapseBody({ open, children, className = "", ...props }: ComponentProps<"div"> & { open: boolean }) {
 	const visible = useContext(ContentVisible) && open;
+	return <div {...props} className={`collapse-content ${className}`} data-state={open ? "open" : "closed"} inert={!open} aria-hidden={!open}>
+		<ContentVisible value={visible}><div className="collapse-inner">{children}</div></ContentVisible>
+	</div>;
+}
+
+function CollapsibleContent({ children, lazy, ...props }: Omit<ComponentProps<typeof Primitive.Content>, "forceMount"> & { lazy?: boolean | undefined }) {
+	const open = useContext(Expanded);
 	const [mounted, setMounted] = useState(!lazy || open);
 	if (open && !mounted) setMounted(true);
-	return <Primitive.Content {...props} forceMount data-slot="collapsible-content" className={className} inert={!open} aria-hidden={!open}>
+	return <Primitive.Content {...props} forceMount data-slot="collapsible-content">
 		{/* Radix 测量外层时会暂停过渡，动画放在内层以保留连续反向切换。 */}
-		<ContentVisible value={visible}><div className="collapse-content" data-state={open ? "open" : "closed"}><div className="collapse-inner">{mounted && children}</div></div></ContentVisible>
+		<CollapseBody open={open}>{mounted && children}</CollapseBody>
 	</Primitive.Content>;
 }
 

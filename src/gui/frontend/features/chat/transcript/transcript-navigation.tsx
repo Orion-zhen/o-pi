@@ -1,4 +1,6 @@
-import { useRef, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Fade } from "@/ui/motion/animated.tsx";
+import { fade } from "@/ui/motion/transitions.ts";
 
 function adjacentRow(from: Element | null, direction: "up" | "down") {
 	while (from) {
@@ -17,6 +19,20 @@ function edgeControl(row: HTMLElement, edge: "first" | "last") {
 	const available = (item: HTMLElement) => item.tabIndex >= 0 && !item.matches(":disabled")
 		&& !item.closest("[inert]") && item.checkVisibility({ visibilityProperty: true });
 	return edge === "first" ? items.find(available) : items.findLast(available);
+}
+
+export const PrepareRowActions = createContext(false);
+
+export function NavigableRow({ index, animate, children }: { index: number; animate: boolean; children: ReactNode }) {
+	const [prepare, setPrepare] = useState(false);
+	return <Fade initial={animate ? fade.initial : false} className="transcript-row" data-first={index === 0}
+		role="article" tabIndex={-1} aria-label={`消息 ${index + 1}`} aria-description="上下键浏览，回车进入操作，Esc 返回消息"
+		onFocus={({ target, currentTarget }) => {
+			// Home、End 跳到离屏消息后，下一次回车前就要有可聚焦的控件。
+			if (target === currentTarget && !edgeControl(currentTarget, "first")) setPrepare(true);
+		}} onBlur={() => setPrepare(false)}>
+		<PrepareRowActions value={prepare}>{children}</PrepareRowActions>
+	</Fade>;
 }
 
 export function TranscriptNavigation({ children }: { children: ReactNode }) {

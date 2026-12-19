@@ -1,24 +1,8 @@
 import { test, expect } from "@playwright/test";
 import type { HistoryEntry, ChatMessage } from "../../../../../../src/protocol/messages.ts";
 import { sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
-import { replayTranscript } from "../../../../helpers/transcript-live-fixture.ts";
+import { replayTranscript, scrollSnapshot } from "../../../../helpers/transcript-live-fixture.ts";
 import { assistant, call, result, source, text, user } from "../../../../../helpers/transcript-fixtures.ts";
-
-function scrollSnapshot(turns: number) {
-	const entries: HistoryEntry[] = [];
-	const append = (message: ChatMessage & { timestamp: number }) => entries.push({
-		id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
-		type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined,
-	});
-	for (let index = 0; index < turns; index++) {
-		append({ role: "user", content: `问题-${index}`, timestamp: index * 2 + 1 });
-		append({ ...assistant([{ type: "text", text: `回复-${index}\n\n` + "检查状态与组件边界。\n\n".repeat(4) }], "stop"), timestamp: index * 2 + 2 });
-	}
-	append({ role: "user", content: "继续输出", timestamp: turns * 2 + 1 });
-	return { ...sessionSnapshot(), streaming: true, running: true, canChangeSession: false,
-		entries, contextEntryIds: entries.map((entry) => entry.id), leafId: entries.at(-1)?.id ?? null,
-		streamingMessage: { ...assistant([{ type: "text", text: "新内容" }], "pending"), timestamp: turns * 2 + 2 } };
-}
 
 test("从会话树定位到中断的工具时展开过程并聚焦对应消息", async ({ page }, info) => {
 	test.skip(info.project.name !== "desktop");
@@ -160,17 +144,57 @@ test("命令输出和视口变化仍保持置底", async ({ page }) => {
 	} finally { channel.close(); }
 });
 
-test("切换会话后恢复阅读位置", async ({ page }) => {
+test("收起会话信息后用键盘进入历史消息操作，往返滚动保留标签草稿", async ({ page }) => {
+	const channel = await replayTranscript(page, scrollSnapshot(20));
+	try {
+		const reader = page.locator(".transcript");
+		const first = reader.getByRole("article", { name: "消息 1", exact: true });
+		await page.getByRole("button", { name: "收起会话信息" }).click();
+		await expect(reader.getByRole("button", { name: "编辑标签" }).last()).toBeInViewport();
+		await page.getByRole("button", { name: "展开会话信息" }).press("Tab");
+		await page.keyboard.press("Home");
+		await page.keyboard.press("Enter");
+		await expect(first.getByRole("button", { name: "复制", exact: true })).toBeFocused();
+		await first.getByRole("button", { name: "编辑标签" }).click();
+		const label = first.getByRole("textbox", { name: "分支标签" });
+		await label.fill("待复查");
+		await page.getByRole("button", { name: "回到最新" }).click();
+		await expect(reader.getByText("新内容", { exact: true })).toBeInViewport();
+		await first.scrollIntoViewIfNeeded();
+		await expect(label).toHaveValue("待复查");
+	} finally { channel.close(); }
+});
+
+test("预览历史分支时新回复会折叠通知，返回当前会话才显示回复", async ({ page }) => {
+	const snapshot = scrollSnapshot(3);
+	snapshot.entries.unshift({ id: "side", parentId: null, type: "message", timestamp: new Date(0).toISOString(), label: undefined,
+		messages: [{ role: "user", content: "旁支消息", timestamp: 0 }] });
+	const channel = await replayTranscript(page, { ...snapshot, streamingMessage: null });
+	try {
+		const reader = page.locator(".transcript");
+		channel.accept({ type: "notices", value: [{ id: "notice", type: "info", text: "回复前的通知", anchor: snapshot.contextEntryIds.length }] });
+		await page.getByRole("button", { name: "定位消息 side" }).click();
+		await expect(reader.getByText("旁支消息")).toBeVisible();
+		const notice = reader.getByRole("button", { name: /^通知/ });
+		await expect(notice).toHaveAttribute("aria-expanded", "true");
+		channel.accept({ type: "stream", sessionId: snapshot.sessionId, value: snapshot.streamingMessage, appendOnly: false });
+		await expect(notice).toHaveAttribute("aria-expanded", "false");
+		await expect(reader.getByText("新内容")).toBeHidden();
+		await reader.getByRole("button", { name: "返回当前会话" }).click();
+		await expect(reader.getByText("新内容")).toBeVisible();
+	} finally { channel.close(); }
+});
+
+test("切回流式会话后保留阅读位置并继续接收回复", async ({ page }) => {
 	const first = { ...scrollSnapshot(20), name: "历史会话" };
-	const second = { ...scrollSnapshot(5), sessionId: "other-session", name: "另一会话" };
+	const second = { ...scrollSnapshot(5), sessionId: "other-session", name: "另一会话", streamingMessage: null };
 	const channel = await replayTranscript(page, first);
 	try {
 		const reader = page.locator(".transcript");
 		await expect(reader.locator(".reply-answer").last()).toContainText("新内容");
-		await reader.dispatchEvent("pointerdown");
-		await reader.evaluate((element) => { element.scrollTop = element.scrollHeight - element.clientHeight - 900; });
+		await reader.hover();
+		await page.mouse.wheel(0, -900);
 		await expect(page.getByRole("button", { name: "回到最新", exact: true })).toBeVisible();
-		await page.waitForTimeout(200);
 		const top = await reader.evaluate((element) => element.scrollTop);
 		channel.accept({ type: "selected", session: { id: second.sessionId, cwd: second.cwd, path: `${second.sessionId}.jsonl` } });
 		channel.accept({ type: "snapshot", value: second });
@@ -178,6 +202,9 @@ test("切换会话后恢复阅读位置", async ({ page }) => {
 		channel.accept({ type: "selected", session: { id: first.sessionId, cwd: first.cwd, path: `${first.sessionId}.jsonl` } });
 		channel.accept({ type: "snapshot", value: first });
 		await expect(page.locator(".session-heading")).toContainText(first.name);
+		channel.accept({ type: "stream", sessionId: first.sessionId, appendOnly: true,
+			value: { ...first.streamingMessage, content: [text("新内容，返回后继续")] } });
+		await expect(reader.locator(".reply-answer").last()).toContainText("返回后继续");
 		await expect.poll(async () => Math.abs(await reader.evaluate((element) => element.scrollTop) - top)).toBeLessThan(3);
 	} finally { channel.close(); }
 });

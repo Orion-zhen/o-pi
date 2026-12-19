@@ -29,22 +29,14 @@ function subscribeTheme(change: () => void): () => void {
 const systemDark = () => darkScheme.matches;
 const noSubscription = () => () => {};
 
-export function MaterialSettings({ value, defaults, theme, disabled, change, reset }: {
+interface MaterialProps {
 	value: GuiMaterials; defaults: GuiMaterials; theme: GuiPreferences["theme"]; disabled: boolean;
 	change: (path: MaterialPreferencePath, value: number | boolean | undefined) => void;
 	reset: (region: MaterialRegion, keys: readonly (keyof MaterialSurface)[]) => void;
-}) {
-	const prefersDark = useSyncExternalStore(theme === "system" ? subscribeTheme : noSubscription, systemDark);
-	const dark = theme === "dark" || (theme === "system" && prefersDark);
-	const opacityKey = dark ? "dark_opacity" : "opacity";
-	const parameters = [
-		{ key: opacityKey, label: "不透明度", unit: "%" },
-		{ key: "blur", label: "模糊", unit: "px" },
-		{ key: "saturation", label: "饱和度", unit: "%" },
-	] as const;
-	const [hovered, setHovered] = useState<MaterialRegion>();
-	const [focused, setFocused] = useState<MaterialRegion>();
-	const active = focused ?? hovered;
+}
+
+export function MaterialSettings(props: MaterialProps) {
+	const { value, defaults, disabled, change } = props;
 	const blocked = disabled || !value.enabled;
 	useLayoutEffect(() => previewMaterials(value), [value]);
 	return <SettingsSection title="界面材质">
@@ -54,7 +46,22 @@ export function MaterialSettings({ value, defaults, theme, disabled, change, res
 					<Switch aria-label={label} checked={value[key]} disabled={key === "desktop" ? blocked : disabled} onCheckedChange={checked => change(["materials", key], checked)} />
 				</SettingsRow>)}
 		</div>
-		<SettingsDisclosure title="分区调整"><div className="material-detail-layout">
+		<SettingsDisclosure title="分区调整" lazy><MaterialDetails {...props} disabled={blocked} /></SettingsDisclosure>
+	</SettingsSection>;
+}
+
+function MaterialDetails({ value, defaults, theme, disabled, change, reset }: MaterialProps) {
+	const prefersDark = useSyncExternalStore(theme === "system" ? subscribeTheme : noSubscription, systemDark);
+	const dark = theme === "dark" || (theme === "system" && prefersDark);
+	const parameters = [
+		{ key: dark ? "dark_opacity" : "opacity", label: "不透明度", unit: "%" },
+		{ key: "blur", label: "模糊", unit: "px" },
+		{ key: "saturation", label: "饱和度", unit: "%" },
+	] as const;
+	const [hovered, setHovered] = useState<MaterialRegion>();
+	const [focused, setFocused] = useState<MaterialRegion>();
+	const active = focused ?? hovered;
+	return <div className="material-detail-layout">
 		<MaterialPreview active={active} />
 		<div className="material-editor"><table className="material-table" aria-label="材质区域设置">
 			<thead><tr><th scope="col">区域</th>{parameters.map(({ label }) => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -64,19 +71,18 @@ export function MaterialSettings({ value, defaults, theme, disabled, change, res
 					onFocusCapture={() => setFocused(region)} onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); }}>
 					<th scope="row"><div className="material-region-label">{regions[region].label}
 						{parameters.some(({ key }) => value[region][key] !== defaults[region][key])
-							&& <IconButton size="icon-sm" label={`重置${regions[region].label}材质`} tooltip="恢复默认" disabled={blocked}
+							&& <IconButton size="icon-sm" label={`重置${regions[region].label}材质`} tooltip="恢复默认" disabled={disabled}
 								onClick={() => reset(region, parameters.map(({ key }) => key))}><RotateCcw /></IconButton>}
 					</div></th>
 					{parameters.map(({ key, label, unit }) => <td key={key} data-label={label}>
 						<SettingsNumber limits={guiSchema.$defs.materialSurface.properties[key]} sliderStep={0.1} label={`${regions[region].label}${label}`}
-							value={value[region][key]} unit={unit} disabled={blocked}
+							value={value[region][key]} unit={unit} disabled={disabled}
 							change={(next) => change(["materials", region, key], next === defaults[region][key] ? undefined : next)} />
 					</td>)}
 				</tr>)}
 			</tbody>)}
 		</table></div>
-		</div></SettingsDisclosure>
-	</SettingsSection>;
+	</div>;
 }
 
 function MaterialPreview({ active }: { active: MaterialRegion | undefined }) {
