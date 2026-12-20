@@ -131,6 +131,13 @@ describe("工具语义呈现", () => {
 		expect(document.querySelector("td strong")?.textContent).toBe("0.7548");
 	});
 
+	it("流式 Markdown 保留硬换行和任务复选框后的文字", async () => {
+		const text = "第一行  \n第二行\n\n- [ ] 待办事项";
+		await render(createElement(StreamingText, { text, active: true }));
+		expect(document.querySelector("p")?.textContent).toContain("第二行");
+		expect(document.querySelector("li")?.textContent).toContain("待办事项");
+	});
+
 	it("原生预格式文本保留 HTML，块级公式独立展示", async () => {
 		const text = "<pre>F1  <u>0.7694</u></pre>\n\n$x$\n\n$$y$$";
 		await render(createElement(StreamingText, { text, active: false }));

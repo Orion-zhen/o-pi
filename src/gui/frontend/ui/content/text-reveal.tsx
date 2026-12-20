@@ -54,7 +54,7 @@ export function RevealedText({ text, start }: { text: string; start: number }) {
 export function rehypeTextReveal() {
 	return function visit(parent: Root | Element): void {
 		for (const [index, child] of parent.children.entries()) {
-			if (child.type === "text" && child.position?.start.offset !== undefined) {
+			if (child.type === "text" && child.position?.start?.offset !== undefined) {
 				parent.children[index] = { type: "element", tagName: "span", properties: { dataTextStart: child.position.start.offset }, children: [child] };
 			} else if (child.type === "element" && !["pre", "code", "span"].includes(child.tagName)) visit(child);
 		}
