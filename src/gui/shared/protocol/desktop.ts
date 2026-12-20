@@ -16,6 +16,7 @@ export interface DesktopBridge extends Pick<GuiConnection, "send" | "query"> {
 	subscribe(listener: (delivery: import("./sync.ts").GuiFrame) => void): () => void;
 	acknowledge(id: number): void;
 	onCommand(listener: (command: DesktopCommand) => void): () => void;
+	copyMenu(text: string): void;
 	fileMenu(cwd: string, path: string): Promise<void>;
 	startDrag(cwd: string, path: string): Promise<void>;
 	prepareDrop(cwd: string, files: File[]): Promise<DesktopDrop>;

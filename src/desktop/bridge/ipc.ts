@@ -8,6 +8,7 @@ import type { DesktopTaskStatus } from "../native/task-status.ts";
 import { installDesktopAppearance } from "../native/appearance.ts";
 import { installDesktopFaults } from "../diagnostics/faults.ts";
 import { chooseDirectory, desktopFile, openDesktopFile, prepareFileDrop, showFileMenu, startFileDrag } from "../native/file-integration.ts";
+import { showCopyMenu } from "../native/menu.ts";
 import { trackDesktopAttention } from "../native/notifications.ts";
 import { desktopEntryUrl } from "./protocol.ts";
 import { DesktopStorage } from "./storage.ts";
@@ -46,6 +47,9 @@ export function installDesktopIpc(
 	handle("diagnostic", installDesktopFaults(window, diagnostics));
 	handle("appearance", installDesktopAppearance(window));
 	on("markRead", (id, at) => taskStatus.markRead(id, at));
+	on("copyMenu", (text) => {
+		if (typeof text === "string" && text) showCopyMenu(window, text);
+	});
 	handle("fileMenu", async (cwd, name) => showFileMenu(window, await desktopFile(cwd, name), reportOperation));
 	handle("startDrag", async (cwd, name) => startFileDrag(window, await desktopFile(cwd, name)));
 	handle("drop", (cwd, files) => prepareFileDrop(window, cwd, files));

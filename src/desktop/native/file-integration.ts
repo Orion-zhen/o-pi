@@ -1,8 +1,9 @@
-import { app, clipboard, dialog, Menu, shell, type BrowserWindow } from "electron";
+import { app, dialog, Menu, shell, type BrowserWindow } from "electron";
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { relativePathWithin } from "../../harness/workspace/filesystem/kernel/access-policy.ts";
 import { localFilePath } from "../../harness/workspace/worktree.ts";
+import { copyTextItem } from "./menu.ts";
 import type { DesktopDrop } from "../../gui/shared/protocol/desktop.ts";
 
 export async function chooseDirectory(window: BrowserWindow): Promise<string | null> {
@@ -27,7 +28,7 @@ export async function showFileMenu(window: BrowserWindow, file: string, report: 
 		{ label: process.platform === "darwin" ? "在 Finder 中显示" : "在文件管理器中显示", click: () => shell.showItemInFolder(file) },
 		{ label: "使用默认应用打开", enabled: info.isFile(), click: () => { void openDesktopFile(file).catch(report); } },
 		{ type: "separator" },
-		{ label: "复制绝对路径", click: () => clipboard.writeText(file) },
+		copyTextItem(file),
 	]).popup({ window });
 }
 

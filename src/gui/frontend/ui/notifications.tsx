@@ -5,12 +5,11 @@ import { ChevronDown, X } from "lucide-react";
 import type { FeedbackTone } from "../../../protocol/events.ts";
 import { FeedbackCopy, FeedbackDetails, FeedbackIcon } from "./feedback.tsx";
 import { useTextOverflow } from "./use-text-overflow.ts";
-import { fade, settle } from "./motion/transitions.ts";
+import { fade, settle, toastDrop, toastImpact } from "./motion/transitions.ts";
 import { Fade } from "./motion/animated.tsx";
 import { IconButton } from "./icon-button.tsx";
 
 const peek = 8;
-const toastTransition = { ...fade.transition, layout: settle };
 
 interface NotificationOptions { session?: { id: string; open(): void } }
 export interface Notification extends NotificationOptions { id: number; message: string; tone: FeedbackTone }
@@ -83,29 +82,31 @@ function NotificationToast({ item, depth, stackOpen, dismiss }: {
 		}}
 		duration={Infinity}>
 		<Collapsible.Root asChild open={expanded} onOpenChange={setExpanded}>
-		<motion.li {...fade} layout transition={toastTransition}
-			animate={{ opacity: !stackOpen && depth > 2 ? 0 : 1, y: layer * peek, scale: 1 - layer * 0.05 }}
+		<motion.li layout initial={behind ? false : toastDrop.initial} transition={toastDrop.transition}
+			animate={{ ...toastDrop.animate, opacity: !stackOpen && depth > 2 ? 0 : 1, y: layer * peek, scale: 1 - layer * 0.05 }}
+			exit={behind || expanded ? fade.exit : toastDrop.exit}
 			style={{ order: -item.id, zIndex: item.id, transformOrigin: "center bottom" }}
-			className="toast floating-surface" data-behind={behind} inert={!present || behind} aria-hidden={!present || behind}>
-			<motion.span layout="position" transition={settle} className="toast-icon" data-tone={item.tone} aria-hidden="true"><FeedbackIcon tone={item.tone} /></motion.span>
-			<div className="toast-content">
+			className="toast" data-behind={behind} inert={!present || behind} aria-hidden={!present || behind}>
+			<motion.div className="toast-surface floating-surface" animate={toastImpact} />
+			<div className="toast-body">
+				<motion.span layout="position" transition={settle} className="toast-icon" data-tone={item.tone} aria-hidden="true"><FeedbackIcon tone={item.tone} /></motion.span>
 				{item.session ? <button type="button" className="toast-open" aria-label={`打开会话：${summary}`} onClick={item.session.open}>{description}</button> : description}
 				<AnimatePresence initial={false} mode="popLayout">
-					{expanded && <Collapsible.Content asChild forceMount><Fade layout="position" transition={toastTransition} className="toast-details">
+					{expanded && <Collapsible.Content asChild forceMount><Fade layout="position" transition={{ ...fade.transition, layout: settle }} className="toast-details">
 						<FeedbackDetails message={item.message} />
 					</Fade></Collapsible.Content>}
 				</AnimatePresence>
+				<motion.div layout="position" transition={settle} className="toast-actions" role="group" aria-label="通知操作">
+					{hasDetails && <>
+						<Collapsible.Trigger asChild><IconButton ref={detailsButton} size="icon-xs" label={expanded ? "收起详情" : "展开详情"}>
+							<motion.span className="inline-flex" animate={{ rotate: expanded ? 180 : 0 }} transition={settle}><ChevronDown /></motion.span>
+						</IconButton></Collapsible.Trigger>
+						<FeedbackCopy text={item.message} iconOnly />
+					</>}
+					<Toast.Close asChild><IconButton size="icon-xs" label="关闭通知"><X /></IconButton></Toast.Close>
+				</motion.div>
+				{present && item.tone !== "error" && item.tone !== "warning" && <ToastCountdown expanded={expanded} dismiss={dismiss} />}
 			</div>
-			<motion.div layout="position" transition={settle} className="toast-actions" role="group" aria-label="通知操作">
-				{hasDetails && <>
-					<Collapsible.Trigger asChild><IconButton ref={detailsButton} size="icon-xs" label={expanded ? "收起详情" : "展开详情"}>
-						<motion.span className="inline-flex" animate={{ rotate: expanded ? 180 : 0 }} transition={settle}><ChevronDown /></motion.span>
-					</IconButton></Collapsible.Trigger>
-					<FeedbackCopy text={item.message} iconOnly />
-				</>}
-				<Toast.Close asChild><IconButton size="icon-xs" label="关闭通知"><X /></IconButton></Toast.Close>
-			</motion.div>
-			{present && item.tone !== "error" && item.tone !== "warning" && <ToastCountdown expanded={expanded} dismiss={dismiss} />}
 		</motion.li>
 		</Collapsible.Root>
 	</Toast.Root>;

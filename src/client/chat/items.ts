@@ -1,7 +1,7 @@
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { SKILL_CONTEXT_MESSAGE } from "../../harness/context/skills/types.ts";
 import type { ChatMessage, StandaloneMessage } from "../../protocol/messages.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
-import type { replyMetrics } from "./reply-metrics.ts";
 import type { ToolActivity } from "./tool-activity.ts";
 
 type BoundaryMessage = Exclude<StandaloneMessage, { role: "custom" }>
@@ -20,8 +20,8 @@ export const idleTranscript = {
 
 export type TranscriptItem = { key: string; messageIndex: number } & (
 	| { kind: "message"; message: StandaloneMessage }
-	| { kind: "text"; text: string; answer: boolean; blockIndex: number; active: boolean;
-		identity: { model: string; timestamp: number }; metrics: ReturnType<typeof replyMetrics>; speed: number | null }
+	| { kind: "text"; message: AssistantMessage; model: string; text: string; blockIndex: number;
+		answer: boolean; active: boolean; speed: number | null }
 	| { kind: "thinking"; text: string; active: boolean }
 	| { kind: "tool"; tool: ToolActivity; pruned: boolean }
 	| { kind: "error"; text: string }

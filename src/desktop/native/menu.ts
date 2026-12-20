@@ -1,20 +1,46 @@
-import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from "electron";
+import { app, clipboard, Menu, type BrowserWindow, type ContextMenuParams, type MenuItemConstructorOptions } from "electron";
 import type { DesktopCommand } from "../../gui/shared/protocol/desktop.ts";
 import { isRemoteLocation } from "../../harness/workspace/remote/connections/target.ts";
 
+export function copyTextItem(text: string): MenuItemConstructorOptions {
+	return { label: "复制", click: () => clipboard.writeText(text) };
+}
+
+function popup(window: BrowserWindow, items: MenuItemConstructorOptions[]) {
+	Menu.buildFromTemplate(items).popup({ window });
+}
+
+export function showCopyMenu(window: BrowserWindow, text: string) {
+	popup(window, [copyTextItem(text)]);
+}
+
+const copySelection: MenuItemConstructorOptions = { label: "复制", role: "copy" };
+
+function showEditMenu(window: BrowserWindow, { misspelledWord, dictionarySuggestions, editFlags }: ContextMenuParams) {
+	const items: MenuItemConstructorOptions[] = [];
+	if (misspelledWord) {
+		for (const word of dictionarySuggestions) items.push({ label: word, click: () => window.webContents.replaceMisspelling(word) });
+		items.push({ label: "添加到词典", click: () => window.webContents.session.addWordToSpellCheckerDictionary(misspelledWord) }, { type: "separator" });
+	}
+	items.push({ role: "undo", enabled: editFlags.canUndo }, { role: "redo", enabled: editFlags.canRedo }, { type: "separator" },
+		{ role: "cut", enabled: editFlags.canCut });
+	if (editFlags.canCopy) items.push(copySelection);
+	items.push({ role: "paste", enabled: editFlags.canPaste }, { role: "selectAll", enabled: editFlags.canSelectAll });
+	popup(window, items);
+}
+
 export function installDesktopMenu(window: BrowserWindow, openWorkspace: (path?: string) => void) {
 	window.webContents.on("context-menu", (_event, params) => {
-		if (!params.isEditable && !params.selectionText) return;
-		const items: MenuItemConstructorOptions[] = [];
-		if (params.isEditable && params.misspelledWord) {
-			for (const word of params.dictionarySuggestions) items.push({ label: word, click: () => window.webContents.replaceMisspelling(word) });
-			items.push({ label: "添加到词典", click: () => window.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord) }, { type: "separator" });
+		if (params.isEditable) return showEditMenu(window, params);
+		if (params.selectionText) {
+			if (params.editFlags.canCopy) popup(window, [copySelection]);
+			return;
 		}
-		if (params.isEditable) items.push({ role: "undo", enabled: params.editFlags.canUndo }, { role: "redo", enabled: params.editFlags.canRedo }, { type: "separator" },
-			{ role: "cut", enabled: params.editFlags.canCut });
-		items.push({ role: "copy", enabled: params.editFlags.canCopy });
-		if (params.isEditable) items.push({ role: "paste", enabled: params.editFlags.canPaste }, { role: "selectAll", enabled: params.editFlags.canSelectAll });
-		Menu.buildFromTemplate(items).popup({ window });
+		const { mediaType, hasImageContents, x, y, linkURL } = params;
+		if (mediaType === "canvas" || mediaType === "image" && hasImageContents) {
+			return popup(window, [{ label: "复制", click: () => window.webContents.copyImageAt(x, y) }]);
+		}
+		if (linkURL) showCopyMenu(window, linkURL);
 	});
 	let currentDirectory: string | undefined;
 	const remember = (cwd: string) => {

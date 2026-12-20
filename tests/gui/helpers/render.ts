@@ -24,6 +24,13 @@ export function useChatFixture(query: Query<PayloadQuery> = async () => { throw 
 		createElement(TooltipProvider, null, createElement(DisclosureMemoryContext, { value: memory }, element))));
 }
 
+export function rightClick(selector: string, selection = "") {
+	const element = document.querySelector(selector);
+	if (!element) throw new Error(`缺少元素 ${selector}`);
+	vi.stubGlobal("getSelection", () => ({ toString: () => selection }));
+	return !element.dispatchEvent(new window.Event("contextmenu", { bubbles: true, cancelable: true }));
+}
+
 export async function clickButton(selector: string) {
 	const button = document.querySelector<HTMLButtonElement>(selector);
 	if (!button) throw new Error(`缺少按钮 ${selector}`);

@@ -5,6 +5,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { ImagePreviewButton } from "../media/image-preview.tsx";
 import { fade, settle } from "../motion/transitions.ts";
 import { ToggleGroup, ToggleGroupItem } from "../toggle-group.tsx";
+import { copyMenu } from "../copy-menu.ts";
 import { CodeToolbar } from "./code-toolbar.tsx";
 import { useMermaidAppearance, type MermaidAppearance } from "./mermaid-appearance.ts";
 import "./mermaid.css";
@@ -61,7 +62,7 @@ export const MermaidBlock = memo(function MermaidBlock({ text, streaming }: { te
 					</motion.div>}
 					<motion.div className="mermaid-view" initial={false} animate={{ opacity: showSource ? 1 : 0 }}
 						transition={fade.transition} inert={!showSource} aria-hidden={!showSource}>
-						<pre tabIndex={0} aria-label="Mermaid 源码"><code>{text.replace(/\n$/, "")}</code></pre>
+						<pre tabIndex={0} aria-label="Mermaid 源码" onContextMenu={copyMenu(text)}><code>{text.replace(/\n$/, "")}</code></pre>
 					</motion.div>
 				</div>
 			</div>

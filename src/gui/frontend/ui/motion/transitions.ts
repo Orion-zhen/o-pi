@@ -47,6 +47,17 @@ export const fade = {
 
 export const focusMotion = { enter: fade.transition, move: dismiss, leave: dismiss } as const;
 
+const unfold = { ...feedback, delay: motionDuration[1] };
+const retreat = { ...fade.transition, delay: motionDuration[1] };
+const droplet = { opacity: 0, y: -40, "--toast-fold": 1 };
+export const toastDrop = {
+	initial: droplet,
+	animate: { "--toast-fold": 0 },
+	transition: { ...fade.transition, layout: settle, y: feedback, "--toast-fold": unfold },
+	exit: { ...droplet, transition: { ...retreat, "--toast-fold": fade.transition } },
+};
+export const toastImpact = { scaleY: [1, 0.9, 1], transition: { ...unfold, times: [0, 0.18, 1] } };
+
 export const reveal = {
 	initial: { height: 0, opacity: 0 },
 	animate: { height: "auto", opacity: 1 },

@@ -26,7 +26,7 @@ export interface TranscriptReply {
 export type TranscriptRow = Extract<TranscriptItem, { kind: "message" }> | TranscriptReply;
 interface ReplyDraft extends Pick<TranscriptReply, "key" | "items" | "messageIndices"> {
 	assistants: AssistantMessage[];
-	lastAssistant: { message: AssistantMessage; index: number; identity: { model: string; timestamp: number } } | undefined;
+	lastAssistant: { message: AssistantMessage; index: number; model: string } | undefined;
 }
 
 type LiveTranscript = Omit<TranscriptSource, "messages" | "models">;
@@ -99,12 +99,10 @@ function transcriptReplies(history: ChatMessage[], source: LiveTranscript, model
 		if (message.role === "assistant") {
 			reply.assistants.push(message);
 			const streaming = message === source.streamingMessage;
-			const model = models.get(`${message.provider}/${message.model}`);
-			const requested = model?.name ?? message.model;
-			const identity = { model: message.responseModel && message.responseModel !== message.model
-				? `${requested} → ${message.responseModel}` : requested, timestamp: message.timestamp };
-			reply.lastAssistant = { message, index: messageIndex, identity };
-			const metrics = replyMetrics([message]);
+			const requested = models.get(`${message.provider}/${message.model}`)?.name ?? message.model;
+			const model = message.responseModel && message.responseModel !== message.model
+				? `${requested} → ${message.responseModel}` : requested;
+			reply.lastAssistant = { message, index: messageIndex, model };
 			const bodyTps = getAssistantPerformance(message)?.bodyTps;
 			message.content.forEach((block, blockIndex) => {
 				const blockKey = `${key}:${blockIndex}`;
@@ -117,9 +115,10 @@ function transcriptReplies(history: ChatMessage[], source: LiveTranscript, model
 						key: blockKey, messageIndex, kind: "thinking", text: block.thinking,
 						active: streaming && blockIndex === message.content.length - 1,
 					});
-				} else if (block.text.trim()) reply.items.push({ key: blockKey, messageIndex, blockIndex, kind: "text", text: block.text, answer: false,
-					active: streaming, identity, metrics,
-					speed: bodyTps?.[blockIndex] ?? null });
+				} else if (block.text.trim()) reply.items.push({
+					key: blockKey, messageIndex, blockIndex, kind: "text", message, model, text: block.text,
+					answer: false, active: streaming, speed: bodyTps?.[blockIndex] ?? null,
+				});
 			});
 			if (message.errorMessage) reply.items.push({ key: `${key}:error`, messageIndex, kind: "error", text: message.errorMessage });
 		} else if (message.display !== false) reply.items.push({ key, kind: "message", messageIndex, message });
@@ -150,7 +149,7 @@ function finishReply(draft: ReplyDraft, source: LiveTranscript, next?: ChatMessa
 		: message?.stopReason === "stop" && lastAnswer ? "completed"
 		: items.some(item => item.kind === "tool" && item.messageIndex === last?.index && item.tool.state === "paused") ? "paused"
 		: continued ? "continued" : "incomplete";
-	const lastAssistant = last ? { index: last.index, ...last.identity } : undefined;
+	const lastAssistant = last ? { index: last.index, model: last.model, timestamp: last.message.timestamp } : undefined;
 	const metrics = replyMetrics(draft.assistants);
 	return { kind: "reply", lastAssistant, metrics, key: draft.key, messageIndices: draft.messageIndices, state, retrying,
 		pausing: active && source.pausing, compacting: active && source.compacting, items, lastAnswer, error,

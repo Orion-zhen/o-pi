@@ -34,6 +34,7 @@ const bridge: DesktopBridge = {
 		ipcRenderer.on("gui:command", handle);
 		return () => ipcRenderer.removeListener("gui:command", handle);
 	},
+	copyMenu: (text) => ipcRenderer.send("gui:copyMenu", text),
 	fileMenu: (cwd, path) => invoke("fileMenu", cwd, path),
 	startDrag: (cwd, path) => invoke("startDrag", cwd, path),
 	prepareDrop: (cwd, files) => invoke("drop", cwd, files.map((file) => webUtils.getPathForFile(file))),

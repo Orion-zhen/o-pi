@@ -24,7 +24,7 @@ vi.mock("electron", async () => {
 		powerSaveBlocker: { start: vi.fn(() => 5), stop: vi.fn() },
 		session: { defaultSession: { forceReloadProxyConfig: vi.fn(async () => {}) } },
 		BrowserWindow: class {
-			webContents = Object.assign(new EventEmitter(), { startDrag: vi.fn(), send: vi.fn(), replaceMisspelling: vi.fn(),
+			webContents = Object.assign(new EventEmitter(), { startDrag: vi.fn(), send: vi.fn(), copyImageAt: vi.fn(), replaceMisspelling: vi.fn(),
 				session: { addWordToSpellCheckerDictionary: vi.fn() } });
 			setOverlayIcon = vi.fn(); isDestroyed() { return false; }
 		},
@@ -91,7 +91,7 @@ describe("原生文件流转", () => {
 		const window = new BrowserWindow();
 		const report = vi.fn();
 		await showFileMenu(window, file, report);
-		click("复制绝对路径");
+		click("复制");
 		expect(clipboard.writeText).toHaveBeenCalledWith(file);
 		click(process.platform === "darwin" ? "在 Finder 中显示" : "在文件管理器中显示");
 		expect(shell.showItemInFolder).toHaveBeenCalledWith(file);
@@ -195,6 +195,24 @@ describe("原生菜单", () => {
 		menu.select("/work");
 		expect(app.addRecentDocument).toHaveBeenCalledExactlyOnceWith("/work");
 		expect(Menu.setApplicationMenu).toHaveBeenCalledExactlyOnceWith(null);
+	});
+	it.each(["image", "canvas"])("右键复制 %s 中的图片", (mediaType) => {
+		const window = new BrowserWindow();
+		installDesktopMenu(window, vi.fn());
+		window.webContents.emit("context-menu", {}, { mediaType, hasImageContents: mediaType === "image", x: 42, y: 90 });
+		click("复制");
+		expect(window.webContents.copyImageAt).toHaveBeenCalledExactlyOnceWith(42, 90);
+	});
+	it("链接复制地址，选中文字时只保留原生选区复制", () => {
+		const window = new BrowserWindow();
+		installDesktopMenu(window, vi.fn());
+		const linkURL = "https://example.org/hello?q=1";
+		window.webContents.emit("context-menu", {}, { linkURL });
+		expect(clipboard.writeText).not.toHaveBeenCalled();
+		click("复制");
+		expect(clipboard.writeText).toHaveBeenCalledExactlyOnceWith(linkURL);
+		window.webContents.emit("context-menu", {}, { linkURL, selectionText: "hello", editFlags: { canCopy: true } });
+		expect(menuItems().find(item => item.label === "复制")?.role).toBe("copy");
 	});
 	it("输入框右键可以替换拼写或将词添加到词典", () => {
 		const window = new BrowserWindow();

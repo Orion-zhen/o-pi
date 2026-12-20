@@ -4,6 +4,7 @@ import rehypeRaw from "rehype-raw";
 import { markdownPlugins } from "../../../shared/markdown.ts";
 import { streamingMarkdown } from "./streaming-markdown.ts";
 import { Hint } from "../tooltip.tsx";
+import { copyMenu } from "../copy-menu.ts";
 import { CodeBlock } from "./code-block.tsx";
 import { MermaidBlock } from "./mermaid-block.tsx";
 import { FileLinksContext, fileLinkHref } from "./file-links.ts";
@@ -47,7 +48,7 @@ function MarkdownLiteral({ node }: ExtraProps) {
 function MarkdownLink({ href = "", children, node }: ComponentProps<"a"> & ExtraProps) {
 	const files = useContext(FileLinksContext);
 	const path = href && files?.resolve(href);
-	if (files && path) return <Hint content={path}><a href={fileLinkHref(path)} onClick={(event) => {
+	if (files && path) return <Hint content={path}><a href={fileLinkHref(path)} onContextMenu={copyMenu(path)} onClick={(event) => {
 		event.preventDefault();
 		files.openFile(path);
 	}}>{children}</a></Hint>;
