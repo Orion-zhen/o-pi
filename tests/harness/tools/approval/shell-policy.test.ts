@@ -1,4 +1,5 @@
 import { askPush, useShellPolicy } from "./policy-fixture.ts";
+import { mkdir, symlink } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { hostSite } from "../../../../src/harness/workspace/site.ts";
@@ -13,7 +14,7 @@ import { preserveEnv } from "../../../helpers/lifecycle.ts";
 
 const policy = useShellPolicy("opi-shell-policy-");
 const { temp, setTools, setShellFacts, request, evaluate, decide, powershell } = policy;
-preserveEnv("XDG_CONFIG_HOME");
+preserveEnv("XDG_CONFIG_HOME", "TMPDIR", "TEMP");
 
 it.each([
 	['printf ok >/dev/null 2>&1', 'allow'], ['git push >/dev/null', 'ask'],
@@ -220,6 +221,21 @@ it.each(["bash", "powershell"] as const)("%s 未命中规则时遵循共享默�
 	expect((await evaluate(status)).kind).toBe("allow");
 	await setTools({ shell: { default_action: "ask" } });
 	expect((await evaluate(status)).kind).toBe("ask");
+});
+
+it("临时目录经过符号链接时，Git 清理只豁免原路径和真实路径的后代", async () => {
+	const root = path.join(temp.path, "real"), link = path.join(temp.path, "alias");
+	await mkdir(root);
+	await symlink(root, link, "junction");
+	process.env[process.platform === "win32" ? "TEMP" : "TMPDIR"] = link;
+	const runtime = workspaceApprovalPaths(hostSite);
+	const command = "git clean -fd";
+	const clean = async (cwd: string) => evaluate(await buildBashApprovalRequest(command, { command, cwd, env: {} }, { runtime }));
+	for (const dir of [link, root]) {
+		expect((await clean(path.join(dir, "repo"))).kind).toBe("allow");
+		expect((await clean(dir)).kind).toBe("ask");
+		expect((await clean(`${dir}-other`)).kind).toBe("ask");
+	}
 });
 
 it.each(["bash", "powershell"] as const)("%s 只对临时工作区内的硬重置豁免询问", async shell => {

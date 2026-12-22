@@ -2,11 +2,11 @@ import { realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { resolveWorkspacePath } from "../harness/workspace/filesystem/kernel/workspace-path.ts";
 import { directoryExists } from "../harness/workspace/filesystem/platform/node/native-filesystem.ts";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import path from "node:path";
+import { hostSite } from "../harness/workspace/site.ts";
 import { isFullyQualifiedPath } from "../harness/platform/storage/paths.ts";
 import { captureGitRevision } from "../harness/observability/telemetry/revision.ts";
-import { findPowerShell } from "../harness/platform/process/shell-config.ts";
 import { resolvePythonVirtualEnvironment } from "../harness/tools/shell/runtime/environment.ts";
 import { worktreeGit } from "../harness/workspace/git-worktree.ts";
 import { findLspExecutable } from "../harness/workspace/lsp/executable.ts";
@@ -101,5 +101,6 @@ export function openWorkspace(input: string): BoundWorkspace {
 		}
 	};
 
-	return { info: { platform: process.platform, homeDirectory, root, temporaryDirectory: tmpdir(), hasPowerShell: !!findPowerShell() }, handle, dispose: files.dispose };
+	const { platform, temporaryDirectory, canonicalTemporaryDirectory, hasPowerShell } = hostSite;
+	return { info: { platform, homeDirectory, root, temporaryDirectory, canonicalTemporaryDirectory, hasPowerShell }, handle, dispose: files.dispose };
 }

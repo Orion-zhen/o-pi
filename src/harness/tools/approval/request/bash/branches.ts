@@ -92,6 +92,8 @@ function mergeBindings(values: VariableValue[]): Binding | Binding[] | undefined
 	// 相同值只占一个候选，任一分支依赖启动值时保留来源。
 	const merged = choices.map(value => startup && sameKnownValue(value, startup.startup) ? startup : value);
 	if (merged.length === 1) return merged[0];
+	// mktemp 失败时的空输出不引入第二个模板目录。
+	if (choices.length === 2 && choices.some(item => item !== UNSET && item.value === "")) return merged;
 	if (choices.some(item => item !== UNSET && item.fileDirectory !== undefined)) return undefined;
 	return merged;
 }

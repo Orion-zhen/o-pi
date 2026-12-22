@@ -61,6 +61,7 @@ done
 
 it.each([
 	["mktemp 静态模板", `tmp=$(mktemp /tmp/pi-XXXX.ts)\ncat > "$tmp"\nrm -f "$tmp"`],
+	["临时文件短路后清理", `tmp=$(mktemp /tmp/build.XXXXXX) && make >"$tmp"; rm -f "$tmp"`],
 	["安全重赋值", `tmp="${shellTempRoot}/a"\ntmp="${shellTempRoot}/b"\nrm -rf "$tmp"`],
 	["声明式赋值", `readonly tmp=$(mktemp -d)\nrm -rf "$tmp"`],
 	["分支合并", `if test -n x; then tmp="${shellTempRoot}/a"; else tmp="${shellTempRoot}/b"; fi\nrm -rf "$tmp"`],
@@ -74,6 +75,20 @@ it.each([
 	["已清除 EXIT trap", "trap 'git push origin main' EXIT\ntrap - EXIT\necho ok"],
 ] as const)("可证明局部副作用时默认放行: %s", async (_name, command) => {
 	expect(decide(await bashRequest(command))).toEqual({ kind: "allow" });
+});
+
+it("mktemp 后无条件清理只可能删除新目录，不读取 d 的启动值", async () => {
+	const command = `d=$(mktemp -d /tmp/opi-pi-radius.XXXXXX) && HOME="$d" PI_CODING_AGENT_DIR="$d" PI_OFFLINE=1 bun --eval '0'; rm -rf "$d"`;
+	for (const env of [{}, { d: "/workspace/archive" }]) {
+		const request = await bashRequest(command, env);
+		expect(request.detail.environment).toBeUndefined();
+		expect(decide(request)).toEqual({ kind: "allow" });
+	}
+});
+
+it("mktemp 失败后仍按空字符串展开拼接的删除目标", async () => {
+	const request = await bashRequest('d="$(mktemp -d)" || rm -rf "$d/cache"', { d: `${shellTempRoot}/old` });
+	expect(decide(request)).toMatchObject({ kind: "ask", items: [{ unit: { commands: [["rm", "-rf", "/cache"]] } }] });
 });
 
 it("短路失败没有注册 EXIT 清理，也不读取 cache 的启动值", async () => {
@@ -142,6 +157,10 @@ it("目录名不是临时豁免的依据", async () => {
 
 it.each([
 	`tmpdir=/etc\nrm -rf "$tmpdir"`,
+	`d=$(mktemp -d) || rm -rf "$d" /workspace/archive`,
+	`d=$(mktemp -d) && d=/workspace/archive; rm -rf "$d"`,
+	`d=/workspace/archive; printf ready >log && d=$(mktemp -d); rm -rf "$d"`,
+	`d=$(mktemp -d) && :; rm -rf "\${d:-/workspace/archive}"`,
 	`tmpdir=$(mktemp -d)\nread tmpdir\nrm -rf "$tmpdir"`,
 	`tmpdir=$(mktemp -d)\nsudo rm -rf "$tmpdir"`,
 	`tmp='/tmp/a /etc'\nrm -rf $tmp`,

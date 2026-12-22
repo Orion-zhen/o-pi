@@ -16,7 +16,7 @@ export function readRemoteAbsolutePath(value: unknown, paths: typeof path): stri
 
 export function readWorkspaceInfo(value: unknown) {
 	if (!isRecord(value) || typeof value.hasPowerShell !== "boolean") throw new Error("Invalid remote workspace");
-	const { platform, hasPowerShell } = value;
+	const { platform, hasPowerShell, canonicalTemporaryDirectory } = value;
 	if (platform !== "linux" && platform !== "darwin" && platform !== "win32") throw new Error("Invalid remote workspace platform");
 	const paths = platform === "win32" ? path.win32 : path.posix;
 	const root = readRemoteAbsolutePath(value.root, paths);
@@ -25,5 +25,6 @@ export function readWorkspaceInfo(value: unknown) {
 		paths, platform, root, hasPowerShell,
 		homeDirectory: readRemoteAbsolutePath(value.homeDirectory, paths),
 		temporaryDirectory: readRemotePathString(value.temporaryDirectory),
+		canonicalTemporaryDirectory: canonicalTemporaryDirectory === undefined ? undefined : readRemoteAbsolutePath(canonicalTemporaryDirectory, paths),
 	} satisfies WorkspaceInfo & { paths: typeof path };
 }

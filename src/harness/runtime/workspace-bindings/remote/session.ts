@@ -21,7 +21,8 @@ export function createRemoteSession(workspace: RemoteWorkspace, profile?: AgentI
 	const mcpFile = `${workspace.target.authority}:${workspace.paths.join(workspace.root, ".pi", "mcp.json")}`;
 	const site: WorkspaceSite = { platform: workspace.platform, paths: workspace.paths, cwd: () => workspace.root, label: workspace.label,
 		configProject: () => workspace.configProject,
-		homeDirectory: workspace.homeDirectory, temporaryDirectory: workspace.temporaryDirectory, realpathExisting: workspace.realpathExisting,
+		homeDirectory: workspace.homeDirectory, realpathExisting: workspace.realpathExisting,
+		temporaryDirectory: workspace.temporaryDirectory, canonicalTemporaryDirectory: workspace.canonicalTemporaryDirectory,
 		hasPowerShell: workspace.hasPowerShell, readEnvironment: shell.readEnvironment };
 	const prompt = workspacePrompt(site, {
 		project, profile,

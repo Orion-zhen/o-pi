@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, realpath, writeFile } from "node:fs/promises";
+import { mkdir, realpath, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createServer, type Server } from "node:http";
@@ -9,6 +9,7 @@ import { remoteMcp } from "../../../../src/harness/tools/mcp/remote.ts";
 import { findPowerShell } from "../../../../src/harness/platform/process/shell-config.ts";
 import * as ssh from "../../../../src/harness/workspace/remote/connections/ssh/launch.ts";
 import { openRemoteWorkspace } from "../../../../src/harness/workspace/remote/workspace.ts";
+import { createRemoteSession } from "../../../../src/harness/runtime/workspace-bindings/remote/session.ts";
 import { remoteShell } from "../../../../src/harness/tools/shell/remote.ts";
 import { loadShellToolsConfig } from "../../../../src/harness/tools/shell/runtime/config.ts";
 import { expect, it, onTestFinished, vi } from "vitest";
@@ -17,6 +18,7 @@ import { loadLspConfigResult } from "../../../../src/harness/workspace/lsp/confi
 import { readWorkspaceInfo } from "../../../../src/harness/workspace/remote/client/path.ts";
 import { openWorkerSession, type WorkerProcess } from "../../../../src/harness/workspace/remote/client/session.ts";
 import { RemoteFileTools } from "../../../../src/harness/tools/files/workspace/remote-tools.ts";
+import { workspaceApprovalPaths } from "../../../../src/harness/tools/approval/request/path.ts";
 import { fileConfig } from "../../../helpers/file-config.ts";
 import { RemoteFileSystem } from "../../../../src/harness/workspace/remote/client/filesystem.ts";
 import { remoteProjectResources } from "../../../../src/harness/workspace/remote/client/project-resources.ts";
@@ -34,6 +36,19 @@ it("工作区握手只接受布尔型 hasPowerShell", () => {
 	const info = { platform: "linux", root: "/work", homeDirectory: "/home/user", temporaryDirectory: "/tmp" };
 	for (const hasPowerShell of [false, true]) expect(readWorkspaceInfo({ ...info, hasPowerShell }).hasPowerShell).toBe(hasPowerShell);
 	expect(() => readWorkspaceInfo({ ...info, hasPowerShell: "false" })).toThrow("Invalid remote workspace");
+});
+
+it("审批使用 worker 解析的临时目录原路径和真实路径", async () => {
+	const root = path.join(project.path, "temp"), link = path.join(project.path, "alias");
+	await mkdir(root);
+	await symlink(root, link, "junction");
+	using _launch = vi.spyOn(ssh, "launch").mockImplementation(() => launch({ ...process.env, TMPDIR: link, TEMP: link }));
+	const workspace = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: project.path });
+	onTestFinished(workspace.dispose);
+	const { isTemporaryPath } = workspaceApprovalPaths(createRemoteSession(workspace).site);
+	expect(isTemporaryPath(path.join(link, "job"))).toBe(true);
+	expect(isTemporaryPath(path.join(root, "job"))).toBe(true);
+	expect(isTemporaryPath(project.path)).toBe(false);
 });
 
 it("握手后取消启动信号不影响文件预览", async () => {

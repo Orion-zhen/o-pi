@@ -92,7 +92,7 @@ function successfulCdTarget(raw: CommandFacts, context: BashAnalysisContext, exa
 	return joinDirectories(directories);
 }
 
-function temporaryPathAssignment(node: SyntaxNode, context: BashAnalysisContext): ResolvedShellValue | undefined {
+export function temporaryPathAssignment(node: SyntaxNode, context: BashAnalysisContext): ResolvedShellValue | undefined {
 	if (node.type === "string") {
 		const child = singleValue(node.namedChildren);
 		return child?.type === "command_substitution" && node.text === `"${child.text}"`
@@ -279,6 +279,7 @@ function commandEffectsStayTemporary(facts: CommandFacts, context: BashAnalysisC
 		const operands = commandOperands(facts.args);
 		if (operands.length === 0) return false;
 		return operands.every((operand) => {
+			if (facts.program === "rm" && operand === "") return true;
 			const temporary = isSyntheticTemporaryPath(operand);
 			return context.cwd.every(cwd => resolvePath({ value: operand, temporary }, cwd, context)?.temporary === true);
 		});

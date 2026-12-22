@@ -89,7 +89,10 @@ export function createApprovalGate(pi: ApprovalPort & EntryWriter,
 				const file = files.inspect(ctx, event.input);
 				if (isFailed(file)) return { block: true, reason: file.error.message };
 				site = file.site;
-				prepare = () => ({ request: buildFileApprovalRequest(event, file.cwd, workspaceApprovalPaths(file.site), file.key), onApproved: file.approve });
+				prepare = () => {
+					const filePaths = file.site === workspace ? paths : workspaceApprovalPaths(file.site);
+					return { request: buildFileApprovalRequest(event, file.cwd, filePaths, file.key), onApproved: file.approve };
+				};
 				break;
 			}
 			case "webfetch":

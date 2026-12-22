@@ -9,6 +9,7 @@ import {
 	commandUnit,
 	dynamicCommandUnit,
 	resolveShellWord,
+	temporaryPathAssignment,
 	type CommandFacts,
 } from "./command.ts";
 import { redirectUnits } from "./redirect.ts";
@@ -449,6 +450,17 @@ async function analyzeOutcomes(
 		await analyzeNodes(redirects, [entry], state);
 		if (!paths.length && !redirects.length) continue;
 		const constant = entry.plainBindings && !redirects.length;
+		const temp = constant && mktempVariable(node, entry);
+		if (temp) {
+			// mktemp 失败时赋值仍生效，空输出会覆盖旧值。
+			success.push(...paths);
+			for (const path of paths) {
+				const empty = cloneContext(path);
+				empty.variables.set(temp, shellArgumentValue(""));
+				failure.push(empty);
+			}
+			continue;
+		}
 		const test = constant && !entry.functionNames.has(node.text) && /^(?::|true|false)$/u.test(node.text) ? node.text !== "false"
 			: constant ? literalTest(node) : undefined;
 		if (test !== true) failure.push(entry);
@@ -458,6 +470,13 @@ async function analyzeOutcomes(
 		}
 	}
 	return [joinPaths(success), joinPaths(failure)];
+}
+
+function mktempVariable(node: SyntaxNode, context: BashAnalysisContext): string | undefined {
+	if (node.type !== "variable_assignment") return;
+	const name = requiredField(node, "name").text;
+	const rhs = node.childForFieldName("value");
+	if (rhs && isOrdinaryVariable(name) && node.text.startsWith(`${name}=`) && temporaryPathAssignment(rhs, context)) return name;
 }
 
 function terminatingExit(node: SyntaxNode, context: BashAnalysisContext): boolean {

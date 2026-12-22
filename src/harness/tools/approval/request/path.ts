@@ -1,9 +1,10 @@
 import type { WorkspaceSite } from "../../../workspace/site.ts";
 import path from "node:path";
 
-export function workspaceApprovalPaths(site: Pick<WorkspaceSite, "homeDirectory" | "temporaryDirectory" | "paths">) {
-	return { pathApi: site.paths, get homeDirectory() { return site.homeDirectory; },
-		isTemporaryPath: temporaryPathChecker(site.temporaryDirectory, site.paths) };
+type ApprovalSite = Pick<WorkspaceSite, "homeDirectory" | "temporaryDirectory" | "canonicalTemporaryDirectory" | "paths">;
+
+export function workspaceApprovalPaths(site: ApprovalSite) {
+	return { pathApi: site.paths, get homeDirectory() { return site.homeDirectory; }, isTemporaryPath: temporaryPathChecker(site) };
 }
 
 export type ApprovalPaths = ReturnType<typeof workspaceApprovalPaths>;
@@ -24,13 +25,23 @@ export function isUnmappedBashPath(value: string, paths: typeof path): boolean {
 	return /^[a-z]:(?!\/)/iu.test(normalized);
 }
 
-function temporaryPathChecker(value: string, paths: typeof path): (filePath: string) => boolean {
-	if (!paths.isAbsolute(value) || isUnmappedBashPath(value, paths)) return () => false;
-	const root = paths.resolve(value);
-	if (paths.dirname(root) === root) return () => false;
+function temporaryPathChecker({ temporaryDirectory, canonicalTemporaryDirectory, paths }: ApprovalSite): (filePath: string) => boolean {
+	const roots: string[] = [];
+	for (const value of [temporaryDirectory, canonicalTemporaryDirectory]) {
+		if (value === undefined) continue;
+		if (!paths.isAbsolute(value) || isUnmappedBashPath(value, paths)) return () => false;
+		const root = paths.resolve(value);
+		if (paths.dirname(root) === root) return () => false;
+		roots.push(root);
+	}
 	return filePath => {
 		if (!paths.isAbsolute(filePath)) return false;
-		const relative = paths.relative(root, filePath);
-		return relative !== "" && relative !== ".." && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative);
+		let inside = false;
+		for (const root of roots) {
+			const relative = paths.relative(root, filePath);
+			if (relative === "") return false;
+			if (relative !== ".." && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative)) inside = true;
+		}
+		return inside;
 	};
 }
