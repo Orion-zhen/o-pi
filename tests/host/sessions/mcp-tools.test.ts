@@ -460,6 +460,17 @@ it("父脚本仍在运行时保存子调用耗时，完成并重载后仍可查�
 	expect(snapshot().messages.find((message) => message.role === "toolResult" && message.toolName === "codemode")).toEqual(complete);
 });
 
+it.each(["codemode", "deferred"])("直接调用未加载的 %s 工具时，仅在脚本可调用时提示用法", async exposure => {
+	await start(exposure);
+	expect(await invoke("直接调用未加载的工具", probe)).toContain(`Use codemode: await tools.${probe}(args)`);
+	expect(declared()).not.toContain(probe);
+	expect(await script("按提示调用", `text(await tools.${probe}({}));`)).toContain("MCP_RESULT_probe");
+	await toggle(probe, false);
+	expect(await invoke("工具已禁用", probe)).toContain(`Tool ${probe} not found`);
+	await toggle("codemode", false);
+	expect(await invoke("脚本模式已关闭", refresh)).toContain(`Tool ${refresh} not found`);
+});
+
 it("脚本模式阻止模型绕过脚本直接调用 MCP，嵌套调用仍可执行", async () => {
 	await start("direct");
 	await toggle(probe, false);

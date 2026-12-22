@@ -75,7 +75,7 @@ describe("approval gate", () => {
 		} as const;
 		const { call, execute, approval } = setupGate(["Allow once"], () => { process.env.OPI_REPORT = "changed"; });
 		expect(await call(event)).toBeUndefined();
-		expect(approval.mock.calls[0]?.[0].detail).toMatchObject({ environment: { OPI_REPORT: "approved" } });
+		expect(approval.mock.calls[0]?.[0].request.detail).toMatchObject({ environment: { OPI_REPORT: "approved" } });
 		expect(JSON.stringify(event.input)).not.toContain("approved");
 		const output = await execute(event);
 		expect(output).toContain("approved/build");
@@ -107,7 +107,7 @@ describe("approval gate", () => {
 		}
 		expect(approval).toHaveBeenCalledTimes(1);
 		expect(await call(powershell("& $env:OPI_REPORT"))).toMatchObject({ block: true });
-		expect(approval.mock.calls.at(-1)?.[2]).not.toContain("Allow for session");
+		expect(approval.mock.calls.at(-1)?.[0].options).not.toContain("Allow for session");
 		expect(approval).toHaveBeenCalledTimes(2);
 	});
 
@@ -202,7 +202,7 @@ describe("approval gate", () => {
 		// 临时目录内的 git clean 可豁免；此处验证普通工作区的复合审批。
 		expect(await call(bash("git push origin main && git clean -fd"), systemPath("workspace"))).toBeUndefined();
 		expect(approval).toHaveBeenCalledTimes(1);
-		expect(approval.mock.calls[0]?.[1].items.map(item => item.reason)).toEqual(expect.arrayContaining(["请确认远端仓库和分支。", "确认清理范围"]));
+		expect(approval.mock.calls[0]?.[0].decision.items.map(item => item.reason)).toEqual(expect.arrayContaining(["请确认远端仓库和分支。", "确认清理范围"]));
 	});
 
 	it("会话只放行同一目录内已批准的子命令", async () => {
@@ -228,7 +228,7 @@ describe("approval gate", () => {
 	it("有待审批单元不能精确记忆时仅允许单次放行", async () => {
 		const { call, approval } = setupGate(["Allow once", "Deny"]);
 		expect(await call(bash('read output; git push origin main >"$output"'))).toBeUndefined();
-		expect(approval.mock.calls[0]?.[2]).toEqual(["Allow once", "Deny", "Deny with instruction"]);
+		expect(approval.mock.calls[0]?.[0].options).toEqual(["Allow once", "Deny", "Deny with instruction"]);
 		expect(await call(bash("git push origin main"))).toMatchObject({ block: true });
 		expect(approval).toHaveBeenCalledTimes(2);
 	});
@@ -378,7 +378,7 @@ describe("approval gate", () => {
 			: tool === "write" ? write(file, payload) : edit(file, payload);
 		const { call, approval } = setupGate(["Deny"]);
 		await call(event);
-		const request = approval.mock.calls[0]?.[0];
+		const request = approval.mock.calls[0]?.[0].request;
 		if (!request) throw new Error("未收到审批请求");
 		const output = "units" in request ? approvalText(request.detail.command) : JSON.stringify(targetApprovalDetails(request));
 		expect(output).not.toMatch(/[\x1b\x07]/u);
@@ -406,7 +406,7 @@ describe("approval gate", () => {
 		const branch = vi.spyOn(context.sessionManager, "getBranch");
 		const resolve = vi.spyOn(context.modelRegistry, "resolveModel");
 		expect(await call(event)).toBeUndefined();
-		expect(approval.mock.calls[0]?.[3].review).toBe("unavailable");
+		expect(approval.mock.calls[0]?.[0].review).toBe("unavailable");
 		expect(branch).not.toHaveBeenCalled();
 		expect(resolve).not.toHaveBeenCalled();
 	});

@@ -204,6 +204,13 @@ async function openWarmSession(api = "openai-completions", field = "max_completi
 	return manager;
 }
 
+it("同名模型重载后停止旧会话请求的保温", async ({ signal }) => {
+	await openWarmSession();
+	expect(session.cacheWarmingStatus.state).toBe("scheduled");
+	await session.modelRuntime.reload(signal);
+	expect(session.cacheWarmingStatus.state).toBe("inactive");
+});
+
 it("后台保温请求失败不记用量，下一次保温仍能成功", async () => {
 	const manager = await openWarmSession();
 	const stream = vi.spyOn(session.modelRuntime.collection, "streamSimple").mockImplementationOnce(() => { throw new Error("offline"); });

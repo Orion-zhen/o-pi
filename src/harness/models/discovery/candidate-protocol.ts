@@ -1,15 +1,11 @@
-import type { ModelAuth } from "@earendil-works/pi-ai";
+import type { ModelAuth, ModelType } from "@earendil-works/pi-ai";
+import { apiProviders } from "../catalog/apis.ts";
 import { isRecord } from "../../platform/record.ts";
 import type { ModelCandidate } from "./model-candidates.ts";
+import type { CatalogProtocol } from "./service-connection.ts";
 
-export type CatalogProtocol = "openai" | "anthropic" | "google";
-
-export function catalogProtocol(api: string | undefined): CatalogProtocol | undefined {
-	switch (api) {
-		case "openai-completions": case "openai-responses": case "mistral-conversations": return "openai";
-		case "anthropic-messages": return "anthropic";
-		case "google-generative-ai": return "google";
-	}
+export function candidateApi(type: ModelType, api: unknown) {
+	return typeof api === "string" && apiProviders[type](api) ? { api } : {};
 }
 
 export function catalogUrl(protocol: CatalogProtocol, baseUrl: string): URL {
@@ -40,11 +36,16 @@ export function catalogHeaders(protocol: CatalogProtocol, auth: ModelAuth): Head
 	return headers;
 }
 
-export function parseCandidatePage(protocol: CatalogProtocol, payload: unknown): { candidates: ModelCandidate[]; cursor?: string } {
+function modalities(value: unknown): ("text" | "image")[] {
+	return Array.isArray(value) ? value.filter(item => item === "text" || item === "image") : [];
+}
+
+export function parseCandidatePage(protocol: CatalogProtocol, payload: unknown) {
 	if (!isRecord(payload)) throw new Error("模型列表不是对象");
 	const entries = protocol === "google" ? payload.models : payload.data;
 	if (!Array.isArray(entries)) throw new Error("模型列表缺少数组");
 	const candidates: ModelCandidate[] = [];
+	const inferredChats: ModelCandidate[] = [];
 	for (const entry of entries) {
 		if (!isRecord(entry)) throw new Error("模型不是对象");
 		const rawId = protocol === "google" ? entry.name : entry.id;
@@ -54,15 +55,25 @@ export function parseCandidatePage(protocol: CatalogProtocol, payload: unknown):
 		// Gemini 的列表也包含 embedding 等模型，只提供可用于聊天的候选。
 		if (protocol === "google" && Array.isArray(entry.supportedGenerationMethods)
 			&& !entry.supportedGenerationMethods.includes("generateContent")) continue;
-		const candidate: ModelCandidate = { id };
-		const context = protocol === "google" ? entry.inputTokenLimit : entry.context_length;
-		if (typeof context === "number" && Number.isFinite(context) && context > 0) candidate.contextWindow = context;
-		if (isRecord(entry.architecture) && Array.isArray(entry.architecture.input_modalities) && entry.architecture.input_modalities.includes("image"))
-			candidate.input = ["text", "image"];
-		candidates.push(candidate);
+		const architecture = isRecord(entry.architecture) ? entry.architecture : undefined;
+		const output = modalities(entry.output ?? architecture?.output_modalities);
+		const image = output.includes("image");
+		const input = modalities(entry.input);
+		if (!input.length && Array.isArray(architecture?.input_modalities) && architecture.input_modalities.includes("image")) input.push("text", "image");
+		const shared = { id, ...(input.length && { input }) };
+		const context = protocol === "google" ? entry.inputTokenLimit : entry.context_length ?? entry.contextWindow;
+		const limits = typeof context === "number" && Number.isFinite(context) && context > 0 ? { contextWindow: context } : {};
+		if (entry.type === "classifier") {
+			candidates.push({ ...shared, type: "classifier", ...candidateApi("classifier", entry.api), ...limits });
+		} else if (entry.type === "image" || (entry.type === undefined && image)) {
+			candidates.push({ ...shared, type: "image", ...candidateApi("image", entry.api), ...(image && { output }) });
+			if (entry.type === undefined && output.includes("text")) {
+				inferredChats.push({ ...shared, ...candidateApi("chat", entry.api), ...limits });
+			}
+		} else candidates.push({ ...shared, ...candidateApi("chat", entry.api), ...limits });
 	}
 	const next = protocol === "google" ? payload.nextPageToken : payload.has_more === true ? payload.last_id : undefined;
 	if (next !== undefined && (typeof next !== "string" || !next)) throw new Error("无效分页游标");
 	if (protocol !== "google" && payload.has_more === true && next === undefined) throw new Error("缺少分页游标");
-	return { candidates, ...(typeof next === "string" ? { cursor: next } : {}) };
+	return { candidates, inferredChats, ...(typeof next === "string" ? { cursor: next } : {}) };
 }

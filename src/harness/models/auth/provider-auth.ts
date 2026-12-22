@@ -1,16 +1,16 @@
-import type { ApiKeyAuth, AuthContext, Provider, ModelAuth, OAuthAuth, ProviderHeaders, AuthResult, AuthInteraction } from "@earendil-works/pi-ai";
+import { mergeHeaders, type ApiKeyAuth, type AuthContext, type Provider, type ModelAuth, type OAuthAuth, type AuthResult, type AuthInteraction } from "@earendil-works/pi-ai";
 import type { ProviderConfig } from "../config/schema.ts";
 import { getConfigValueEnvVarNames, resolveConfigValueOrThrow, resolveHeadersOrThrow } from "../../config/resolve-value.ts";
+
 function withConfiguredAuth(
 	auth: ModelAuth,
 	headers: Record<string, string> | undefined,
 	authHeader: boolean,
 ): ModelAuth {
-	let mergedHeaders: ProviderHeaders | undefined =
-		auth.headers || headers ? { ...auth.headers, ...headers } : undefined;
+	let mergedHeaders = mergeHeaders(auth.headers, headers);
 	if (authHeader) {
 		if (!auth.apiKey) throw new Error("authHeader requires a resolved API key");
-		mergedHeaders = { ...mergedHeaders, Authorization: `Bearer ${auth.apiKey}` };
+		mergedHeaders = mergeHeaders(mergedHeaders, { Authorization: `Bearer ${auth.apiKey}` });
 	}
 	return { ...auth, ...(mergedHeaders && { headers: mergedHeaders }) };
 }

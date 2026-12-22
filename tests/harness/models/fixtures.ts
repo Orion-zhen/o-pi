@@ -13,7 +13,7 @@ export function providerConfig(overrides: Record<string, unknown> = {}, provider
 
 export async function fixtureModels(dir: string) {
 	const runtime = new WorkspaceModels(dir, (_config, error) => { if (error) throw new Error(error); });
-	await runtime.reload();
+	await runtime.reload(new AbortController().signal);
 	return runtime;
 }
 

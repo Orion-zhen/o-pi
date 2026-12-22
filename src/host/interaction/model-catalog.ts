@@ -6,7 +6,7 @@ import { parseModelsDocument } from "../../harness/models/config/document.ts";
 import { defaultModelsPath, validateProviderConfig } from "../../harness/models/config/loader.ts";
 import { readConfigText } from "../../harness/config/file.ts";
 import type { CatalogQuery } from "../../protocol/queries.ts";
-import { catalogConfig, connectionKey } from "../../harness/models/discovery/service-connection.ts";
+import { catalogConfig } from "../../harness/models/discovery/service-connection.ts";
 import type { ModelServiceCatalog } from "../../protocol/config/model-services.ts";
 import { fetchModelCandidates } from "../../harness/models/discovery/fetch-candidates.ts";
 
@@ -18,9 +18,8 @@ async function readCatalog(models: WorkspaceModels, loaded: ModelsConfig | undef
 	const provider = draft ?? saved;
 	if (!provider) return { reloadRequired, candidates: [], connection: { status: "unavailable" } };
 
-	const reuse = !draft && current && connectionKey(current) === connectionKey(provider);
-	const config = reuse ? current : validateProviderConfig(id, catalogConfig(provider));
-	const catalog = reuse ? models.collection : models.previewProvider(id, config);
+	const config = validateProviderConfig(id, catalogConfig(provider));
+	const catalog = models.previewProvider(id, config);
 	return { reloadRequired, ...await fetchModelCandidates(catalog, id, config.api, signal) };
 }
 

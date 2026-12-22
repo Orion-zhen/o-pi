@@ -3,7 +3,7 @@ import { writeConfigs } from "../../helpers/configs.ts";
 import { createCanvas } from "@napi-rs/canvas";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
 import { writeMcpFixture } from "../../helpers/mcp-fixture.ts";
 import { AppHost } from "../../../src/host/app-host.ts";
 import { startModelServer, type ModelResponse } from "../../helpers/model-server.ts";
@@ -194,10 +194,10 @@ it("模型目录刷新中断后重试重载，保留尚未发现的 MCP 工具",
 	await ask("加载 alpha", search("alpha"));
 	expect(declarations()).toEqual([alpha]);
 	await withPendingReload(async () => {
-		const models = client.selected?.interactive?.runtime.session.modelRuntime;
-		if (!models) throw new Error("缺少模型目录");
-		using _refresh = vi.spyOn(models, "refresh").mockRejectedValueOnce(new Error("刷新中断"));
-		await expect(reload()).rejects.toThrow("刷新中断");
+		const auth = path.join(temp.agentDir, "auth.json");
+		await writeFile(auth, "[]");
+		await expect(reload()).rejects.toThrow(/credential store read failed/i);
+		await rm(auth);
 		await reload();
 	});
 	await waitForAlpha();

@@ -50,15 +50,17 @@ export async function openWorkspaceSession(manager: SessionManager, options: Ope
 		: localSession({ sharedLsp: host.kind === "interactive", profile: child?.profile });
 	const projectTrust = new ProjectTrust(options.trust, (title, choices) => host.ui.select(title, choices, { signal }), signal, remote);
 	const settings = await WorkspaceSettings.open(cwd, projectTrust, signal);
-	const models = new WorkspaceModels(agentDir, options.onModels);
-	await models.reload();
+	const models = new WorkspaceModels(agentDir, (config, error) => {
+		cache.onCatalogChanged();
+		options.onModels(config, error);
+	});
+	const cache = new CacheWarmer(models.stream, manager, () => settings.session.global.cache_warming);
+	await models.reload(signal);
 	signal.throwIfAborted();
 
 	const resources = new WorkspaceResources();
 	const loadResources = () => resources.load(cwd, agentDir, settings, !remote);
 	loadResources();
-	await models.refresh({ allowNetwork: false, signal });
-	signal.throwIfAborted();
 
 	function resolveScopes() {
 		const { global, project } = settings.model;
@@ -78,15 +80,14 @@ export async function openWorkspaceSession(manager: SessionManager, options: Ope
 	}
 
 	const telemetry = new TelemetryService(workspace.gitRevision);
-	const cache = new CacheWarmer(models.stream, manager, () => settings.session.global.cache_warming);
 	const agent = new Agent({
 		sessionId: manager.getSessionId(),
 		initialState: { ...(model && { model }), thinkingLevel: thinking, messages: context.messages },
 		convertToLlm: messages => convertToLlm(messages, { blockImages: settings.session.value.images.block_images, remote: !!remote }),
 		steeringMode: settings.session.value.steering_mode, followUpMode: settings.session.value.follow_up_mode,
-		onPayload: payload => speedPayload(payload, agent.state.model.provider, manager.getBranch()) ?? payload,
+		onPayload: (payload, model) => speedPayload(payload, model.provider, manager.getBranch()) ?? payload,
 		streamFn(model, context, options) {
-			return cache.stream(agent, model, context, { ...options, ...modelRequestOptions(settings.model.value) });
+			return cache.stream(session, model, context, { ...options, ...modelRequestOptions(settings.model.value) });
 		},
 	});
 	if (model && !context.model) manager.appendModelChange(model.provider, model.id);
@@ -106,12 +107,13 @@ export async function openWorkspaceSession(manager: SessionManager, options: Ope
 	}
 
 	async function dispose() {
+		const credentials = models.dispose();
 		try {
 			await session.abort();
 			await session.bindings.close("quit");
 		} finally {
 			session.dispose();
-			await models.settleCredentialWrites();
+			await credentials;
 		}
 	}
 

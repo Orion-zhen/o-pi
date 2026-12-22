@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { configuredModels, type DraftProvider } from "../../../../../../src/gui/frontend/features/models/services/model-settings.ts";
-import { modelSettingsView } from "../../../../../../src/gui/frontend/features/models/services/settings-view.ts";
+import type { DraftProvider } from "../../../../../../src/gui/frontend/features/models/services/model-settings.ts";
+import { providerSettingsView } from "../../../../../../src/gui/frontend/features/models/services/settings-view.ts";
 import { capturePayload, loadProvider, providerConfig } from "../../../../../harness/models/fixtures.ts";
 import { useModelServicesTestSetup } from "../../../../../harness/models/test-support.ts";
 
@@ -8,9 +8,9 @@ const temp = useModelServicesTestSetup();
 const model = { id: "m", reasoning: true, thinkingLevelMap: { high: "medium", off: "none" } };
 
 function displayedModel(provider: DraftProvider, id = "gateway") {
-	const [model] = configuredModels(provider);
-	if (!model) throw new Error("缺少模型");
-	return modelSettingsView(id, provider, model);
+	const [settings] = providerSettingsView(id, provider, undefined).models;
+	if (settings?.type !== "chat") throw new Error("需要聊天模型");
+	return settings;
 }
 
 it.each([
@@ -70,9 +70,9 @@ it("按地址识别 Together，模型覆盖格式后开放等级映射", async (
 	const payload = await capturePayload(inherited, { reasoning: "high" });
 	expect(payload).toMatchObject({ reasoning: { enabled: true } });
 	expect(payload).not.toHaveProperty("reasoning_effort");
-	const overridden = { ...provider, modelOverrides: { m: { compat: {
+	const overridden = providerConfig({ ...provider, models: [{ ...model, compat: {
 		thinkingFormat: "chat-template", chatTemplateKwargs: { effort: { $var: "thinking.effort" } },
-	} } } } as const;
+	} }] });
 	const fixture = await loadProvider(temp.path, overridden);
 	expect(displayedModel(overridden).thinking.rows.find((row) => row.level === "high")?.mapsEffort).toBe(true);
 	expect(await capturePayload(fixture, { reasoning: "high" })).toHaveProperty("chat_template_kwargs.effort", "medium");

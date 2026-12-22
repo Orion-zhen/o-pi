@@ -1,9 +1,10 @@
-import type { OpenAICompletionsCompat } from "@earendil-works/pi-ai";
-import type { DraftProvider, ModelSettings } from "./model-settings.ts";
+import type { ProviderCompat } from "@earendil-works/pi-ai/providers/compat-schema";
+import { mergeCompat } from "../../../../../harness/models/config/compat.ts";
+import type { DraftProvider, DraftChat } from "./model-settings.ts";
 import { thinkingCapabilities } from "./thinking-capabilities.ts";
 
 // SDK 未导出兼容默认值解析器。只镜像设置所需字段，并用实际请求测试校验。
-function detectedServiceCompat(provider: string, baseUrl: string): OpenAICompletionsCompat {
+function detectedServiceCompat(provider: string, baseUrl: string): ProviderCompat {
 	const zai = provider === "zai" || provider === "zai-coding-cn" || baseUrl.includes("api.z.ai") || baseUrl.includes("open.bigmodel.cn");
 	const together = provider === "together" || baseUrl.includes("api.together.ai") || baseUrl.includes("api.together.xyz");
 	const moonshot = provider === "moonshotai" || provider === "moonshotai-cn" || baseUrl.includes("api.moonshot.");
@@ -29,31 +30,13 @@ function detectedServiceCompat(provider: string, baseUrl: string): OpenAIComplet
 
 export type ServiceCompatSettings = ReturnType<typeof serviceCompatSettings>;
 
-export const MERGED_COMPAT_FIELDS = ["openRouterRouting", "vercelGatewayRouting", "chatTemplateKwargs", "chatTemplateArgs"] as const;
-
-/** 这些嵌套字段按键继承，其余值整体替换，与 SDK 合并模型配置的规则一致。 */
-function mergeServiceCompat(base: OpenAICompletionsCompat, override: OpenAICompletionsCompat = {}): OpenAICompletionsCompat {
-	const compat = { ...base, ...override };
-	for (const key of MERGED_COMPAT_FIELDS) {
-		const inherited = base[key];
-		const own = override[key];
-		if (inherited && own) Object.assign(compat, { [key]: { ...inherited, ...own } });
-	}
-	return compat;
-}
-
-export function serviceCompatSettings(providerId: string, provider: DraftProvider, model?: ModelSettings) {
-	const parent = model?.kind === "override" ? model.definition?.configured : undefined;
-	const definition = model?.kind === "definition" ? model.configured : parent;
-	const api = definition?.api ?? provider.api;
-	let defaults: OpenAICompletionsCompat = {};
-	if (!model || definition) {
-		if (api === "openai-completions") defaults = detectedServiceCompat(providerId, definition?.baseUrl ?? provider.baseUrl ?? "");
-		if (api === "openai-responses") defaults = { supportsDeveloperRole: true, supportsReasoningEffort: false };
-	}
-	if (model) defaults = mergeServiceCompat(mergeServiceCompat(defaults, provider.compat), parent?.compat);
-	const own = (model ? model.configured : provider).compat ?? {};
-	const effective = mergeServiceCompat(defaults, own);
+export function serviceCompatSettings(providerId: string, provider: DraftProvider, api: string | undefined, definition?: DraftChat) {
+	let defaults: ProviderCompat = {};
+	if (api === "openai-completions") defaults = detectedServiceCompat(providerId, definition?.baseUrl ?? provider.baseUrl ?? "");
+	if (api === "openai-responses") defaults = { supportsDeveloperRole: true, supportsReasoningEffort: false };
+	if (definition) defaults = mergeCompat(defaults, provider.compat);
+	const own = (definition ?? provider).compat ?? {};
+	const effective = mergeCompat(defaults, own);
 	const completions = api === "openai-completions";
 	const templateKey: "chatTemplateKwargs" | "chatTemplateArgs" | undefined = !completions ? undefined : effective.thinkingFormat === "chat-template" ? "chatTemplateKwargs"
 		: effective.thinkingFormat === "baseten" ? "chatTemplateArgs" : undefined;

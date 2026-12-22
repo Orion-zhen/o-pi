@@ -1,24 +1,22 @@
 import {
 	type AnyModel,
 	formatUserAgent,
-	getModelType,
 	isModelType,
 	type ModelsStoreEntry,
-	type ModelType,
 	type Provider,
 	type RefreshModelsContext,
 } from "@earendil-works/pi-ai";
 import { isRecord } from "../../platform/record.ts";
+import { modelKey, modelTypes } from "../model.ts";
 
 const CATALOG_BASE_URL = "https://pi.dev";
 const REMOTE_CATALOG_ATTEMPT_TIMEOUT_MS = 4_000;
 const REMOTE_CATALOG_REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
-const REMOTE_CATALOG_MODEL_TYPES: readonly ModelType[] = ["chat", "image", "classifier"];
 
 function mergeModels(baseline: readonly AnyModel[], dynamic: readonly AnyModel[]): readonly AnyModel[] {
 	if (!dynamic.length) return baseline;
 	const merged = new Map<string, AnyModel>();
-	for (const model of [...baseline, ...dynamic]) merged.set(`${getModelType(model)}\0${model.id}`, model);
+	for (const model of [...baseline, ...dynamic]) merged.set(modelKey(model), model);
 	return [...merged.values()];
 }
 
@@ -49,7 +47,7 @@ function parseCatalog(providerId: string, value: unknown): AnyModel[] {
 	if (!entries) throw new Error(`Invalid model catalog for provider "${providerId}"`);
 	return entries
 		.filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null && "id" in entry)
-		.filter(model => model.type === undefined || REMOTE_CATALOG_MODEL_TYPES.some(type => type === model.type))
+		.filter(model => model.type === undefined || modelTypes.some(type => type === model.type))
 		.map((model) => ({ ...model, provider: providerId }) as AnyModel);
 }
 
@@ -83,7 +81,7 @@ function transientNetworkError(error: unknown): boolean {
 
 async function requestCatalog(providerId: string, signal: AbortSignal, validator?: string): Promise<Response> {
 	const url = new URL(`/api/models/providers/${encodeURIComponent(providerId)}`, CATALOG_BASE_URL);
-	url.searchParams.set("types", REMOTE_CATALOG_MODEL_TYPES.join(","));
+	url.searchParams.set("types", modelTypes.join(","));
 	const headers = { accept: "application/json", "User-Agent": formatUserAgent(),
 		...(validator && { "if-none-match": validator }) };
 	for (let attempt = 0; ; attempt++) {

@@ -1,7 +1,16 @@
-import type { Models } from "@earendil-works/pi-ai";
+import type { AnyModel, Models } from "@earendil-works/pi-ai";
+import { resolveCloudflareModel } from "@earendil-works/pi-ai/providers/cloudflare-stream";
+import { modelKey } from "../model.ts";
 import type { ModelCandidate, ServiceConnectionCheck } from "./model-candidates.ts";
-import { catalogHeaders, catalogProtocol, catalogUrl, parseCandidatePage } from "./candidate-protocol.ts";
-import { catalogEndpoint, serviceConnectionTimeoutMs } from "./service-connection.ts";
+import { candidateApi, catalogHeaders, catalogUrl, parseCandidatePage } from "./candidate-protocol.ts";
+import { catalogEndpoint, catalogProtocol, serviceConnectionTimeoutMs } from "./service-connection.ts";
+
+function localCandidate(model: AnyModel, serviceApi: string | undefined): ModelCandidate {
+	const { id, input, api } = model;
+	if (model.type === "image") return { id, type: model.type, ...candidateApi(model.type, api), input, output: model.output };
+	if (model.type === "classifier") return { id, type: model.type, ...candidateApi(model.type, api), input, contextWindow: model.contextWindow };
+	return { id, ...(api !== serviceApi && candidateApi("chat", api)), input, contextWindow: model.contextWindow };
+}
 
 function httpFailure(status: number): ServiceConnectionCheck["status"] {
 	if (status === 401 || status === 403) return "auth-failed";
@@ -30,16 +39,18 @@ export async function fetchModelCandidates(models: Models, id: string, api: stri
 		const protocol = catalogProtocol(endpoint.api);
 		const address = endpoint.baseUrl;
 		if (!protocol || !address) {
-			const candidates = models.getModels(id).map(({ id, contextWindow, input }) => ({ id, contextWindow, input }));
+			const candidates = models.getAllModels(id).map(model => localCandidate(model, api));
 			return result(candidates.length ? "catalog" : "unsupported", candidates);
 		}
 		const resolved = await models.getAuth(id, { signal: requestSignal });
 		if (!resolved) return result("auth-failed");
 		const headers = catalogHeaders(protocol, resolved.auth);
 		failure = "invalid-address";
-		const url = catalogUrl(protocol, resolved.auth.baseUrl ?? address);
-		const candidates: ModelCandidate[] = [];
-		const ids = new Set<string>();
+		const baseUrl = resolved.auth.baseUrl ?? address;
+		const url = catalogUrl(protocol, id === "cloudflare-workers-ai" || id === "cloudflare-ai-gateway"
+			? resolveCloudflareModel({ baseUrl }, resolved.env).baseUrl : baseUrl);
+		const candidates = new Map<string, ModelCandidate>();
+		const inferredChats = new Map<string, ModelCandidate>();
 		const cursors = new Set<string>();
 		do {
 			requestSignal.throwIfAborted();
@@ -53,15 +64,26 @@ export async function fetchModelCandidates(models: Models, id: string, api: stri
 			failure = "invalid-response";
 			const page = parseCandidatePage(protocol, await response.json());
 			for (const candidate of page.candidates) {
-				if (ids.has(candidate.id)) throw new Error("重复模型 ID");
-				ids.add(candidate.id);
-				candidates.push(candidate);
+				const key = modelKey(candidate);
+				if (candidates.has(key)) throw new Error("重复模型 ID");
+				candidates.set(key, candidate);
 			}
-			if (!page.cursor) return result("connected", candidates);
+			for (const chat of page.inferredChats) inferredChats.set(chat.id, chat);
+			if (!page.cursor) break;
 			if (cursors.has(page.cursor)) throw new Error("重复分页游标");
 			cursors.add(page.cursor);
 			url.searchParams.set(protocol === "google" ? "pageToken" : "after_id", page.cursor);
 		} while (true);
+		for (const model of models.getAllModels(id)) {
+			const key = modelKey(model);
+			if (model.type === "image" || model.type === "classifier") {
+				candidates.set(key, { ...localCandidate(model, api), ...candidates.get(key) });
+			} else {
+				const chat = inferredChats.get(model.id);
+				if (chat && !candidates.has(key)) candidates.set(key, { ...localCandidate(model, api), ...chat });
+			}
+		}
+		return result("connected", [...candidates.values()]);
 	} catch {
 		signal.throwIfAborted();
 		// 认证命令和上游错误可能含密钥，只返回失败分类和 HTTP 状态码。

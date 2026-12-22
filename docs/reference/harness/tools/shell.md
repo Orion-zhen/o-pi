@@ -18,7 +18,9 @@
 
 只支持 Bash 或兼容 Bash 的包装程序。找不到 Bash 时不会降级到 `sh`。远程工作区使用远端机器上的 Bash，不使用本机的 `bash_path`。
 
-opi 在工作区所在机器的 `PATH` 中先查找 `pwsh`，再查找 `powershell`。找到任一解释器即可启用 `powershell` 工具。执行失败时不会切换解释器重试。
+opi 在工作区所在机器的 `PATH` 中先查找 `pwsh`，再查找 `powershell`。找到任一解释器即可启用 `powershell` 工具。执行失败时不会切换解释器重试。Windows 缓存查找成功的路径。修改 `PATH`、更改 `bash_path` 或缓存的路径失效后，相关工具会重新查找解释器。
+
+本地和远程 `powershell` 工具默认在子进程中设置 `POWERSHELL_TELEMETRY_OPTOUT=1`，关闭 PowerShell 7 的遥测。执行环境中已有的值优先。不修改系统设置或 Bash 环境。
 
 ## 参数与配置
 

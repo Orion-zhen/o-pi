@@ -1,18 +1,29 @@
-import { getApiProviders } from "@earendil-works/pi-ai/compat";
+import { registeredApis } from "../../../../../../src/harness/models/catalog/apis.ts";
 import { vi } from "vitest";
 import { button, click, named } from "../../../forms/form-fixture.ts";
 import { renderSettings, saveConfig } from "../../../forms/settings-fixture.tsx";
 import { parseModelsDocument } from "../../../../../../src/harness/models/config/document.ts";
 import { modelsConfigSchema, type ProviderConfig } from "../../../../../../src/harness/models/config/schema.ts";
-import type { Query } from "../../../../../../src/protocol/queries.ts";
+import type { SessionProtocols } from "../../../../../../src/protocol/config/model-services.ts";
+import type { CatalogQuery, ClientQueryResults, Query } from "../../../../../../src/protocol/queries.ts";
 import { ModelServicesSettings } from "../../../../../../src/gui/frontend/features/models/services/model-services-settings.tsx";
 import { SettingsCategoryContext } from "../../../../../../src/gui/frontend/forms/drafts.tsx";
 import type { ConfigCommand } from "../../../../../../src/gui/frontend/connection/connection.ts";
 import type { CatalogSession } from "../../../../../../src/gui/frontend/features/models/services/use-service-catalog.ts";
 
+export function serviceQueries(catalog: Query<CatalogQuery>, protocols: SessionProtocols = {}): CatalogSession["query"] {
+	type Request = Parameters<CatalogSession["query"]>[0];
+	function query<Q extends Request>(request: Q): Promise<ClientQueryResults[Q["query"]]>;
+	function query(request: Request) {
+		return request.query === "modelServiceProtocols" ? Promise.resolve(protocols) : catalog(request);
+	}
+	return query;
+}
+
 export function serviceFixture(content: string | null) {
-	const apis = getApiProviders().map(({ api }) => api);
-	const globalQuery = vi.fn<Query<{ query: "modelServices" }>>().mockResolvedValue({ path: "models.json", content, schema: modelsConfigSchema, apis });
+	const globalQuery = vi.fn<Query<{ query: "modelServices" }>>().mockResolvedValue({ path: "models.json", content, schema: modelsConfigSchema, apis: registeredApis(),
+		sdk: { openai: { chat: "openai-responses", apis: {} }, google: { chat: "google-generative-ai", apis: {} } },
+	});
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	const render = (session: CatalogSession | null = null) => renderSettings(
 		<SettingsCategoryContext value="models">

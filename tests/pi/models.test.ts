@@ -20,7 +20,13 @@ it("models.json: 两端解析相同的模型、覆盖项和认证引用，opi �
 	const gateway = {
 		api: "openai-completions", baseUrl: "https://example.test/v1", apiKey: "${OPI_TEST_MODEL_KEY}",
 		headers: { "X-Key": "$OPI_TEST_MODEL_KEY" }, compat: { supportsStore: false },
-		models: [{ id: "chat", reasoning: true, input: ["text", "image"], maxTokens: 1024 }, { id: "basic" }],
+		models: [
+			{ type: "image", id: "chat", api: "pi-image", inputLimits: { images: { maxPerMessage: 2 } } },
+			{ type: "classifier", id: "chat", api: "typesafe-system-one", contextWindow: 1024, compat: { imageInput: "assets" } },
+			{ type: "chat", id: "chat", reasoning: true, input: ["text", "image"], maxTokens: 1024 }, { id: "basic" },
+		],
+		imageModelOverrides: { chat: { name: "绘图", cost: { imageOutput: 12 }, output: ["text", "image"] } },
+		classifierModelOverrides: { chat: { name: "分类", contextWindow: 2048, compat: { sendImageOptInHeader: false } } },
 		modelOverrides: { chat: { name: "测试模型", maxTokens: 4096, samplingParams: { temperature: 0.3 } } },
 	};
 	const source = `{\n// Pi\n"providers": {"gateway": ${JSON.stringify(gateway)}}, "future": true,\n}`;
@@ -34,7 +40,7 @@ it("models.json: 两端解析相同的模型、覆盖项和认证引用，opi �
 		});
 		expect((await runtime.getAuth("gateway"))?.auth).toMatchObject({ apiKey: "fixture", headers: { "X-Key": "fixture" } });
 	}
-	expect(opi.collection.getModels("gateway")).toEqual(pi.getModels("gateway"));
+	expect(opi.collection.getAllModels("gateway")).toEqual(pi.getAllModels("gateway"));
 
 	const { content } = await readModelServices();
 	assert(content);
@@ -50,7 +56,7 @@ it("models.json: 两端解析相同的模型、覆盖项和认证引用，opi �
 	expect(pi.getError()).toBeUndefined();
 	expect(pi.getModel("gateway", "chat")?.maxTokens).toBe(8192);
 	const reloaded = await fixtureModels(workspace.agentDir);
-	expect(reloaded.collection.getModels("gateway")).toEqual(pi.getModels("gateway"));
+	expect(reloaded.collection.getAllModels("gateway")).toEqual(pi.getAllModels("gateway"));
 	const chat = reloaded.getModel("gateway", "chat");
 	assert(chat);
 	expect(reloaded.defaultThinking(chat)).toBe("low");
@@ -66,7 +72,9 @@ it("models.json + auth.json: 请求优先使用存储凭据，按模型展开请
 	onTestFinished(server.close);
 	const gateway = {
 		api: "openai-completions", baseUrl: server.url, apiKey: "configured", extraBody: { opiFlag: true },
-		models: [{ id: "chat", headers: { "X-Model": "$OPI_TEST_MODEL_KEY" } }],
+		headers: { "x-model": "provider" },
+		models: [{ id: "chat", headers: { "X-Model": "definition" } }],
+		modelOverrides: { chat: { headers: { "X-Model": "$OPI_TEST_MODEL_KEY" } } },
 	};
 	await saveModelServices(null, JSON.stringify({ providers: { gateway } }));
 	await AuthStorage.create().modify("gateway", async () => ({ type: "api_key", key: "stored" }));

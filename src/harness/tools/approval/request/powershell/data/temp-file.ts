@@ -1,5 +1,5 @@
 import { isFullyQualifiedPath } from "../../../../../platform/storage/paths.ts";
-import { rulePath } from "../../path.ts";
+import { rulePath, type ApprovalPaths } from "../../path.ts";
 import type { SyntaxNode } from "../../../../../platform/syntax-tree/types.ts";
 import type { ShellArgv } from "../../../types.ts";
 import type { FileMutation } from "./members.ts";
@@ -35,14 +35,19 @@ export function temporaryFileMutation(call: FileMutation, source: string, flow: 
 	return { action: "write_file", target: temporaryFileTarget(directory), commands } as const;
 }
 
+export function powerShellTemporaryNames(paths: ApprovalPaths["pathApi"]) {
+	return paths.sep === "\\" ? ["TMP", "TEMP", "USERPROFILE"] : ["TMPDIR"];
+}
+
 export function temporaryFileDirectory(flow: Flow, env: Environment): string | undefined {
 	if (flow.uncertain) return;
 	const paths = env.site.pathApi;
 	// Windows 在缺少目录变量时可退回系统目录，不能用宿主进程的 os.tmpdir() 代替。
 	let dir = paths.sep === "/" ? "/tmp" : undefined;
-	for (const name of paths.sep === "\\" ? ["tmp", "temp", "userprofile"] : ["tmpdir"]) {
-		if (!flow.env.has(name) && !env.values.has(name)) continue;
-		const values = lookup(`$env:${name}`, flow, env);
+	for (const name of powerShellTemporaryNames(paths)) {
+		const key = flow.envKey(name);
+		if (!flow.env.has(key) && !env.values.has(key)) continue;
+		const { values } = lookup({ scope: "env", name: key }, flow, env);
 		if (values.length !== 1 || !values[0]) return;
 		dir = values[0]; break;
 	}

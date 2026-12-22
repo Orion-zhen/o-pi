@@ -1,11 +1,11 @@
 import { act } from "react";
 import { expect, it, vi } from "vitest";
 import { parseModelsDocument } from "../../../../../../src/harness/models/config/document.ts";
-import type { CatalogSession } from "../../../../../../src/gui/frontend/features/models/services/use-service-catalog.ts";
+import type { CatalogQuery, Query } from "../../../../../../src/protocol/queries.ts";
 import type { ModelServiceCatalog } from "../../../../../../src/protocol/config/model-services.ts";
 import { button, click, named } from "../../../forms/form-fixture.ts";
 import { expectSaveEnabled, expectSourceBlocked, saveConfig, source } from "../../../forms/settings-fixture.tsx";
-import { renderServices, serviceFixture } from "./model-services-fixture.tsx";
+import { renderServices, serviceFixture, serviceQueries } from "./model-services-fixture.tsx";
 
 const localService = () => button("编辑服务 local");
 
@@ -85,7 +85,7 @@ it("一个字段改回原值不会清除其他字段的待保存修改", async (
 });
 
 it("改回默认值不同于已保存值时隐藏重置按钮，但仍需保存", async () => {
-	const content = JSON.stringify({ providers: { local: { api: "openai-completions", authHeader: true } } });
+	const content = JSON.stringify({ providers: { local: { api: "openai-completions", baseUrl: "http://localhost/v1", authHeader: true } } });
 	const send = await renderServices(content);
 	await changeAuthHeader();
 	expect(button("重置强制 Bearer 认证")).toBeNull();
@@ -108,10 +108,11 @@ function connectionFixture() {
 		connection: { status: "connected", httpStatus: 200, checkedAt: Date.now(), latencyMs: 12 },
 	};
 	const { send, render } = serviceFixture(content);
-	const catalogQuery = vi.fn<CatalogSession["query"]>().mockResolvedValue(value);
+	const catalogQuery = vi.fn<Query<CatalogQuery>>().mockResolvedValue(value);
+	const query = serviceQueries(catalogQuery);
 	function show(options: { sessionId?: string | null; revision?: number; ready?: boolean } = {}) {
 		const { sessionId = "first", revision = 0, ready = true } = options;
-		return render(sessionId ? { query: catalogQuery, snapshot: { sessionId, modelServicesRevision: revision, canSubmit: ready } } : null);
+		return render(sessionId ? { query, snapshot: { sessionId, modelServicesRevision: revision, canSubmit: ready } } : null);
 	}
 	function delayCheck() {
 		const pending = Promise.withResolvers<ModelServiceCatalog>();
@@ -127,11 +128,106 @@ async function changeAuthHeader() {
 	await click(button("强制 Bearer 认证"));
 }
 
-async function openCandidates() {
+async function openCandidates(id = "remote") {
 	await click("添加模型");
 	await click(document.querySelector<HTMLInputElement>('[aria-label="模型 ID"]'));
-	expect(document.querySelector('[role="option"]')?.textContent).toBe("remote");
+	const options = document.querySelectorAll<HTMLElement>('[role="option"]');
+	expect(Array.from(options, option => option.textContent)).toEqual([id]);
+	return options[0];
 }
+
+async function addCandidate(id: string) {
+	await click(await openCandidates(id));
+	await act(async () => document.querySelector(".service-add")?.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+}
+
+it("添加时同名候选只显示一次，添加后自动选择尚未定义的类型", async () => {
+	const fixture = connectionFixture();
+	const image = { id: "m", type: "image", api: "pi-image" } as const;
+	const classifier = { id: "m", type: "classifier", api: "pi-decision", contextWindow: 2048 } as const;
+	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, candidates: [{ id: "m" }, image, classifier] });
+	await fixture.show();
+	await click(localService());
+	await addCandidate("m");
+	expect(button("收起模型 图片 m")).not.toBeNull();
+	await addCandidate("m");
+	expect(button("收起模型 分类 m")).not.toBeNull();
+	expect(parseModelsDocument((await saveConfig(fixture.send, "saveModelServices")).content).providers.local?.models).toEqual([{ id: "m" }, image, classifier]);
+});
+
+it("聊天候选改为图片时保留输入设置，采用绘图协议并清除聊天上下文", async () => {
+	const fixture = connectionFixture();
+	const id = "google/gemini-3-pro-image";
+	const image = { id, type: "image", api: "openrouter-chat-images" } as const;
+	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, candidates: [{ id, contextWindow: 32768 }, image] });
+	await fixture.show();
+	await click(localService());
+	await addCandidate(id);
+	await click(button("image"));
+	await click(document.querySelector<HTMLButtonElement>('[aria-label="模型类型"] [value="image"]'));
+	const saved = await saveConfig(fixture.send, "saveModelServices");
+	expect(parseModelsDocument(saved.content).providers.local?.models).toEqual([{ id: "m" }, { ...image, input: ["text", "image"] }]);
+});
+
+it("改为分类模型后提示补齐协议和上下文，不能保存未完成的定义", async () => {
+	const fixture = connectionFixture();
+	await fixture.show();
+	await click(localService());
+	await addCandidate("remote");
+	await click(document.querySelector<HTMLButtonElement>('[aria-label="模型类型"] [value="classifier"]'));
+	for (const label of ["模型 API 协议", "上下文 Token"]) {
+		const field = document.querySelector(`[aria-label="${label}"][aria-invalid="true"]`);
+		expect(document.getElementById(field?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("必填");
+	}
+	expectSaveEnabled(false);
+	await click(localService());
+	const summary = document.querySelector('.model-service [role="alert"]')?.textContent;
+	expect(summary).toContain("API 协议");
+	expect(summary).toContain("上下文 Token");
+	await click("models.json");
+	expect(source().defaultValue).not.toMatch(/"api"\s*:\s*""/);
+});
+
+it("切换模型类型时保留公共字段、扩展和注释，不写入空协议", async () => {
+	const content = `{"providers":{"a/b~c":{"api":"openai-completions","baseUrl":"https://local.test","models":[{
+		"id":"m",
+		// 保留扩展
+		"custom":true, "input":["text","image"], "reasoning":true, "maxTokens":1024,
+		"samplingParams":{"temperature":0.7}, "compat":{"supportsStore":false}
+	}]}}}`;
+	await renderServices(content);
+	await click(button("编辑服务 a/b~c"));
+	await click(button("编辑模型 m"));
+	await click(document.querySelector<HTMLButtonElement>('[aria-label="模型类型"] [value="classifier"]'));
+	expectSaveEnabled(false);
+	expect(document.querySelectorAll('.service-model [aria-invalid="true"]')).toHaveLength(2);
+	await click("models.json");
+	const draft = source().defaultValue;
+	expect(draft).toContain("// 保留扩展");
+	expect(parseModelsDocument(draft).providers["a/b~c"]?.models).toEqual([{ id: "m", type: "classifier", custom: true, input: ["text", "image"] }]);
+});
+
+it("无服务协议和 SDK 来源时，聊天模型不能重置显式协议", async () => {
+	await renderServices(JSON.stringify({ providers: { local: { baseUrl: "https://local.test", models: [{ id: "m", api: "openai-responses" }] } } }));
+	await click(localService());
+	await click(button("编辑模型 m"));
+	await click("协议兼容");
+	expect(button("重置模型 API 协议")).toBeNull();
+});
+
+it("同名模型排序时手动计费状态跟随模型", async () => {
+	await renderServices(JSON.stringify({ providers: { local: { baseUrl: "https://local.test", api: "openai-completions",
+		models: [{ id: "m" }, { type: "image", id: "m", api: "pi-image" }] } } }));
+	await click(localService());
+	await click(button("编辑模型 m"));
+	await click("计费");
+	await click(document.querySelector<HTMLButtonElement>('[aria-label="价格来源"] [value="manual"]'));
+	const output = () => document.querySelector('[aria-label="模型 m"] [aria-label="输出单价"]');
+	expect(output()).not.toBeNull();
+	await click(button("下移 m"));
+	expect(document.querySelector(".service-model")?.getAttribute("aria-label")).toBe("模型 图片 m");
+	expect(output()).not.toBeNull();
+});
 
 it("收起的服务自动检测但不修改草稿，点击 badge 重测不会展开，表单复用候选", async () => {
 	const fixture = connectionFixture();
@@ -167,8 +263,7 @@ it("连接草稿只在点击后检测，保存后显示待重载，重载后自�
 	expect(fixture.catalogQuery).toHaveBeenCalledOnce();
 	await click("获取模型");
 	const draft = fixture.catalogQuery.mock.calls[1]?.[0].draft;
-	expect(draft).toMatchObject({ authHeader: true });
-	expect(draft).not.toHaveProperty("models");
+	expect(draft).toMatchObject({ authHeader: true, models: [{ id: "m" }] });
 	expect(badge()?.textContent).toBe("已连接");
 	expect(document.querySelector(".service-model-available")?.textContent).toBe("+1");
 	expect(fixture.send).not.toHaveBeenCalled();
@@ -243,9 +338,7 @@ it("待重载提示独立于草稿检测，添加全部候选后不再提示选�
 	expect(reloadTag()?.textContent).toBe("待重载");
 	await click("获取模型");
 	expect(reloadTag()?.textContent).toBe("待重载");
-	await openCandidates();
-	await click(document.querySelector<HTMLElement>('[role="option"]'));
-	await act(async () => document.querySelector(".service-add")?.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+	await addCandidate("remote");
 	expect(document.querySelector(".service-model-available:not([aria-hidden=true])")).toBeNull();
 	expect(fixture.catalogQuery).toHaveBeenCalledTimes(2);
 });
@@ -339,9 +432,15 @@ it.each([
 	await click("请求设置");
 	expect(document.querySelector('input[aria-label="请求超时（毫秒）"]')).toBeNull();
 	expect(document.querySelector('input[aria-label="重试次数"]')).toBeNull();
+	expect(!!named("协议兼容")).toBe(api === "google-generative-ai");
 	await click(button("编辑模型 m"));
+	const entry = document.querySelector(".service-model");
 	expect(document.querySelector('[role="combobox"][aria-label="思考格式"]')).toBeNull();
-	expect(named("协议兼容")).toBeUndefined();
+	expect(button("模型 API 协议")).toBeNull();
+	expect(document.querySelector('[aria-label="模型 API 地址"]')).toBeNull();
+	await click(named(api ? "协议兼容" : "协议兼容（需修复）", entry));
+	expect(button("模型 API 协议")?.textContent).toBe(api ? "继承服务" : "请选择");
+	expect(document.querySelector('[aria-label="模型 API 地址"]')).not.toBeNull();
 	await click("思考等级映射");
 	expect(document.querySelector<HTMLInputElement>('input[aria-label="opi high 对应的服务商值"]')?.placeholder).toBe("使用 SDK 默认映射");
 	expect(document.querySelector<HTMLInputElement>('input[aria-label="最大输出 Token"]')?.placeholder).toBe("继承 SDK 输出预算");

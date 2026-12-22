@@ -4,13 +4,14 @@ import { shellResultSchema } from "./output/schema.ts";
 import type { ShellBackend } from "./prepare.ts";
 import { resolveShellSkillPaths } from "./skill-paths.ts";
 import { isOrdinaryVariable } from "../approval/request/bash/startup.ts";
+import { powerShellTemporaryNames } from "../approval/request/powershell/data/temp-file.ts";
 import { loadShellToolsConfig } from "./runtime/config.ts";
 import type { ShellName } from "./runtime/platform.ts";
 import type { RemoteWorkspace } from "../../workspace/remote/workspace.ts";
 import { readRemoteAbsolutePath } from "../../workspace/remote/client/path.ts";
 
-function startupNames(shell: ShellName, sources: readonly string[]): string[] {
-	const names = new Set(shell === "powershell" ? [] : ["BASH_ENV", "ENV", "BASHOPTS", "SHELLOPTS", "HOME", "CDPATH", "PATH"]);
+function startupNames(shell: ShellName, paths: RemoteWorkspace["paths"], sources: readonly string[]): string[] {
+	const names = new Set(shell === "powershell" ? powerShellTemporaryNames(paths) : ["BASH_ENV", "ENV", "BASHOPTS", "SHELLOPTS", "HOME", "CDPATH", "PATH"]);
 	for (const source of new Set(sources)) {
 		for (const [name] of source.matchAll(/[a-zA-Z_][a-zA-Z_0-9]*/gu)) if (shell === "powershell" || isOrdinaryVariable(name)) names.add(name);
 	}
@@ -31,7 +32,7 @@ function decodeEnvironment(bytes: Buffer): NodeJS.ProcessEnv {
 export function remoteShell({ worker: session, paths }: RemoteWorkspace) {
 	const prepare: ShellBackend["prepare"] = async ({ shell, command, source, cwd, config, session: metadata, signal, timeout }) => {
 		const settings: RemoteShellSettings = { inherit: config.environment.inherit, removeNames: config.environment.remove_name_regex.map(rule => rule.source), session: metadata };
-		const { value: root, bytes } = await session.collect(["shell-environment", startupNames(shell, [source, command]), cwd, config.python_venv_paths, settings], Infinity, signal);
+		const { value: root, bytes } = await session.collect(["shell-environment", startupNames(shell, paths, [source, command]), cwd, config.python_venv_paths, settings, shell], Infinity, signal);
 		signal?.throwIfAborted();
 		const environment: RemoteShellEnvironment = root === null ? settings : { ...settings, virtualEnv: readRemoteAbsolutePath(root, paths) };
 		return { env: decodeEnvironment(bytes), async run({ signal, onUpdate }) {

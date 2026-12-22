@@ -5,7 +5,7 @@ import { Input } from "@/ui/input.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
 import { Switch } from "@/ui/switch.tsx";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group.tsx";
-import { SettingsChoice, SettingsRow } from "@/forms/settings-controls.tsx";
+import { SettingsChoice, SettingsFieldError, SettingsRow } from "@/forms/settings-controls.tsx";
 import type { ChangeConfig } from "./service-draft.ts";
 
 export const textValue = (value: unknown): string => typeof value === "string" || typeof value === "number" ? String(value) : "";
@@ -26,35 +26,35 @@ type FieldProps<T, Value = T> = {
 	disabled: boolean;
 };
 
+type FieldOptions = { placeholder?: string | undefined; required?: boolean; error?: string | undefined };
+
 // 自定义采样参数允许任意 JSON 值，输入框只展示文本和数字。
-export function ServiceText({ label, value, change, disabled, placeholder, defaultValue, inputMode }: FieldProps<string, unknown> & {
-	placeholder?: string; inputMode?: "decimal";
-}) {
+export function ServiceText({ label, value, change, disabled, placeholder, defaultValue, inputMode, required, error }: FieldProps<string, unknown> & FieldOptions & { inputMode?: "decimal" }) {
 	const id = useId();
 	return <SettingsRow label={label} htmlFor={id} layout="fluid" disabled={disabled}
-		reset={{ value: value ?? defaultValue, defaultValue, apply: () => change(undefined) }}>
-		<Input id={id} aria-label={label} disabled={disabled} value={textValue(value)}
+		labelStatus={<SettingsFieldError message={error} id={`${id}-error`} />}
+		{...(!required && { reset: { value: value ?? defaultValue, defaultValue, apply: () => change(undefined) } })}>
+		<Input id={id} aria-label={label} required={required} disabled={disabled} value={textValue(value)}
+			aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined}
 			type="text" autoComplete="off" spellCheck={false} inputMode={inputMode} placeholder={placeholder}
 			onChange={(event) => change(event.target.value || undefined)} />
 	</SettingsRow>;
 }
 
-export function ServiceNumber({ change, ...props }: FieldProps<string | number, unknown> & { placeholder?: string }) {
+export function ServiceNumber({ change, ...props }: FieldProps<string | number, unknown> & FieldOptions) {
 	return <ServiceText {...props} inputMode="decimal" change={(text) => {
 		const numeric = text !== undefined && /^-?\d+(?:\.\d+)?$/.test(text) && Number.isFinite(Number(text));
 		change(numeric ? Number(text) : text);
 	}} />;
 }
 
-export function ServiceChoice<T extends string>({ label, value, change, disabled, options, optionAvailable, radio = false, required = false, defaultValue, unsetLabel, placeholder, unavailable, hint }: FieldProps<T> & {
+export function ServiceChoice<T extends string>({ label, value, change, disabled, options, optionAvailable, radio = false, required = false, defaultValue, unsetLabel, placeholder, unavailable, hint, error }: FieldProps<T> & FieldOptions & {
 	unavailable?: string | undefined;
 	hint?: string | undefined;
 	options: readonly T[];
 	optionAvailable?: (option: T) => boolean;
 	radio?: boolean;
-	required?: boolean;
 	unsetLabel?: string;
-	placeholder?: string;
 }) {
 	const id = useId();
 	const description = unavailable ?? hint;
@@ -63,11 +63,12 @@ export function ServiceChoice<T extends string>({ label, value, change, disabled
 	const current = effective ?? (unsetLabel ? unset : "");
 	const select = (next: string) => change(next === unset || next === defaultValue ? undefined : options.find(option => option === next));
 	return <SettingsRow label={label} layout={radio ? "choice" : "fluid"} disabled={disabled}
+		labelStatus={<SettingsFieldError message={error} id={`${id}-error`} />}
 		description={description && <span id={id}>{description}</span>}
 		{...(!required && { reset: { value: effective, defaultValue, apply: () => change(undefined) } })}>
 		{radio ? <SettingsChoice label={label} value={current} options={options} disabled={blocked} change={select} />
 			: <Select value={current} disabled={blocked} onValueChange={select}>
-				<SelectTrigger aria-label={label} aria-describedby={description ? id : undefined}>
+				<SelectTrigger aria-label={label} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : description ? id : undefined}>
 					<SelectValue placeholder={placeholder}>{current === unset ? unsetLabel : current || undefined}</SelectValue>
 				</SelectTrigger>
 				<SelectContent>
@@ -96,6 +97,12 @@ export function ServiceInput({ label, value, defaultValue, disabled, change }: F
 			</ToggleGroupItem>)}
 		</ToggleGroup>
 	</SettingsRow>;
+}
+
+export function ServiceOutput({ value, defaultValue, change, disabled }: Omit<FieldProps<("text" | "image")[]>, "label">) {
+	const mode = (output: typeof value) => output && (output.includes("text") ? "image + text" : "image");
+	return <ServiceChoice radio label="输出类型" value={mode(value)} defaultValue={mode(defaultValue)} disabled={disabled}
+		options={["image", "image + text"]} change={next => change(next ? ["image", "text"] : undefined)} />;
 }
 
 export function ServiceBoolean({ label, value, defaultValue, placeholder, disabled, change, unavailable }: FieldProps<boolean> & {

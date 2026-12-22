@@ -93,7 +93,7 @@ async function readContent(
 			path: file.displayPath,
 			media_type: "image",
 			mime_type: detected.mime,
-			content: [`Read image file [${processed.mimeType}]`, ...processed.hints].join("\n"),
+			content: [`Read image file ${file.displayPath} [${processed.mimeType}]`, ...processed.hints].join("\n"),
 			size_bytes: content.sizeBytes,
 			version: content.hash,
 			image: { data: processed.data, mime_type: processed.mimeType },

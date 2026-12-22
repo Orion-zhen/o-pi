@@ -88,10 +88,10 @@ export class InteractiveModels {
 		const { aborted, errors } = await session.modelRuntime.refresh({
 			signal, allowNetwork: true, ...(provider && { providers: [provider], force: true }),
 		});
-		if (aborted) return;
+		if (this.signal.aborted) return;
 		this.updateScope(this.runtime.resolveScopes());
 		this.changed();
-		if (errors.size && session.settingsManager.notices.models) session.bindings.notify(`模型列表刷新失败，已使用缓存: ${[...errors.keys()].join(", ")}`, "warning");
+		if (!aborted && errors.size && session.settingsManager.notices.models) session.bindings.notify(`模型列表刷新失败: ${[...errors.keys()].join(", ")}`, "warning");
 	}
 
 	cancelLogin() { this.loginController?.abort(); }
@@ -121,7 +121,7 @@ export class InteractiveModels {
 			this.updateScope(this.runtime.resolveScopes());
 			await this.refreshCatalog(provider, signal);
 			signal.throwIfAborted();
-			const model = session.modelRuntime.getAvailableSnapshot().find(model => model.provider === provider);
+			const model = session.modelRuntime.loginModel(provider);
 			if (!model) session.bindings.notify(`已登录 ${provider}，该服务没有可用的聊天模型。`, "warning");
 			else if (!session.model) await session.setModel(model);
 		} catch (error) {

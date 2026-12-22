@@ -81,7 +81,7 @@ export type Request =
 	| [op: "project-tool-defaults" | "trust-resources" | "workspace-is-directory"]
 	| [op: "save-project-tool-defaults", tools: readonly string[]]
 	| [op: "environment", names: readonly string[]]
-	| [op: "shell-environment", names: readonly string[], cwd: string, venvPaths: string[], settings: RemoteShellSettings]
+	| [op: "shell-environment", names: readonly string[], cwd: string, venvPaths: string[], settings: RemoteShellSettings, shell: ShellName]
 	| [op: "bash", command: string, venvPaths: string[]];
 export type McpRequest = ["catalog"] | ["open", id: string, server: string]
 	| ["send", id: string, message: JsonRpcMessage, headers?: Record<string, string>] | ["version", id: string, version: string];

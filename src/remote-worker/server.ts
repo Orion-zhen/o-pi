@@ -91,9 +91,9 @@ export function openWorkspace(input: string): BoundWorkspace {
 			}
 			case "environment": return json(Object.fromEntries(request[1].filter(name => Object.hasOwn(process.env, name)).map(name => [name, process.env[name]])));
 			case "shell-environment": {
-				const [, names, cwd, venvPaths, settings] = request;
+				const [, names, cwd, venvPaths, settings, shell] = request;
 				const virtualEnv = await resolvePythonVirtualEnvironment(cwd, venvPaths);
-				const env = modelShellEnvironment({ ...settings, ...(virtualEnv && { virtualEnv }) });
+				const env = modelShellEnvironment(shell, { ...settings, ...(virtualEnv && { virtualEnv }) });
 				await json(shellEnvironmentVariables(env, names));
 				return virtualEnv;
 			}

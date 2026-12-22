@@ -1,6 +1,6 @@
 import type { SyntaxNode } from "../../../../../platform/syntax-tree/types.ts";
 import type { PowerShellWord } from "../../../../../platform/syntax-tree/powershell.ts";
-import { choices, variable, type Flow, type Scalar } from "./flow.ts";
+import { choices, managedLocal, type Flow, type Scalar } from "./flow.ts";
 
 interface FunctionBinding { bodies: ReadonlyMap<number, SyntaxNode>; definite: boolean }
 export type FunctionTable = Map<string, FunctionBinding>;
@@ -42,10 +42,9 @@ function parameters(definition: SyntaxNode): { name: string; stringType: boolean
 	if (parts.length !== 1 || list?.type !== "parameter_list") return;
 	const names = [];
 	for (const node of list.namedChildren) {
-		const match = /^(\[string\]\s*)?(\$[a-z_]\w*)$/iu.exec(node.text);
-		const key = match?.[2] && variable(match[2]);
-		if (!key || key.scope !== "local") return;
-		names.push({ name: key.name, stringType: Boolean(match?.[1]) });
+		const match = /^(\[string\]\s*)?\$([a-z_]\w*)$/iu.exec(node.text);
+		if (!match?.[2] || managedLocal.test(match[2])) return;
+		names.push({ name: match[2].toLowerCase(), stringType: Boolean(match[1]) });
 	}
 	return names;
 }

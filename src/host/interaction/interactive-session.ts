@@ -61,7 +61,7 @@ interface InteractiveOptions {
 	takeRemote?: TakeRemoteWorkspace | undefined;
 }
 
-type InteractiveQuery = Extract<SessionQuery, { query: "modelServiceCatalog" | "complete" | "settingsFile" | "lastReply" | "systemPrompt" | "usage" | "export" }>;
+type InteractiveQuery = Extract<SessionQuery, { query: "modelServiceProtocols" | "modelServiceCatalog" | "complete" | "settingsFile" | "lastReply" | "systemPrompt" | "usage" | "export" }>;
 
 /** 每个交互会话独占一个工作区会话，统一处理输入、命令、查询和取消。 */
 export class InteractiveSession {
@@ -163,6 +163,7 @@ export class InteractiveSession {
 				const content = await this.track(exportHtml(sessionManager, state));
 				return { name: `${sessionId}.html`, mimeType: "text/html", content };
 			}
+			case "modelServiceProtocols": return session.modelRuntime.protocols();
 			case "modelServiceCatalog": return this.track(this.modelServices.read(session.modelRuntime, query, this.commandSignal));
 			case "complete": return this.track(completeCommand(session, query.text));
 			case "lastReply": return session.getLastAssistantText() ?? "";

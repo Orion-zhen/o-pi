@@ -6,7 +6,7 @@ import type { ClientEvent } from "../../protocol/events.ts";
 import { ALLOW_ONCE, DENY_WITH_INSTRUCTION, type ApprovalChoice } from "../../harness/tools/approval/review/dialog-types.ts";
 import { answerForChoice, answerForReview, type ApprovalAnswer } from "../../harness/tools/approval/runtime/interaction.ts";
 import { approvalText, approvalTarget, approvalEnvironment, approvalItemReason, targetApprovalDetails } from "../../harness/tools/approval/presentation.ts";
-import type { ApprovalPresentationArgs } from "../../harness/tools/approval/session.ts";
+import type { ApprovalPresentation } from "../../harness/tools/approval/session.ts";
 import { DialogTiming } from "../../harness/tools/approval/review/timing.ts";
 import { SudoPassword, type DialogOwner } from "./sudo-password.ts";
 
@@ -35,8 +35,7 @@ export class SessionDialogs {
 		return [...this.pending.values()].map(({ dialog }) => dialog);
 	}
 
-	approve(...[request, decision, options, opts, sudoToolCallId]: ApprovalPresentationArgs): Promise<ApprovalAnswer> {
-		const review = opts.review;
+	approve({ request, decision, options, review, sudoToolCallId, ...opts }: ApprovalPresentation): Promise<ApprovalAnswer> {
 		const stage: ApprovalContent["stage"] = { kind: "choose" };
 		const initial = { stage, options: options.map(value => ({ label: approvalLabels[value], value })) };
 		let content: ApprovalContent;

@@ -1,4 +1,4 @@
-import type { Agent } from "@earendil-works/pi-agent-core";
+import type { WorkspaceSession } from "../../session/workspace-session.ts";
 import {
 	CACHE_WARMING_MAX_AGE_MS, CACHE_WARMING_MAX_IDLE_AGE_MS, evaluateCacheWarming, getCacheWarmingDelayMs,
 	getCacheWarmingRequestOptions, getPromptCacheTtlMs, isCacheWarmingReplayable, type Api, type AssistantMessage,
@@ -38,11 +38,11 @@ export class CacheWarmer {
 	onWarmed?: (entry: UsageEntry) => void;
 	constructor(private send: SessionStream, private manager: SessionManager, private mode: () => CacheWarmingMode) {}
 
-	stream(agent: Agent, model: Model<Api>, context: Context, options: ModelsSimpleStreamOptions) {
+	stream(session: WorkspaceSession, model: Model<Api>, context: Context, options: ModelsSimpleStreamOptions) {
 		if (options.sessionId === this.manager.getSessionId()) {
-			const prefix = agent.state.messages.slice();
-			this.start(model, context, options, () => agent.state.model.provider === model.provider && agent.state.model.id === model.id
-				&& prefix.every((message, index) => agent.state.messages[index] === message));
+			const prefix = session.messages.slice();
+			this.start(model, context, options, () => session.model === model
+				&& prefix.every((message, index) => session.messages[index] === message));
 		}
 		return this.send(model, context, options);
 	}
@@ -68,6 +68,10 @@ export class CacheWarmer {
 		this.run = { model, context, options, current, ttl, delay, start: Date.now(), controller: new AbortController(),
 			phase: "streaming", next: 0, deadline: 0, timer: undefined };
 		this.schedule(this.run);
+	}
+
+	onCatalogChanged() {
+		if (this.run && !this.run.current()) this.stop("conversation context changed");
 	}
 
 	onAgentSettled() {

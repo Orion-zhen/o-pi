@@ -15,6 +15,7 @@ export interface Environment {
 	used: Map<string, string | null>;
 }
 export interface Flow {
+	envKey: (name: string) => string;
 	locals: Map<string, Binding>;
 	env: Map<string, EnvValue[]>;
 	args: readonly Scalar[][];
@@ -31,8 +32,8 @@ export function choices<T>(items: T[]): T[] {
 	return unique;
 }
 
-export function initialFlow(cwd: string): Flow {
-	return { locals: new Map(), env: new Map(), args: [], functions: new Map(), positions: [[cwd]], uncertain: false, independent: true };
+export function initialFlow(cwd: string, envKey: Flow["envKey"]): Flow {
+	return { envKey, locals: new Map(), env: new Map(), args: [], functions: new Map(), positions: [[cwd]], uncertain: false, independent: true };
 }
 
 // 延迟解析的输入不能保留即将释放的语法树节点。子进程只继承环境和当前位置。
@@ -54,7 +55,7 @@ function joinBindings<T>(maps: Map<string, T>[], join: (bindings: (T | undefined
 export function merge(first: Flow, ...rest: Flow[]): Flow {
 	if (!rest.length) return first;
 	const flows = [first, ...rest];
-	return { functions: joinBindings(flows.map(f => f.functions), bindings => ({
+	return { envKey: first.envKey, functions: joinBindings(flows.map(f => f.functions), bindings => ({
 		bodies: new Map(bindings.flatMap(b => b ? [...b.bodies] : [])),
 		definite: bindings.every(b => b?.definite),
 	})),
@@ -94,36 +95,37 @@ export function invalidate(flow: Flow, effect: "state" | "bindings" = "state"): 
 }
 
 // 自动变量、偏好设置和作用域限定名不按普通字符串绑定。
-const managed = /^(?:ps.*|.*preference|args|input|matches|home|host|pid|pwd|true|false|null|error(?:view)?|formatenumerationlimit|maximum\w*count|outputencoding|foreach|switch|this|myinvocation|lastexitcode|stacktrace|executioncontext|shellid|profile|ofs|is(?:windows|linux|macos|coreclr)|_|enabledexperimentalfeatures|nestedpromptlevel|event.*|sender)$/iu;
+export const managedLocal = /^(?:ps.*|.*preference|args|input|matches|home|host|pid|pwd|true|false|null|error(?:view)?|formatenumerationlimit|maximum\w*count|outputencoding|foreach|switch|this|myinvocation|lastexitcode|stacktrace|executioncontext|shellid|profile|ofs|is(?:windows|linux|macos|coreclr)|_|enabledexperimentalfeatures|nestedpromptlevel|event.*|sender)$/iu;
+
 export interface Variable { scope: "env" | "local"; name: string }
-function variableName(text: string): string | undefined {
+function variableName(text: string, flow: Flow): Variable | undefined {
 	const match = /^\$\{((?:env:)?[a-z_]\w*)\}$|^\$((?:env:)?[a-z_]\w*)$/iu.exec(text);
-	return (match?.[1] ?? match?.[2])?.toLowerCase();
+	const key = match?.[1] ?? match?.[2];
+	if (!key) return;
+	if (!key.includes(":")) return { scope: "local", name: key.toLowerCase() };
+	const name = flow.envKey(key.slice(4));
+	if (name !== flow.envKey("PSModulePath")) return { scope: "env", name };
 }
 
-function trackedVariable(key: string | undefined): Variable | undefined {
-	if (!key || managed.test(key) || key === "env:psmodulepath") return;
-	return key.startsWith("env:") ? { scope: "env", name: key.slice(4) } : { scope: "local", name: key };
-}
-
-export function variable(text: string): Variable | undefined {
-	return trackedVariable(variableName(text));
+export function variable(text: string, flow: Flow): Variable | undefined {
+	const key = variableName(text, flow);
+	return key?.scope === "local" && managedLocal.test(key.name) ? undefined : key;
 }
 
 export function guidDirectoryPrefix(text: string | undefined, flow: Flow): string | undefined {
-	const key = text && variable(text);
+	const key = text && variable(text, flow);
 	return !flow.uncertain && key && key.scope === "local" ? flow.locals.get(key.name)?.guidPrefix : undefined;
 }
 
 export function temporaryFileVariable(text: string, flow: Flow): Binding | undefined {
 	if (flow.uncertain) return;
-	const key = variable(text.startsWith('"') && text.endsWith('"') ? text.slice(1, -1) : text);
+	const key = variable(text.startsWith('"') && text.endsWith('"') ? text.slice(1, -1) : text, flow);
 	const binding = key?.scope === "local" ? flow.locals.get(key.name) : undefined;
 	return binding?.tempFileDirectory ? binding : undefined;
 }
 
 export function variableType(text: string, flow: Flow): Binding["type"] {
-	const key = variable(text);
+	const key = variable(text, flow);
 	if (flow.uncertain || !key) return "unknown";
 	return key.scope === "env" ? "string" : flow.locals.get(key.name)?.type ?? "unknown";
 }
@@ -141,11 +143,13 @@ export function assign(flow: Flow, { scope, name }: Variable, binding: Binding):
 // 右侧已检查。只有写入本身可能改变其他会话状态时，才放弃位置等已知信息。
 export function applyAssignment(flow: Flow, target: string, operator: string, lhsType: Binding["type"], rhs: Binding): void {
 	flow.independent = false;
-	const name = variableName(target);
-	const key = trackedVariable(name);
+	const key = variableName(target, flow);
+	if (key?.scope === "local" && managedLocal.test(key.name)) {
+		if (operator === "=" && key.name === "outputencoding" && rhs.type === "encoding") return;
+		if (operator === "=" && key.name === "progresspreference" && rhs.type === "string") return;
+		return invalidate(flow);
+	}
 	if (operator === "=" && key) return assign(flow, key, rhs);
-	if (operator === "=" && name === "outputencoding" && rhs.type === "encoding") return;
-	if (operator === "=" && name === "progresspreference" && rhs.type === "string") return;
 	if (["+=", "-=", "*=", "/=", "%="].includes(operator) && rhs.type === "number"
 		&& key?.scope === "local" && !flow.uncertain && lhsType === "number") {
 		assign(flow, key, { type: "number", values: [undefined] });
@@ -154,18 +158,24 @@ export function applyAssignment(flow: Flow, target: string, operator: string, lh
 	invalidate(flow);
 }
 
-export function lookup(text: string, flow: Flow, env: Environment, interpolate = false): Scalar[] {
-	if (/^\$true$/iu.test(text)) return ["True"];
-	if (/^\$false$/iu.test(text)) return ["False"];
-	if (interpolate && /^\$(?:pwd|\{pwd\})$/iu.test(text)) return choices(flow.positions.map(([cwd]) => typeof cwd === "string" ? env.site.pathApi.normalize(cwd) : undefined));
-	const key = variable(text);
-	if (!key) return [undefined];
-	const values = key.scope === "local" ? flow.locals.get(key.name)?.values ?? [undefined]
-		: (flow.env.get(key.name) ?? [startup]).map(value => {
-			if (value !== startup) return value;
-			const entry = env.values.get(key.name);
-			env.used.set(entry?.[0] ?? key.name, entry?.[1] ?? null);
-			return entry?.[1] ?? (interpolate ? "" : undefined);
-		});
-	return flow.uncertain ? choices([...values, undefined]) : choices(values);
+export function lookup(key: Variable, flow: Flow, env: Environment, interpolate = false): Binding {
+	if (key.scope === "local") {
+		const binding = flow.locals.get(key.name);
+		if (!binding) return { type: "unknown", values: [undefined] };
+		if (flow.uncertain) return { type: "unknown", values: choices([...binding.values, undefined]) };
+		return binding.tempFileDirectory ? binding : { type: binding.type, values: binding.values };
+	}
+	const values = (flow.env.get(key.name) ?? [startup]).map(value => {
+		if (value !== startup) return value;
+		const entry = env.values.get(key.name);
+		env.used.set(entry?.[0] ?? key.name, entry?.[1] ?? null);
+		return entry?.[1] ?? (interpolate ? "" : undefined);
+	});
+	if (flow.uncertain) return { type: "unknown", values: choices([...values, undefined]) };
+	return { type: "string", values: choices(values) };
+}
+
+export function automaticValue(text: string): Binding | undefined {
+	if (/^\$true$/iu.test(text)) return { type: "unknown", values: ["True"] };
+	if (/^\$false$/iu.test(text)) return { type: "unknown", values: ["False"] };
 }

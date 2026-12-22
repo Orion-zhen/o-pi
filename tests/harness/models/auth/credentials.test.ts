@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { getOrCreateDeviceId } from "../../../../src/harness/models/auth/device-id.ts";
 import { FileCredentials } from "../../../../src/harness/models/auth/credentials.ts";
 import { useModelServicesTestSetup } from "../test-support.ts";
-import { loadProvider } from "../fixtures.ts";
+import { fixtureModels, loadProvider } from "../fixtures.ts";
 
 const temp = useModelServicesTestSetup();
 const token = (access: string) => ({ type: "oauth" as const, access, refresh: "fixture", expires: 100 });
@@ -39,6 +39,29 @@ it("两个会话轮换凭据时串行读取最新值，等待中的取消不会�
 	await right.delete("provider");
 	expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ other: { type: "api_key", key: "keep" } });
 	if (process.platform !== "win32") expect((await stat(path)).mode & 0o077).toBe(0);
+});
+
+it("会话关闭时取消凭据请求，已发起的 Radius 令牌轮换仍写回磁盘", async () => {
+	const store = new FileCredentials(join(temp.path, "auth.json"));
+	await store.modify("radius", async () => token("expired"));
+	const runtime = await fixtureModels(temp.path);
+	const started = Promise.withResolvers<void>(), response = Promise.withResolvers<Response>();
+	vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+		started.resolve();
+		return response.promise;
+	});
+	const auth = runtime.getAuth("radius");
+	await started.promise;
+	let closed = false;
+	const closing = runtime.dispose().then(() => { closed = true; });
+	try {
+		await expect(auth).rejects.toMatchObject({ name: "AbortError" });
+		expect(closed).toBe(false);
+	} finally {
+		response.resolve(Response.json({ access_token: "new", refresh_token: "rotated", expires_in: 3600 }));
+		await closing;
+	}
+	expect(await store.read("radius")).toMatchObject({ access: "new", refresh: "rotated" });
 });
 
 it("保存同一个命令密钥后重新解析，列出凭据时不执行命令", async () => {

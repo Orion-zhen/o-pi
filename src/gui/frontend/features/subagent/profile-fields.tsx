@@ -1,23 +1,15 @@
 import { useId } from "react";
-import { AnimatePresence } from "motion/react";
 import { resolveModelReference } from "../../../../harness/models/selection/reference.ts";
 import type { AgentProfile } from "../../../../harness/context/resources/agent-profile.ts";
 import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import { modelKey } from "../../../../client/model-catalog.ts";
 import { ModelSelect } from "@/features/models/model-select.tsx";
-import { SettingsRow, SettingsSelect } from "@/forms/settings-controls.tsx";
+import { SettingsFieldError, SettingsRow, SettingsSelect } from "@/forms/settings-controls.tsx";
 import { SettingsToolField } from "@/forms/tool-field.tsx";
 import { Input, Textarea } from "@/ui/input.tsx";
-import { InlineFade } from "@/ui/motion/animated.tsx";
 import { Switch } from "@/ui/switch.tsx";
 
 export type ProfileOptions = Pick<SessionSnapshot, "models" | "tools">;
-
-function FieldError({ message }: { message: string }) {
-	return <AnimatePresence initial={false} mode="popLayout">
-		{message && <InlineFade key={message} role="alert">{message}</InlineFade>}
-	</AnimatePresence>;
-}
 
 export function ProfileForm({ fields, models, tools, disabled, change, nameError, autoFocus }: ProfileOptions & {
 	fields: AgentProfile; disabled: boolean; change: (fields: AgentProfile) => void; nameError: string; autoFocus: boolean;
@@ -33,11 +25,11 @@ export function ProfileForm({ fields, models, tools, disabled, change, nameError
 	};
 	const descriptionError = !fields.description.trim();
 	return <div className="settings-fields">
-		<SettingsRow label="名称" htmlFor={`${id}-name`} layout="fluid" labelStatus={<FieldError message={nameError} />}>
+		<SettingsRow label="名称" htmlFor={`${id}-name`} layout="fluid" labelStatus={<SettingsFieldError message={nameError} />}>
 			<Input id={`${id}-name`} autoFocus={autoFocus} disabled={disabled} autoComplete="off" spellCheck={false} value={fields.name}
 				aria-invalid={!!nameError} onChange={event => change({ ...fields, name: event.target.value })} />
 		</SettingsRow>
-		<SettingsRow label="描述" htmlFor={`${id}-description`} layout="fluid" labelStatus={<FieldError message={descriptionError ? "请填写描述" : ""} />}>
+		<SettingsRow label="描述" htmlFor={`${id}-description`} layout="fluid" labelStatus={<SettingsFieldError message={descriptionError ? "请填写描述" : ""} />}>
 			<Input id={`${id}-description`} disabled={disabled} value={fields.description} aria-invalid={descriptionError}
 				onChange={event => change({ ...fields, description: event.target.value })} />
 		</SettingsRow>

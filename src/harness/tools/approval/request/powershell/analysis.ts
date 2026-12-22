@@ -305,7 +305,7 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 				return;
 			}
 			case "foreach_statement": {
-				const [v, seq, body] = node.namedChildren, key = v && variable(v.text);
+				const [v, seq, body] = node.namedChildren, key = v && variable(v.text, flow);
 				const items = seq && loopValues(seq, flow, env);
 				if (!key || !items || !body) break;
 				flow.independent = false;

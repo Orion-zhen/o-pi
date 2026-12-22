@@ -21,7 +21,7 @@ const runUserBash: ShellBackend["runUserBash"] = async (command, { cwd, signal }
 const prepare: ShellBackend["prepare"] = async ({ shell: name, command, cwd, config, timeout, session, hostSessionFile, signal }) => {
 	const shell = name === "bash" ? getBashConfig(config.bash_path) : getPowerShellConfig();
 	const venv = await resolvePythonVirtualEnvironment(cwd, config.python_venv_paths);
-	const env = buildExecutionEnvironment({ ...session, sessionFile: hostSessionFile }, config.environment, venv, path.join(getAgentDir(), "bin"));
+	const env = buildExecutionEnvironment(name, { ...session, sessionFile: hostSessionFile }, config.environment, venv, path.join(getAgentDir(), "bin"));
 	if (hostServices && config.environment.inherit) {
 		await applySystemProxy(env, config.environment.remove_name_regex, hostServices.resolveProxy, signal);
 	}

@@ -66,7 +66,7 @@ describe("read", () => {
 			path: "pixel.gif",
 			media_type: "image",
 			mime_type: "image/gif",
-			content: "Read image file [image/gif]",
+			content: "Read image file pixel.gif [image/gif]",
 			size_bytes: imageBytes.byteLength,
 			image: {
 				data: imageBytes.toString("base64"),
@@ -82,9 +82,10 @@ describe("read", () => {
 
 	it("BMP 通过 SDK 转换为 PNG 并保留转换提示", async () => {
 		const bmp = Buffer.from("Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AA==", "base64");
-		const result = await seedRead("pixel.bmp", bmp);
+		const result = await seedRead("图片/pixel.bmp", bmp);
 		expect(result).toMatchObject({
 			mime_type: "image/bmp", image: { mime_type: "image/png", data: expect.stringMatching(/^iVBORw0KGgo/) },
+			content: "Read image file 图片/pixel.bmp [image/png]\n[Image converted from image/bmp to image/png.]",
 			hints: ["[Image converted from image/bmp to image/png.]"],
 		});
 	});

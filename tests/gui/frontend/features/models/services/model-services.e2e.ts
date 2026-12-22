@@ -82,11 +82,40 @@ test("编辑服务、增删模型和切换 JSON 共用草稿，保存与放弃�
 	expect(await readFile(file, "utf8")).toBe(saved);
 });
 
-async function openCost(page: Page, provider: string, model: string) {
+test("手动添加同名图片和分类模型，保存后删除图片不影响其他定义和覆盖", async ({ gui: { page }, workspace: { agentDir } }) => {
+	const file = path.join(agentDir, "models.json");
+	const provider = { ...parse(original).providers.local, imageModelOverrides: { base: { name: "绘图" } } };
+	await writeFile(file, JSON.stringify({ providers: { local: provider } }));
 	await open(page);
 	const pane = services(page);
-	await pane.getByRole("button", { name: `编辑服务 ${provider}` }).click();
-	await pane.getByRole("button", { name: `编辑模型 ${model}` }).click();
+	await pane.getByRole("button", { name: "编辑服务 local" }).click();
+	const add = async (api: string) => {
+		await pane.getByRole("button", { name: "添加模型" }).click();
+		await pane.getByLabel("模型 ID", { exact: true }).fill("base");
+		await pane.getByRole("button", { name: "添加", exact: true }).click();
+		await expect(settings(page).getByRole("button", { name: "保存", exact: true })).toBeDisabled();
+		await selectSetting(page, "模型 API 协议", api);
+	};
+	await add("pi-image");
+	await pane.getByRole("radio", { name: "image + text" }).check();
+	await add("pi-decision");
+	await pane.getByLabel("上下文 Token", { exact: true }).fill("8192");
+	await save(page);
+	const saved = async () => parse(await readFile(file, "utf8")).providers.local;
+	const image = { id: "base", type: "image", api: "pi-image", output: ["image", "text"] };
+	const classifier = { id: "base", type: "classifier", api: "pi-decision", contextWindow: 8192 };
+	expect(await saved()).toEqual({ ...provider, models: [...provider.models, image, classifier] });
+	await pane.getByRole("button", { name: "删除模型 图片 base", exact: true }).click();
+	await pane.getByRole("button", { name: "确认删除模型 图片 base" }).click();
+	await save(page);
+	expect(await saved()).toEqual({ ...provider, models: [...provider.models, classifier] });
+});
+
+async function openCost(page: Page) {
+	await open(page);
+	const pane = services(page);
+	await pane.getByRole("button", { name: "编辑服务 local", exact: true }).click();
+	await pane.getByRole("button", { name: "编辑模型 base", exact: true }).click();
 	await pane.getByRole("button", { name: "计费", exact: true }).click();
 	return pane.getByRole("radiogroup", { name: "价格来源" });
 }
@@ -94,7 +123,7 @@ async function openCost(page: Page, provider: string, model: string) {
 test("自定义模型计费支持输入小数并清除配置", async ({ gui: { page }, workspace: { agentDir } }) => {
 	const file = path.join(agentDir, "models.json");
 	const model = async () => parse(await readFile(file, "utf8")).providers.local.models[0];
-	const source = await openCost(page, "local", "base");
+	const source = await openCost(page);
 	await source.getByRole("radio", { name: "手动填写" }).click();
 	const read = services(page).getByLabel("缓存读取单价", { exact: true });
 	await read.fill("");
@@ -106,21 +135,22 @@ test("自定义模型计费支持输入小数并清除配置", async ({ gui: { p
 	expect(await model()).not.toHaveProperty("cost");
 });
 
-test("目录模型计费从免费切回手动填写时可以放弃或保存修改", async ({ gui: { page }, workspace: { agentDir } }) => {
+test("模型定义计费从免费切回手动填写可放弃或保存，不继承或改写已有覆盖", async ({ gui: { page }, workspace: { agentDir } }) => {
 	const file = path.join(agentDir, "models.json");
-	const id = "claude-sonnet-4-6";
 	const config = parse(original);
-	config.providers.anthropic.modelOverrides = { [id]: { cost: { output: 12 } } };
+	const overrides = { base: { cost: { output: 12 } } };
+	config.providers.local.modelOverrides = overrides;
 	await writeFile(file, JSON.stringify(config));
-	const cost = async () => parse(await readFile(file, "utf8")).providers.anthropic.modelOverrides[id].cost;
-	const source = await openCost(page, "anthropic", id);
+	const local = async () => parse(await readFile(file, "utf8")).providers.local;
+	const source = await openCost(page);
+	await expect(source.getByRole("radio", { name: "未配置" })).toBeChecked();
 	const manual = source.getByRole("radio", { name: "手动填写" });
 	const free = source.getByRole("radio", { name: "免费" });
 	const output = services(page).getByLabel("输出单价", { exact: true });
 	await free.click();
 	await save(page);
 	const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-	expect(await cost()).toEqual({ ...zero, tiers: [], imageOutput: 0 });
+	expect((await local()).models[0].cost).toEqual(zero);
 	await manual.click();
 	await output.fill("15");
 	await settings(page).getByRole("button", { name: "放弃", exact: true }).click();
@@ -128,7 +158,9 @@ test("目录模型计费从免费切回手动填写时可以放弃或保存修�
 	await manual.click();
 	await output.fill("15");
 	await save(page);
-	expect(await cost()).toEqual({ ...zero, output: 15 });
+	const saved = await local();
+	expect(saved.models[0].cost).toEqual({ ...zero, output: 15 });
+	expect(saved.modelOverrides).toEqual(overrides);
 });
 
 test("表单显示实际默认值，修改及重置保留继承行为", async ({ gui: { page }, workspace: { agentDir } }) => {
@@ -177,19 +209,22 @@ test("表单显示实际默认值，修改及重置保留继承行为", async ({
 	expect(saved).not.toHaveProperty("compat.thinkingFormat");
 });
 
-test("开启思考能力后编辑映射，保留原生格式和模型覆盖层", async ({ gui: { page }, workspace: { agentDir } }) => {
+test("仅有覆盖时不显示模型行，添加同名定义后思考映射和格式只写入定义", async ({ gui: { page }, workspace: { agentDir } }) => {
 	const file = path.join(agentDir, "models.json");
+	const modelOverrides = { m: { maxTokens: 4096, reasoning: true } };
 	await writeFile(file, JSON.stringify({ providers: { local: {
 		api: "openai-completions", baseUrl: "http://127.0.0.1:1/v1", apiKey: "local",
-		models: [], modelOverrides: { m: { maxTokens: 4096 } },
+		models: [], modelOverrides,
 	} } }));
 	await open(page);
 	const pane = services(page);
 	await pane.getByRole("button", { name: "编辑服务 local", exact: true }).click();
+	const model = pane.getByRole("article", { name: "模型 m", exact: true });
+	await expect(pane.getByText("0 个模型", { exact: true })).toBeVisible();
+	await expect(model).toHaveCount(0);
 	await pane.getByRole("button", { name: "添加模型", exact: true }).click();
 	await pane.getByLabel("模型 ID", { exact: true }).fill("m");
 	await pane.getByRole("button", { name: "添加", exact: true }).click();
-	const model = pane.getByRole("article", { name: "模型 m", exact: true });
 	await expect(model.getByRole("switch", { name: "思考能力", exact: true })).not.toBeChecked();
 	await model.getByRole("button", { name: "思考等级映射", exact: true }).click();
 	await expect(model.getByRole("checkbox", { name: "在 opi 中启用 xhigh", exact: true })).toBeDisabled();
@@ -200,9 +235,9 @@ test("开启思考能力后编辑映射，保留原生格式和模型覆盖层",
 	await model.getByRole("combobox", { name: "思考格式", exact: true }).click();
 	await page.getByRole("option", { name: "deepseek", exact: true }).click();
 	await save(page);
-	expect(parse(await readFile(file, "utf8")).providers.local).toMatchObject({
-		models: [{ id: "m" }], modelOverrides: { m: { maxTokens: 4096, reasoning: true, compat: { thinkingFormat: "deepseek" }, thinkingLevelMap: { xhigh: "max" } } },
-	});
+	const saved = parse(await readFile(file, "utf8")).providers.local;
+	expect(saved.models).toEqual([{ id: "m", reasoning: true, compat: { thinkingFormat: "deepseek" }, thinkingLevelMap: { xhigh: "max" } }]);
+	expect(saved.modelOverrides).toEqual(modelOverrides);
 });
 
 test("思考映射表编辑服务商值，禁用、单项还原和整体还原正确保存", async ({ gui: { page }, workspace: { agentDir } }) => {
@@ -475,9 +510,6 @@ test("模型 ID 输入筛选候选，也可直接添加自定义模型", async (
 		await model.getByLabel("最大输出 Token", { exact: true }).fill("4096");
 		await service.getByRole("button", { name: "添加模型", exact: true }).click();
 		await expect(candidates.getByRole("option")).toHaveText(["remote:high"]);
-		await input.fill("remote");
-		await expect(service.getByRole("button", { name: "添加", exact: true })).toBeDisabled();
-		await expect(service.getByRole("alert")).toHaveText("模型 ID已存在");
 		await input.fill(" custom-id ");
 		await expect(candidates).toHaveCount(0);
 		await input.press("Enter");

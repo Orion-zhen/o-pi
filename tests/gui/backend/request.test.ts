@@ -44,12 +44,12 @@ it("模块保存协议保留缺失版本，拒绝覆盖外部创建或删除的�
 	expect((await load()).content).toBeNull();
 });
 
-it("草稿可继承模型连接，混合协议只读本地候选及其覆盖值", async () => {
+it("草稿可继承模型连接，混合协议只读本地定义，忽略未填完的预算和覆盖项", async () => {
 	await configureModel(agentDir, "http://localhost:8080/v1", "local");
 	await writeFile(path.join(agentDir, "configs", "discord-presence.jsonc"), '{"enabled":false}');
 	await client.host.start(temp.path);
 	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [{ id: "remote" }] }));
-	const first = { id: "first", api: "openai-completions", baseUrl: "https://first.test/v1", maxTokens: "1." };
+	const first = { id: "first", api: "openai-completions", baseUrl: "https://first.test/v1", contextWindow: 8192, maxTokens: "1." };
 	const query = (models: object[]) => handleGuiRequest(client, "query", {
 		sessionId: client.selected?.id,
 		value: { query: "modelServiceCatalog", provider: "custom", draft: {
@@ -60,7 +60,7 @@ it("草稿可继承模型连接，混合协议只读本地候选及其覆盖值"
 	expect(String(fetch.mock.calls[0]?.[0])).toBe("https://first.test/v1/models");
 	const second = { id: "second", api: "anthropic-messages", baseUrl: "https://second.test" };
 	expect(await query([first, second])).toMatchObject({
-		connection: { status: "catalog" }, candidates: [{ id: "first", contextWindow: 4096, input: ["text", "image"] }, { id: "second" }],
+		connection: { status: "catalog" }, candidates: [{ id: "first", contextWindow: 8192, input: ["text"] }, { id: "second" }],
 	});
 	expect(fetch).toHaveBeenCalledOnce();
 });

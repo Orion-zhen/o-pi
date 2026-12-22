@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { statSync } from "node:fs";
 import path, { basename, delimiter, relative, resolve, win32 } from "node:path";
 import which from "which";
 import { isFullyQualifiedPath } from "../storage/paths.ts";
@@ -60,17 +61,38 @@ function detectBash() {
 	return findGitBash() ?? findExecutableOnPath("bash.exe");
 }
 
-export function findBash(bashPath: string | null): ShellConfig | { error: string } {
+function cacheWindowsPath<Result>(lookup: (configured: string | null) => Result) {
+	let cached: { configured: string | null; searchPath: string | undefined; file: string } | undefined;
+	return (configured: string | null = null) => {
+		if (!windows) return lookup(configured);
+		const searchPath = process.env.PATH;
+		if (cached && cached.configured === configured && cached.searchPath === searchPath) {
+			try {
+				// 与 which 一样用 stat 判断文件，避免 existsSync 误判 Microsoft Store 执行别名。
+				if (statSync(cached.file).isFile()) return cached.file;
+			} catch { /* 文件消失或不可访问，重新查找。 */ }
+		}
+		const file = lookup(configured);
+		cached = typeof file === "string" ? { configured, searchPath, file } : undefined;
+		return file;
+	};
+}
+
+const findBashPath = cacheWindowsPath(bashPath => {
 	if (bashPath === null) {
-		const file = detectBash();
-		return file ? bashConfig(file) : { error: "Bash not found. Install Bash or set bash_path in configs/shell-tools.jsonc." };
+		return detectBash() ?? { error: "Bash not found. Install Bash or set bash_path in configs/shell-tools.jsonc." };
 	}
 	const absolute = isFullyQualifiedPath(bashPath, path);
 	if (!absolute && basename(bashPath) !== bashPath) return { error: `bash_path must be an absolute path or a name in PATH: ${bashPath}` };
 	const file = absolute ? executableAt(bashPath) : findExecutableOnPath(bashPath);
 	if (!file) return { error: `Bash executable not found (bash_path): ${bashPath}` };
 	if (/^sh(?:\.exe)?$/iu.test(basename(file))) return { error: `bash_path requires Bash, not sh: ${file}` };
-	return bashConfig(file);
+	return file;
+});
+
+export function findBash(bashPath: string | null): ShellConfig | { error: string } {
+	const file = findBashPath(bashPath);
+	return typeof file === "string" ? bashConfig(file) : file;
 }
 
 export function getBashConfig(bashPath: string | null = null): ShellConfig {
@@ -85,9 +107,9 @@ export function getLoginBashConfig(): ShellConfig {
 	return bashConfig(file);
 }
 
-export function findPowerShell() {
-	return findExecutableOnPath("pwsh") ?? findExecutableOnPath("powershell");
-}
+export const findPowerShell: () => string | undefined = cacheWindowsPath(
+	() => findExecutableOnPath("pwsh") ?? findExecutableOnPath("powershell"),
+);
 
 export function getPowerShellConfig(): ShellConfig {
 	const executable = findPowerShell();

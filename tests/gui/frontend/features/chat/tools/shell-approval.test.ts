@@ -27,9 +27,9 @@ function render(approval: ShellApprovalDetails) {
 }
 
 const singleUseOptions = ["Allow once", "Deny", "Deny with instruction"] as const;
-function openShell(...args: Parameters<SessionDialogs["approve"]>) {
+function openShell(prompt: Parameters<SessionDialogs["approve"]>[0]) {
 	const dialogs = new SessionDialogs(() => {}, () => 0);
-	const pending = dialogs.approve(...args);
+	const pending = dialogs.approve(prompt);
 	const [dialog] = dialogs.list();
 	if (dialog?.kind !== "shellApproval") throw new Error("缺少审批弹窗");
 	return { dialogs, pending, dialog };
@@ -37,8 +37,8 @@ function openShell(...args: Parameters<SessionDialogs["approve"]>) {
 
 describe("Shell 审批呈现", () => {
 	it("审批完整显示长命令和写入目标，允许一次后拒绝重复响应", async () => {
-		const { dialogs, pending, dialog } = openShell({ ...request, detail: { command: command.replace("中文🧪", "\x1b[31m中文🧪\x1b[0m") } },
-			decision, APPROVAL_OPTIONS, {});
+		const { dialogs, pending, dialog } = openShell({ request: { ...request, detail: { command: command.replace("中文🧪", "\x1b[31m中文🧪\x1b[0m") } },
+			decision, options: APPROVAL_OPTIONS });
 		const document = render(dialog.approval);
 		expect(document.querySelector("figure code.language-bash")?.textContent).toBe(command);
 		expect(document.querySelector("script")).toBeNull();
@@ -58,7 +58,7 @@ describe("Shell 审批呈现", () => {
 		const command = "git push origin main";
 		const request = await buildPowerShellApprovalRequest(command, { command, cwd: "/project", env: {} }, localApprovalPaths);
 		const reason = "确认推送到远端";
-		const { dialogs, pending, dialog } = openShell(request, ask(request, reason), APPROVAL_OPTIONS, {});
+		const { dialogs, pending, dialog } = openShell({ request, decision: ask(request, reason), options: APPROVAL_OPTIONS });
 		expect(dialog.title).toBe("执行 PowerShell 命令");
 		const document = render(dialog.approval);
 		expect(document.querySelector("figure code.language-powershell")?.textContent).toBe(command);
@@ -74,7 +74,7 @@ describe("Shell 审批呈现", () => {
 			review: { match_all: true, action: "ask", reason: "确认读取", commands: [] },
 		} }, new SessionApprovalStore());
 		if (decision.kind !== "ask") throw new Error("读取应当询问");
-		const { dialogs, pending, dialog } = openShell(r, decision, singleUseOptions, {});
+		const { dialogs, pending, dialog } = openShell({ request: r, decision, options: singleUseOptions });
 		expect(dialog.approval.items).toMatchObject([{ target: command, reason: expect.stringMatching(/确认读取.*Unresolved argument at 1:13: \$report/u) }]);
 		dialogs.cancel(); await pending;
 	});
@@ -82,7 +82,7 @@ describe("Shell 审批呈现", () => {
 	it("免密 sudo 执行结束时关闭原审批，期间没有密码框", async () => {
 		const request = await buildBashApprovalRequest("sudo id", { cwd: "/project", command: "sudo id", env: {} }, { runtime: localApprovalPaths, askpass: true });
 		const owner = { refreshDialogs() {} };
-		const { dialogs, pending, dialog } = openShell(request, ask(request, "sudo"), singleUseOptions, {}, "call");
+		const { dialogs, pending, dialog } = openShell({ request, decision: ask(request, "sudo"), options: singleUseOptions, sudoToolCallId: "call" });
 		dialogs.respond({ id: dialog.id, value: "Allow once" }, owner);
 		await expect(pending).resolves.toMatchObject({ kind: "approved" });
 		expect(dialogs.sudoFor(owner)?.dialog).toMatchObject({ id: dialog.id, stage: { kind: "waiting" } });
@@ -97,7 +97,7 @@ describe("Shell 审批呈现", () => {
 		const request = shell === "bash" ? await buildBashApprovalRequest(command, call, { runtime: localApprovalPaths, askpass: true }) : await buildPowerShellApprovalRequest(command, call, localApprovalPaths);
 		const unit = request.units.find(({ action }) => action === "write_redirect");
 		if (!unit) throw new Error("缺少重定向");
-		const { dialogs, pending, dialog } = openShell(request, { kind: "ask", reason: "target", items: [{ unit, reason: "target" }] }, singleUseOptions, {});
+		const { dialogs, pending, dialog } = openShell({ request, decision: { kind: "ask", reason: "target", items: [{ unit, reason: "target" }] }, options: singleUseOptions });
 		expect(JSON.stringify(dialogs.list())).not.toContain("private-value");
 		expect(dialog.approval.items[0]?.target).toContain(expression);
 		expect(dialogs.reveal(dialog.id).items[0]?.target).toContain("private-value.log");
@@ -112,7 +112,7 @@ describe("Shell 审批呈现", () => {
 	] as const)("%s", async (_, requestInstruction) => {
 		vi.useFakeTimers();
 		try {
-			const { dialogs, pending, dialog } = openShell(request, decision, APPROVAL_OPTIONS, { timeout: 1000 });
+			const { dialogs, pending, dialog } = openShell({ request, decision, options: APPROVAL_OPTIONS, timeout: 1000 });
 			expect(dialog.deadline).toBe(Date.now() + 1000);
 			if (requestInstruction) {
 				await vi.advanceTimersByTimeAsync(800);
@@ -130,8 +130,8 @@ describe("Shell 审批呈现", () => {
 	it("拒绝写入文件时可查看拟写入内容并跳过说明", async () => {
 		const dialogs = new SessionDialogs(() => {}, () => 0);
 		const unit: ApprovalUnit = { action: "write_file", target: { kind: "path", value: "/project/a.txt" }, remember: true };
-		const pending = dialogs.approve({ tool: "write", cwd: "/project", unit, detail: { path: "a.txt", content: "hello" } },
-			{ kind: "ask", reason: "write", items: [{ unit, reason: "write" }] }, APPROVAL_OPTIONS, {});
+		const pending = dialogs.approve({ request: { tool: "write", cwd: "/project", unit, detail: { path: "a.txt", content: "hello" } },
+			decision: { kind: "ask", reason: "write", items: [{ unit, reason: "write" }] }, options: APPROVAL_OPTIONS });
 		const [dialog] = dialogs.list();
 		if (dialog?.kind !== "toolApproval") throw new Error("缺少文件审批");
 		expect(dialog.title).toBe("写入文件");

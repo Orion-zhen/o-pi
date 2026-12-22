@@ -1,12 +1,16 @@
 import type { ApprovalPort } from "../../../session/contracts.ts";
-import type { GateContext } from "../../../session/tools/context.ts";
+import type { DialogOptions, GateContext } from "../../../session/tools/context.ts";
 import { recordModelUsage } from "../../../observability/stats/background-usage.ts";
-import type { ApprovalAnswer, ApprovalInteraction } from "../runtime/interaction.ts";
+import type { ApprovalAnswer } from "../runtime/interaction.ts";
 import type { GatePrompt } from "./dialog-types.ts";
 import { prepareReview } from "./prepare.ts";
+import type { ReviewPlan } from "./timing.ts";
 
-export type ApprovalPresentationArgs = [...Required<Parameters<ApprovalInteraction>>, sudoToolCallId?: string | undefined];
-export type ApprovalPresenter = (...args: ApprovalPresentationArgs) => Promise<ApprovalAnswer>;
+export type ApprovalPresentation = Pick<GatePrompt, "request" | "decision" | "options"> & DialogOptions & {
+	review?: ReviewPlan | undefined;
+	sudoToolCallId?: string | undefined;
+};
+export type ApprovalPresenter = (prompt: ApprovalPresentation) => Promise<ApprovalAnswer>;
 
 export async function showGatePrompt(pi: ApprovalPort, ctx: GateContext, present: ApprovalPresenter,
 	prompt: GatePrompt, historyId: string, signal: AbortSignal | undefined, sudoToolCallId?: string): Promise<ApprovalAnswer> {
@@ -17,7 +21,7 @@ export async function showGatePrompt(pi: ApprovalPort, ctx: GateContext, present
 	try {
 		const review = prepareReview(ctx, prompt.review, historyId, request, decision, message => recordModelUsage(pi, "approval_review", message));
 		const displayed = label ? { ...request, cwd: `${label}:${request.cwd}` } : request;
-		answer = await present(displayed, decision, options, { ...opts, review }, sudoToolCallId);
+		answer = await present({ request: displayed, decision, options, ...opts, review, sudoToolCallId });
 		return answer;
 	} finally {
 		pi.onApproval({ type: "resolved", toolCallId: id,

@@ -1,4 +1,4 @@
-import { fixtureModels, saveModelService } from "../fixtures.ts";
+import { fixtureModels } from "../fixtures.ts";
 import { expect, it, vi } from "vitest";
 import { fetchModelCandidates } from "../../../../src/harness/models/discovery/fetch-candidates.ts";
 import type { ProviderConfig } from "../../../../src/harness/models/config/schema.ts";
@@ -6,13 +6,13 @@ import { useModelServicesTestSetup } from "../test-support.ts";
 
 const temp = useModelServicesTestSetup();
 async function setup(config: ProviderConfig) {
-	await saveModelService(temp.path, { apiKey: "configured", ...config }, "local");
 	const runtime = await fixtureModels(temp.path);
-	return { runtime, query: () => fetchModelCandidates(runtime.collection, "local", config.api, new AbortController().signal) };
+	const catalog = runtime.previewProvider("local", { apiKey: "configured", ...config });
+	return (signal = new AbortController().signal) => fetchModelCandidates(catalog, "local", config.api, signal);
 }
 
 it.each(["https://models.test", "https://models.test/v1", "https://models.test/v1/"])("Anthropic 自动匹配 %s 的地址、认证和分页", async (baseUrl) => {
-	const { query } = await setup({ api: "anthropic-messages", baseUrl });
+	const query = await setup({ api: "anthropic-messages", baseUrl });
 	const requests: { url: string; headers: Headers }[] = [];
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
 		requests.push({ url: String(url), headers: new Headers(init?.headers) });
@@ -27,7 +27,7 @@ it.each(["https://models.test", "https://models.test/v1", "https://models.test/v
 });
 
 it("Google 使用版本地址与专用认证，处理分页、资源名前缀和生成能力", async () => {
-	const { query } = await setup({ api: "google-generative-ai", baseUrl: "https://models.test/gemini/v1beta/" });
+	const query = await setup({ api: "google-generative-ai", baseUrl: "https://models.test/gemini/v1beta/" });
 	const requests: { url: string; headers: Headers }[] = [];
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
 		requests.push({ url: String(url), headers: new Headers(init?.headers) });
@@ -43,72 +43,56 @@ it("Google 使用版本地址与专用认证，处理分页、资源名前缀和
 });
 
 it("只有模型级 API 和地址时按原生继承查询", async () => {
-	const { query } = await setup({ models: [{ id: "m", api: "anthropic-messages", baseUrl: "https://models.test" }] });
+	const query = await setup({ models: [{ id: "m", api: "anthropic-messages", baseUrl: "https://models.test" }] });
 	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ data: [] }));
 	expect(await query()).toMatchObject({ connection: { status: "connected" } });
 	expect(String(fetch.mock.calls[0]?.[0])).toBe("https://models.test/v1/models");
 });
 
-it("混合连接不猜测协议，也不把 原生目录当作连接成功", async () => {
-	const { query } = await setup({ models: [
+it("混合连接只返回各自的协议，不把本地目录当作连接成功", async () => {
+	const query = await setup({ models: [
 		{ id: "claude", api: "anthropic-messages", baseUrl: "https://models.test" },
 		{ id: "gemini", api: "google-generative-ai", baseUrl: "https://other.test/v1beta" },
 	] });
 	const fetch = vi.spyOn(globalThis, "fetch");
-	expect(await query()).toMatchObject({ candidates: [{ id: "claude" }, { id: "gemini" }], connection: { status: "catalog", httpStatus: null } });
-	expect(fetch).not.toHaveBeenCalled();
-});
-
-it("未内置列表协议时只读 原生目录，不刷新或加载待重载的地址、认证和模型", async () => {
-	const config = { api: "azure-openai-responses", baseUrl: "https://models.test", models: [{ id: "m" }] };
-	const { runtime, query } = await setup(config);
-	await saveModelService(temp.path, { ...config, baseUrl: "https://new.test", apiKey: "new-key", models: [{ id: "new-model" }] }, "local");
-	const fetch = vi.spyOn(globalThis, "fetch");
-	const result = await query();
-	expect(runtime.getModel("local", "m")?.baseUrl).toBe(config.baseUrl);
-	expect(runtime.getModel("local", "new-model")).toBeUndefined();
-	expect((await runtime.getAuth("local"))?.auth.apiKey).toBe("configured");
-	expect(result.connection.status).toBe("catalog");
-	expect(result.candidates.map(({ id }) => id)).toEqual(["m"]);
+	expect(await query()).toMatchObject({
+		candidates: [{ id: "claude", api: "anthropic-messages" }, { id: "gemini", api: "google-generative-ai" }],
+		connection: { status: "catalog", httpStatus: null },
+	});
 	expect(fetch).not.toHaveBeenCalled();
 });
 
 it("没有列表协议且目录为空时，不发送猜测请求", async () => {
-	const { query } = await setup({ api: "azure-openai-responses", baseUrl: "https://models.test" });
+	const query = await setup({ api: "azure-openai-responses", baseUrl: "https://models.test" });
 	const fetch = vi.spyOn(globalThis, "fetch");
 	expect(await query()).toMatchObject({ candidates: [], connection: { status: "unsupported" } });
 	expect(fetch).not.toHaveBeenCalled();
 });
 
-it("已取消的候选查询不返回 原生目录", async () => {
-	const config = { api: "azure-openai-responses", baseUrl: "https://models.test", models: [{ id: "m" }] };
-	const { runtime } = await setup(config);
-	const controller = new AbortController();
+it("已取消的候选查询不返回本地目录", async () => {
+	const query = await setup({ api: "azure-openai-responses", baseUrl: "https://models.test", models: [{ id: "m" }] });
 	const reason = new Error("cancelled");
-	controller.abort(reason);
-	const fetch = vi.spyOn(globalThis, "fetch");
-	await expect(fetchModelCandidates(runtime.collection, "local", config.api, controller.signal)).rejects.toBe(reason);
-	expect(fetch).not.toHaveBeenCalled();
+	await expect(query(AbortSignal.abort(reason))).rejects.toBe(reason);
 });
 
 it.each([
 	["anthropic-messages", { data: [{ id: "m" }], has_more: true }],
 	["google-generative-ai", { models: [{ name: "models/" }] }],
 ])("拒绝 %s 的畸形列表，不暴露响应正文", async (api, payload) => {
-	const { query } = await setup({ api, baseUrl: "https://models.test/v1" });
+	const query = await setup({ api, baseUrl: "https://models.test/v1" });
 	vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(payload));
 	expect(await query()).toMatchObject({ candidates: [], connection: { status: "invalid-response" } });
 });
 
 it("重复分页游标立即终止，不返回部分候选", async () => {
-	const { query } = await setup({ api: "google-generative-ai", baseUrl: "https://models.test/v1beta" });
+	const query = await setup({ api: "google-generative-ai", baseUrl: "https://models.test/v1beta" });
 	const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ models: [], nextPageToken: "same" }));
 	expect(await query()).toMatchObject({ candidates: [], connection: { status: "invalid-response" } });
 	expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 it("Anthropic 候选查询识别 OAuth token，保留显式版本请求头", async () => {
-	const { query } = await setup({ api: "anthropic-messages", baseUrl: "https://models.test", apiKey: "sk-ant-oat-token",
+	const query = await setup({ api: "anthropic-messages", baseUrl: "https://models.test", apiKey: "sk-ant-oat-token",
 		headers: { "anthropic-version": "custom" } });
 	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [] }));
 	expect(await query()).toMatchObject({ connection: { status: "connected" } });

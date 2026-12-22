@@ -36,7 +36,7 @@ function bindOperands({ operator, name, args: rawArgs, hasRedirection }: ParsedC
 		const binding = scalar(arg.expression, flow, env);
 		if (binding) bindings.set(arg, binding);
 	}
-	const variants = argumentsFor(args, bindings, Math.floor(CHOICE_LIMIT / Math.max(1, keys.length)));
+	const variants = argumentsFor(args, bindings, flow, Math.floor(CHOICE_LIMIT / Math.max(1, keys.length)));
 	const plain = direct && !hasRedirection;
 	const paths = plain && !flow.uncertain && !piped ? pathResult(cmdletName, args, variants, flow) : undefined;
 	const guid = paths?.guidOperand;

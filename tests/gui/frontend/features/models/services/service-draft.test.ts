@@ -13,9 +13,9 @@ const provider = { api: "openai-completions", baseUrl: "http://localhost/v1", mo
 const document = (local: Record<string, unknown>) => JSON.stringify({ providers: { local } });
 const edit = (content: string, path: (string | number)[], value: unknown) => editJsonc(content, ["providers", "local", ...path], value);
 
-it("模型输出上限未填完时保留修改，改回继承值无需保存", () => {
-	const original = document({ ...provider, models: [{ id: "m", maxTokens: 8192 }], modelOverrides: { m: {} } });
-	const path = ["modelOverrides", "m", "maxTokens"];
+it("模型输出上限未填完时保留修改，改回原值无需保存", () => {
+	const original = document({ ...provider, models: [{ id: "m", maxTokens: 8192 }] });
+	const path = ["models", 0, "maxTokens"];
 	const incomplete = edit(original, path, "-");
 	expect(changed(original, incomplete)).toBe(true);
 	expect(changed(original, edit(incomplete, path, 4096))).toBe(true);
@@ -26,8 +26,8 @@ it.each([
 	["chat-template", "chatTemplateKwargs"], ["baseten", "chatTemplateArgs"],
 ])("%s 编辑继承的模板变量，取消 omitWhenOff 需保存，重置后无需保存", (thinkingFormat, key) => {
 	const effort = { $var: "thinking.effort", omitWhenOff: true };
-	const original = document({ ...provider, compat: { thinkingFormat, [key]: { effort } }, modelOverrides: { m: {} } });
-	const path = ["modelOverrides", "m", "compat", key, "effort"];
+	const original = document({ ...provider, compat: { thinkingFormat, [key]: { effort } } });
+	const path = ["models", 0, "compat", key, "effort"];
 	const edited = edit(original, path, { $var: "thinking.effort" });
 	expect(changed(original, edited)).toBe(true);
 	expect(changed(original, edit(edited, path, undefined))).toBe(false);

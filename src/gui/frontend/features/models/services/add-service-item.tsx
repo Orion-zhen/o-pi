@@ -8,10 +8,9 @@ import { Feedback } from "@/ui/feedback.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";
 
 interface AddProps {
-	existing: string[];
+	prepare: (id: string) => (() => string) | undefined;
 	suggestions?: string[];
 	disabled: boolean;
-	add: (id: string) => void;
 }
 
 export function useServiceList(kind: "服务" | "模型", props: AddProps) {
@@ -20,23 +19,24 @@ export function useServiceList(kind: "服务" | "模型", props: AddProps) {
 	const trigger = useRef<HTMLButtonElement>(null);
 	const close = () => setAdding(false);
 	const cancel = () => { close(); trigger.current?.focus(); };
-	const add = (id: string) => {
-		props.add(id);
-		setExpanded(id);
+	const added = (key: string) => {
+		setExpanded(key);
 		close();
 	};
 	return {
-		adding, close,
+		adding, close, expand: setExpanded,
 		entry: (id: string) => ({ open: expanded === id, setOpen: (open: boolean) => setExpanded(open ? id : undefined) }),
 		button: <Button ref={trigger} variant={kind === "模型" ? "ghost" : "outline"} size="sm" disabled={props.disabled}
 			aria-expanded={adding} onClick={() => setAdding(!adding)}><Plus />添加{kind}</Button>,
 		form: <AnimatePresence initial={false}>{adding && <Reveal key="add">
-			<AddServiceItem {...props} label={`${kind} ID`} cancel={cancel} add={add} />
+			<AddServiceItem {...props} label={`${kind} ID`} cancel={cancel} added={added} />
 		</Reveal>}</AnimatePresence>,
 	};
 }
 
-function AddServiceItem({ label, existing, suggestions, disabled, add, cancel }: AddProps & { label: string; cancel: () => void }) {
+function AddServiceItem({ label, prepare, suggestions, disabled, added, cancel }: AddProps & {
+	label: string; added: (key: string) => void; cancel: () => void;
+}) {
 	const [draft, setDraft] = useState("");
 	const [open, setOpen] = useState(false);
 	const [active, setActive] = useState<string>();
@@ -44,8 +44,9 @@ function AddServiceItem({ label, existing, suggestions, disabled, add, cancel }:
 	const input = useRef<HTMLInputElement>(null);
 	const form = useRef<HTMLFormElement>(null);
 	const present = useIsPresent();
-	const id = draft.trim();
-	const duplicate = existing.includes(id);
+	const id = suggestions?.includes(draft) ? draft : draft.trim();
+	const add = prepare(id);
+	const duplicate = !add;
 	const matches = (suggestions ?? []).filter((value) => value.toLowerCase().includes(id.toLowerCase()));
 	const expanded = open && !disabled && matches.length > 0;
 	const activeIndex = matches.findIndex((value) => value === active);
@@ -70,7 +71,7 @@ function AddServiceItem({ label, existing, suggestions, disabled, add, cancel }:
 		window.addEventListener("keydown", dismiss, true);
 		return () => window.removeEventListener("keydown", dismiss, true);
 	}, [expanded, present, cancel]);
-	return <form ref={form} className="service-add" onSubmit={(event) => { event.preventDefault(); if (id && !duplicate && !disabled) add(id); }}>
+	return <form ref={form} className="service-add" onSubmit={(event) => { event.preventDefault(); if (id && add && !disabled) added(add()); }}>
 		<Input ref={input} aria-label={label} placeholder={suggestions ? `输入或选择${label}` : label} value={draft} disabled={disabled}
 			role={suggestions ? "combobox" : undefined} aria-autocomplete={suggestions ? "list" : undefined}
 			aria-expanded={suggestions ? expanded : undefined} aria-controls={expanded ? listId : undefined}

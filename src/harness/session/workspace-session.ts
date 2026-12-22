@@ -116,12 +116,14 @@ export class WorkspaceSession {
 	}
 
 	private installAgentHooks() {
+		this.agent.missingToolError = this.loadout.missingToolError;
 		this.agent.finishTurn = () => this.interrupted ? { action: "end" } : undefined;
 		this.agent.prepareRequest = ({ context }) => {
-			const { tools, model, thinkingLevel } = this.agent.state;
+			const model = this.modelRuntime.resolveModel(null, this.model);
+			const { tools, thinkingLevel } = this.agent.state;
 			const { messages } = this.sessionManager.buildSessionProjection();
 			this.modelCalls = new ModelToolCalls(this, { tools, messages });
-			return { context: { ...context, messages, tools: this.modelCalls.delegates() }, model, thinkingLevel };
+			return { context: { ...context, messages, tools: this.modelCalls.delegates() }, model, thinkingLevel: clampThinkingLevel(model, thinkingLevel) };
 		};
 		this.agent.transformContext = async messages => {
 			const visible = this.loadout.filterHiddenDeclarations(messages);
@@ -427,8 +429,7 @@ export class WorkspaceSession {
 		const prepareNextTurn = async () => {
 			const messages = await this.recovery.messagesForNextTurn();
 			this.loadout.prepareDiscovery(base.sections, true);
-			const { tools, model, thinkingLevel } = this.agent.state;
-			return { context: { messages, tools: tools.slice() }, messages: systemPromptUpdates(messages, base), model, thinkingLevel };
+			return { context: { messages, tools: this.state.tools.slice() }, messages: systemPromptUpdates(messages, base) };
 		};
 		return { updates, prepareNextTurn };
 	}
@@ -555,19 +556,16 @@ export class WorkspaceSession {
 		this.title?.close();
 		await this.bindings.close("reload");
 		this.applyPreferences();
-		const current = this.model;
-		await this.modelRuntime.reload();
+		const result = await this.modelRuntime.reload(signal);
 		this.config.loadResources();
 
 		this.tools = bindWorkspaceExecution(this, this.config);
 		this.selection.bind(previousTools);
 
-		const result = await this.modelRuntime.refresh({ allowNetwork: false, signal });
-		signal.throwIfAborted();
-		if (result.errors.size) throw new AggregateError(result.errors.values(), "模型配置重载失败");
-		const updated = current && this.modelRuntime.getModel(current.provider, current.id);
-		if (updated) {
-			this.agent.state.model = updated;
+		if (result.errors.size && this.settingsManager.notices.models) {
+			this.bindings.notify(`重载时有 ${result.errors.size} 个服务未能刷新模型目录。`, "warning");
+		}
+		if (this.model) {
 			this.setThinkingLevel(this.thinkingLevel);
 		} else {
 			const favorites = resolveModelScope(this.settingsManager.model.value.enabled_models, this.modelRuntime.getAvailableSnapshot());

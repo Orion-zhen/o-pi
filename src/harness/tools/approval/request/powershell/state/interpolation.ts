@@ -1,6 +1,6 @@
 import type { SyntaxNode } from "../../../../../platform/syntax-tree/types.ts";
 import type { NumericFileName } from "../../../types.ts";
-import { choices, guidDirectoryPrefix, lookup, variable, variableType, type Binding, type Environment, type Flow, type Scalar } from "./flow.ts";
+import { automaticValue, choices, guidDirectoryPrefix, lookup, variable, type Binding, type Environment, type Flow, type Scalar } from "./flow.ts";
 import { CHOICE_LIMIT, IncompletePowerShellAnalysis, relativeFileSuffix, unknownFileDirectory } from "./locations.ts";
 
 export const MAX_STRING_LENGTH = 65536;
@@ -13,11 +13,14 @@ function interpolate(parts: Part[], flow: Flow, env: Environment): Binding {
 	const pieces = parts.map(part => {
 		if (typeof part === "string") return part;
 		if ("value" in part) { slots.set(part.id, part.value.values); return { id: part.id }; }
-		const key = variable(part.token);
+		const key = variable(part.token, flow);
 		const id = key ? `${key.scope}:${key.name}` : part.token.toLowerCase();
 		if (!slots.has(id)) {
-			const values = lookup(part.token, flow, env, true);
-			if (values.includes(undefined) && variableType(part.token, flow) === "unknown") type = "unknown";
+			const binding = key ? lookup(key, flow, env, true) : automaticValue(part.token);
+			const values = /^\$(?:pwd|\{pwd\})$/iu.test(part.token)
+				? choices(flow.positions.map(([cwd]) => typeof cwd === "string" ? env.site.pathApi.normalize(cwd) : undefined))
+				: binding?.values ?? [undefined];
+			if (values.includes(undefined) && (!binding || binding.type === "unknown")) type = "unknown";
 			slots.set(id, values);
 		}
 		return { id };

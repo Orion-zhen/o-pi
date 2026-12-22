@@ -30,7 +30,7 @@ export interface ApprovalWorkspace {
 
 type PreparedApproval = { request: ApprovalRequest; sudoToolCallId?: string; onApproved?: ((askpass?: Askpass) => void) | undefined } | { error: string };
 
-export type { ApprovalPresentationArgs, ApprovalPresenter } from "./review/dialog.ts";
+export type { ApprovalPresentation, ApprovalPresenter } from "./review/dialog.ts";
 
 type GatePresentation = { kind: "interactive"; approval: ApprovalPresenter; store: SessionApprovalStore }
 	| { kind: "subagent"; parentApproval: ParentApproval };

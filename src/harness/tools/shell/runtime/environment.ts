@@ -5,6 +5,7 @@ import path from "node:path";
 import type { HostServices } from "../../../platform/process/host-services.ts";
 import { skipNativeIoError } from "../../../workspace/filesystem/kernel/native-error.ts";
 import type { ShellToolsConfig } from "./config.ts";
+import type { ShellName } from "./platform.ts";
 
 export interface ShellSessionMetadata {
 	sessionId: string;
@@ -20,8 +21,16 @@ export function compileEnvironmentNamePattern(source: string): RegExp {
 	return new RegExp(source, windows ? "iu" : "u");
 }
 
-function comparisonKey(value: string): string {
-	return windows ? value.toLowerCase() : value;
+export function environmentNameKey(paths: typeof path) {
+	return (name: string) => paths.sep === "\\" ? name.toLowerCase() : name;
+}
+
+export const comparisonKey = environmentNameKey(path);
+
+function environmentKey(env: NodeJS.ProcessEnv, name: string) {
+	if (!windows) return name;
+	const key = comparisonKey(name);
+	return Object.keys(env).find(candidate => comparisonKey(candidate) === key) ?? name;
 }
 
 function isRemoved(name: string, rules: readonly RegExp[]) {
@@ -33,7 +42,7 @@ function virtualEnvironmentBin(root: string): string {
 }
 
 export function buildExecutionEnvironment(
-	session: ShellSessionMetadata, config: ShellToolsConfig["environment"], virtualEnv: string | undefined, managedBin?: string,
+	shell: ShellName, session: ShellSessionMetadata, config: ShellToolsConfig["environment"], virtualEnv: string | undefined, managedBin?: string,
 ): NodeJS.ProcessEnv {
 	// 值缺失的托管变量也不从宿主继承。
 	const overrides: NodeJS.ProcessEnv = {
@@ -43,7 +52,9 @@ export function buildExecutionEnvironment(
 		PI_MODEL: session.model,
 		PI_REASONING_LEVEL: session.reasoningLevel,
 	};
-	return shellEnvironment(config, overrides, virtualEnv, managedBin);
+	const env = shellEnvironment(config, overrides, virtualEnv, managedBin);
+	if (shell === "powershell") env[environmentKey(env, "POWERSHELL_TELEMETRY_OPTOUT")] ??= "1";
+	return env;
 }
 
 export function buildUserEnvironment(virtualEnv: string | undefined, managedBin?: string) {
@@ -74,7 +85,7 @@ function shellEnvironment(
 	}
 
 	if (!managedBin && virtualEnv === undefined) return env;
-	const pathKey = windows ? Object.keys(env).find(name => name.toLowerCase() === "path") ?? "PATH" : "PATH";
+	const pathKey = environmentKey(env, "PATH");
 	const inherited = env[pathKey];
 	const prefix: string[] = [];
 	if (virtualEnv !== undefined) prefix.push(virtualEnvironmentBin(virtualEnv));

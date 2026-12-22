@@ -2,7 +2,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { afterEach, expect, it, vi } from "vitest";
-import { serviceCompatSettings } from "../../../../../../src/gui/frontend/features/models/services/compat-settings.ts";
+import { providerSettingsView } from "../../../../../../src/gui/frontend/features/models/services/settings-view.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -28,7 +28,7 @@ it.each([
 		contextWindow: 128000, maxTokens: 16384, thinkingLevelMap: { high: "high" },
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	};
-	const { defaults } = serviceCompatSettings(provider, { api: model.api, baseUrl });
+	const { defaults } = providerSettingsView(provider, { api: model.api, baseUrl }, undefined).compat;
 	const requests: unknown[] = [];
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
 		requests.push(JSON.parse(String(init?.body)));

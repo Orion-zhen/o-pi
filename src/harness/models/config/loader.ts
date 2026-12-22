@@ -4,9 +4,15 @@ import { getAgentDir } from "../../platform/storage/agent-paths.ts";
 import { isNotFound } from "../../config/loader.ts";
 import { modelsConfigSchema, type ModelsConfig, type ProviderConfig } from "./schema.ts";
 import { parseModelsSource } from "./document.ts";
-import { createModelsValidator } from "./validation.ts";
+import { createModelsValidator, formatIssues } from "./validation.ts";
 
-const validate = createModelsValidator(modelsConfigSchema);
+const check = createModelsValidator(modelsConfigSchema);
+
+function validate(source: Parameters<typeof check>[0]) {
+	const { value, issues } = check(source);
+	if (!value) throw new Error(formatIssues(issues));
+	return value;
+}
 
 export function validateProviderConfig(id: string, provider: unknown): ProviderConfig {
 	validate({ providers: { [id]: provider } });

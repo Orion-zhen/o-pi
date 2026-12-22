@@ -79,6 +79,24 @@ it.each(["linux", "darwin"] as const)("SSH %s 按远端平台和目录匹配审�
 	}
 });
 
+it.each([
+	["/repo", path.posix, "report-old-new.txt"],
+	["C:/repo", path.win32, "report-new-new.txt"],
+] as const)("PowerShell 在 %s 工作区按环境变量名区分赋值和插值，普通变量忽略大小写", async (cwd, paths, file) => {
+	const site = workspaceApprovalPaths({ paths, homeDirectory: cwd, temporaryDirectory: `${cwd}/tmp` });
+	const command = `$Name='report'; $env:Mode='new'; Write-Output ok > "$name-$env:MODE-$env:Mode.txt"`;
+	const result = await buildPowerShellApprovalRequest(command, { command, cwd, env: { MODE: "old" } }, site);
+	expect(result.units.filter(u => u.action === "write_redirect").map(u => u.target.value)).toEqual([`${cwd}/${file}`]);
+});
+
+it("POSIX PowerShell 只从大写 TMPDIR 推断临时文件目录", async () => {
+	const site = workspaceApprovalPaths({ paths: path.posix, homeDirectory: "/home/dev", temporaryDirectory: "/tmp" });
+	const command = "$f=[IO.Path]::GetTempFileName()";
+	const env = { TMPDIR: "/work/tmp", tmpdir: "/other" };
+	const result = await buildPowerShellApprovalRequest(command, { command, cwd: "/work", env }, site);
+	expect(result.units.find(u => u.action === "write_file")?.target.value).toBe("/work/tmp/<temporary>.tmp");
+});
+
 it("远端 PowerShell 审批使用远端盘符、工作目录和临时目录", async () => {
 	const site = workspaceApprovalPaths({ paths: path.win32, homeDirectory: "C:\\Users\\Dev", temporaryDirectory: "D:\\Temp" });
 	const command = "Write-Output x > local.log; Write-Output x > $env:OUTFILE";

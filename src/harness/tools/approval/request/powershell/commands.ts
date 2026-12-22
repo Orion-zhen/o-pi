@@ -16,11 +16,11 @@ export function wordValues(word: Pick<PowerShellWord, "value" | "expression">, f
 
 type ArgumentBindings = ReadonlyMap<PowerShellWord, Binding>;
 
-export function argumentsFor(words: PowerShellWord[], bindings: ArgumentBindings, limit: number): Scalar[][] {
+export function argumentsFor(words: PowerShellWord[], bindings: ArgumentBindings, flow: Flow, limit: number): Scalar[][] {
 	let variants: Scalar[][] = [[]];
 	const slots = new Map<string, number>();
 	for (const [i, word] of words.entries()) {
-		const key = word.value === undefined && variable(word.source);
+		const key = word.value === undefined && variable(word.source, flow);
 		const id = key ? `${key.scope}:${key.name}` : undefined;
 		// 两次读取之间若有未建模的表达式，不假定变量仍取同一候选。
 		if (!id && word.value === undefined) slots.clear();

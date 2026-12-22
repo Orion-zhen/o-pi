@@ -5,7 +5,7 @@ import { expand, model, modelButton as button, openModel } from "./model-service
 
 const input = (level: string) => model().querySelector<HTMLInputElement>(`input[aria-label="opi ${level} 对应的服务商值"]`);
 const row = (level: string) => button(`在 opi 中启用 ${level}`)?.closest("tr");
-const local = { api: "openai-completions", models: [{ id: "m", reasoning: true }] };
+const local = { api: "openai-completions", baseUrl: "http://localhost/v1", models: [{ id: "m", reasoning: true }] };
 
 it("开关模板启用 max 只显示请求行为，重置后恢复不可选", async () => {
 	await openModel({ ...local, compat: { thinkingFormat: "qwen-chat-template" } });
@@ -34,19 +34,25 @@ it("DeepSeek 开启独立参数后可编辑等级映射，off 不出现无效输
 	expect((await save()).provider?.models).toEqual([{ id: "m", reasoning: true, compat: { supportsReasoningEffort: true } }]);
 });
 
-it("模型指定 Responses 协议时只展示原生映射，覆盖层继承模型映射", async () => {
-	await openModel({ ...local, models: [{ id: "m", api: "openai-responses", reasoning: true, thinkingLevelMap: { high: "custom" } }],
-		modelOverrides: { m: { name: "本地模型" } } });
+it("Responses 模型重置定义中的映射后使用协议默认值，不读取或改写同名覆盖", async () => {
+	const definition = { id: "m", api: "openai-responses", reasoning: true };
+	const modelOverrides = { m: { thinkingLevelMap: { high: "other" } } };
+	const save = await openModel({ ...local, models: [{ ...definition, thinkingLevelMap: { high: "custom" } }], modelOverrides });
 	await expand("协议兼容", "思考等级映射");
 	expect(button("思考格式")).toBeNull();
 	expect(button("独立 reasoning_effort 参数")).toBeNull();
-	expect(input("high")?.placeholder).toBe("custom");
+	expect(input("high")?.value).toBe("custom");
 	expect(input("off")?.placeholder).toBe("none");
-	expectSaveEnabled(false);
+	await click(button("恢复默认映射"));
+	expect(input("high")?.value).toBe("");
+	expect(input("high")?.placeholder).toBe("high");
+	expect((await save()).provider).toEqual({ ...local, models: [definition], modelOverrides });
 });
 
-it.each(["openai", "chat-template"] as const)("%s 未配置显式映射时提示不发送等级值", async (thinkingFormat) => {
-	await openModel({ ...local, compat: { thinkingFormat, chatTemplateKwargs: { effort: { $var: "thinking.effort" } } } });
+it("模型继承服务模板的等级参数，off 默认不发送等级值", async () => {
+	await openModel({ ...local, compat: { thinkingFormat: "chat-template", chatTemplateKwargs: { effort: { $var: "thinking.effort" } } },
+		modelOverrides: { m: { compat: { thinkingFormat: "qwen-chat-template" } } } });
+	expect(model().querySelector('tr[aria-label="effort"]')?.textContent).toContain("继承");
 	await expand("思考等级映射");
 	expect(input("off")?.placeholder).toBe("不发送等级值");
 	expect(input("high")?.placeholder).toBe("high");

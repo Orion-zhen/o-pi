@@ -6,6 +6,11 @@ import { createServer, type Server } from "node:http";
 import { McpServerConnection, McpOAuthCredentialStore, McpServerLog } from "../../../../src/harness/tools/mcp/client/connection.ts";
 import { type McpServerConfig, STATELESS_PROTOCOL_VERSION } from "@earendil-works/pi-mcp";
 import { remoteMcp } from "../../../../src/harness/tools/mcp/remote.ts";
+import { findPowerShell } from "../../../../src/harness/platform/process/shell-config.ts";
+import * as ssh from "../../../../src/harness/workspace/remote/connections/ssh/launch.ts";
+import { openRemoteWorkspace } from "../../../../src/harness/workspace/remote/workspace.ts";
+import { remoteShell } from "../../../../src/harness/tools/shell/remote.ts";
+import { loadShellToolsConfig } from "../../../../src/harness/tools/shell/runtime/config.ts";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { CONFIG_DEFINITIONS } from "../../../../src/harness/config/loader.ts";
 import { loadLspConfigResult } from "../../../../src/harness/workspace/lsp/config/loader.ts";
@@ -56,6 +61,20 @@ it("取消尚未完成的握手时回收 worker", async () => {
 	controller.abort(new Error("cancelled startup"));
 	await expect(opening).rejects.toBe(controller.signal.reason);
 	expect(process.child.exitCode !== null || process.child.signalCode !== null).toBe(true);
+});
+
+it.runIf(findPowerShell())("远端不继承宿主环境时，PowerShell 审批和执行都默认关闭遥测", async () => {
+	using _launch = vi.spyOn(ssh, "launch").mockImplementation(() => launch({ ...process.env, POWERSHELL_TELEMETRY_OPTOUT: "0" }));
+	const workspace = await openRemoteWorkspace({ protocol: "ssh", authority: "fixture", path: project.path });
+	onTestFinished(workspace.dispose);
+	process.env.PI_CODING_AGENT_DIR = project.path;
+	const config = await loadShellToolsConfig();
+	config.environment.inherit = false;
+	const command = "[Console]::Write($env:POWERSHELL_TELEMETRY_OPTOUT)";
+	const call = await remoteShell(workspace).prepare({ shell: "powershell", command, source: command, cwd: workspace.root, config,
+		timeout: 10, signal: undefined, session: { sessionId: "remote", reasoningLevel: "off" }, hostSessionFile: "" });
+	expect(call.env.POWERSHELL_TELEMETRY_OPTOUT).toBe("1");
+	expect((await call.run({ toolCallId: "remote" })).structuredContent).toMatchObject({ exit_code: 0, output: "1" });
 });
 
 it("手动 Bash 执行多行长命令并返回输出和退出码", async () => {

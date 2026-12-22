@@ -1,6 +1,6 @@
 import { staticPowerShellWord } from "../../../../../platform/syntax-tree/powershell.ts";
 import type { SyntaxNode } from "../../../../../platform/syntax-tree/types.ts";
-import { choices, lookup, temporaryFileVariable, variable, variableType, type Binding, type Environment, type Flow } from "./flow.ts";
+import { automaticValue, choices, lookup, temporaryFileVariable, variable, variableType, type Binding, type Environment, type Flow } from "./flow.ts";
 import { expandedString, MAX_STRING_LENGTH } from "./interpolation.ts";
 import { CHOICE_LIMIT, IncompletePowerShellAnalysis } from "./locations.ts";
 
@@ -50,16 +50,16 @@ export function scalar(expression: SyntaxNode, flow: Flow, env: Environment, dep
 	if (node.type === "parenthesized_expression" && node.childCount === 3 && node.firstNamedChild) {
 		return scalar(node.firstNamedChild, flow, env, depth + 1);
 	}
-	if (node.type === "variable" || node.type === "braced_variable" || node.type === "expandable_string_literal") {
+	if (node.type === "variable" || node.type === "braced_variable") {
+		const key = variable(node.text, flow);
+		return key ? lookup(key, flow, env) : automaticValue(node.text);
+	}
+	if (node.type === "expandable_string_literal") {
 		const file = temporaryFileVariable(node.text, flow);
 		if (file) return file;
 	}
 	const literal = staticPowerShellWord(node);
 	if (literal !== undefined) return { values: [literal], type: stringAtom(node, flow) ? "string" : "unknown" };
-	if (node.type === "variable" || node.type === "braced_variable") {
-		if (variable(node.text) || /^\$(?:true|false)$/iu.test(node.text)) return { values: lookup(node.text, flow, env), type: variableType(node.text, flow) };
-		return;
-	}
 	if (node.type === "element_access") {
 		const index = /^\$args\[(0|[1-9]\d*)\]$/iu.exec(node.text)?.[1];
 		if (index === undefined) return;

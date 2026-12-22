@@ -9,7 +9,7 @@ await initializeApplication();
 const models = createModels();
 models.setProvider(configuredProvider("fixture", {
 	api: "openai-completions", apiKey: "fixture", baseUrl: "http://model.invalid", models: [{ id: "test" }],
-}, undefined));
+}, undefined).provider);
 const model = models.getModel("fixture", "test");
 if (!model) throw new Error("缺少测试模型");
 

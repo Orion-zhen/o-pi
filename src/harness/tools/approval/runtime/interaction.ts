@@ -1,4 +1,4 @@
-import type { ReviewPlan } from "../review/timing.ts";
+import type { DialogOptions } from "../../../session/tools/context.ts";
 import { ALLOW_ONCE, ALLOW_SESSION, APPROVAL_OPTIONS, DENY, DENY_WITH_INSTRUCTION, type ApprovalOptions, type ReviewOpinion } from "../review/dialog-types.ts";
 import type { Askpass } from "../../shell/runtime/askpass.ts";
 import type { SessionApprovalStore } from "../rules/store.ts";
@@ -6,19 +6,13 @@ import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest } from "../t
 
 const USER_DENIED_REASON = "User denied this tool call.";
 
-interface ApprovalDialogOptions {
-	timeout?: number;
-	signal?: AbortSignal;
-	review?: ReviewPlan | undefined;
-}
-
 type Approved = { kind: "approved"; askpass?: Askpass };
 export type ApprovalOutcome = Approved | { kind: "blocked"; reason: string };
 export type ApprovalAnswer = Approved | { kind: "ai-denied"; reason: string } | { kind: "remember" } | { kind: "denied"; instruction?: string | undefined };
 
 export type ApprovalInteraction = (
 	request: ApprovalRequest, decision: Extract<ApprovalDecision, { kind: "ask" }>,
-	options: ApprovalOptions, dialogOptions?: ApprovalDialogOptions,
+	options: ApprovalOptions, dialogOptions?: DialogOptions,
 ) => Promise<ApprovalAnswer>;
 
 export function answerForReview({ decision, reason }: ReviewOpinion): ApprovalAnswer {
@@ -52,7 +46,7 @@ export async function handleAskDecision(
 	}
 }
 
-function dialogOptions(config: ApprovalGateConfig): ApprovalDialogOptions | undefined {
+function dialogOptions(config: ApprovalGateConfig): DialogOptions | undefined {
 	return config.ui.timeout_seconds > 0 ? { timeout: config.ui.timeout_seconds * 1000 } : undefined;
 }
 

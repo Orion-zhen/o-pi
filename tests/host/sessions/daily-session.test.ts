@@ -307,8 +307,8 @@ it.each([
 	expect(snapshot().thinking).toBe("medium");
 });
 
-async function loginOpenAI() {
-	const login = dispatch({ action: "login", provider: "openai", type: "api_key" });
+async function loginWithKey(provider: string) {
+	const login = dispatch({ action: "login", provider, type: "api_key" });
 	const dialog = await singleDialog(client);
 	await dispatch({ action: "dialog", id: dialog.id, value: "secret" });
 	await login;
@@ -324,12 +324,26 @@ it("首次登录选中可用模型并刷新通配符，保留原全局默认", a
 	await writeConfigs(agent, { model: { default_provider: provider, default_model: "missing", enabled_models: ["openai/*"] } });
 	await start();
 	expect(snapshot().model).toBeNull();
-	await loginOpenAI();
+	await loginWithKey("openai");
 	const loggedIn = snapshot();
 	expect(loggedIn.model?.provider).toBe("openai");
 	expect(loggedIn.scopedModels).toContain(`openai/${loggedIn.model?.id}`);
 	expect(loggedIn.defaultModel.id).toBe("missing");
 	expect(loggedIn.modelScopeChanged).toBe(false);
+});
+
+it("首次登录优先选服务推荐的可用聊天模型，不修改全局默认", async () => {
+	clearProviderCredentials();
+	await rm(join(agent, "models.json"));
+	await start();
+	vi.stubEnv("PI_OFFLINE", undefined);
+	const models = currentRuntime().modelRuntime.collection.getModels("radius").slice(0, 2);
+	const recommended = models[1]?.id;
+	if (!recommended) throw new Error("缺少可供推荐的模型");
+	vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ baseUrl: "https://radius.pi.dev/v1", models, defaultModel: recommended }));
+	await loginWithKey("radius");
+	expect(snapshot().model).toMatchObject({ provider: "radius", id: recommended });
+	expect(snapshot().defaultModel.id).toBe("basic");
 });
 
 it("登录仅联网刷新目标服务，目录失败仍可用静态模型且不替换当前选择", async () => {
@@ -338,7 +352,7 @@ it("登录仅联网刷新目标服务，目录失败仍可用静态模型且不�
 	await start();
 	vi.stubEnv("PI_OFFLINE", undefined);
 	const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 403 }));
-	await loginOpenAI();
+	await loginWithKey("openai");
 	expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(["/api/models/providers/openai"]);
 	expect(snapshot().models.some(model => model.provider === "openai")).toBe(true);
 	expect(snapshot().model?.provider).toBe(provider);

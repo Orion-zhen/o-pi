@@ -12,7 +12,7 @@ import type { McpConfigDocument } from "./config/mcp.ts";
 import type { LspServers } from "./lsp.ts";
 import type { StorageSnapshot } from "./storage.ts";
 import type { SessionSearchPage } from "./session-search.ts";
-import type { ModelServicesDocument, ModelServiceCatalog } from "./config/model-services.ts";
+import type { ModelServicesDocument, ModelServiceCatalog, SessionProtocols } from "./config/model-services.ts";
 import { moduleConfigId, requestId, short } from "./schema.ts";
 
 const globalQueries = [
@@ -45,6 +45,7 @@ export type CatalogQuery = Static<typeof catalogQuery>;
 
 const sessionQueries = [
 	catalogQuery,
+	obj({ query: lit("modelServiceProtocols") }),
 	obj({ query: lit("systemPrompt") }),
 	obj({ query: lit("usage"), refresh: opt(bool()) }),
 	obj({ query: lit("export"), format: oneOf(["jsonl", "html"]) }),
@@ -75,6 +76,7 @@ export interface ClientQueryResults {
 	subagentProfiles: { files: AgentFile[]; warnings: string[] };
 	modelServices: ModelServicesDocument;
 	modelServiceCatalog: ModelServiceCatalog;
+	modelServiceProtocols: SessionProtocols;
 	moduleConfig: ModuleConfigDocument;
 	searchApiKeyAvailable: boolean;
 	bashAvailable: boolean;

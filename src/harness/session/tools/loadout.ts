@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { type AgentMessage, type AgentToolCall, runToolCall, type ToolCallHooks } from "@earendil-works/pi-agent-core";
+import { toCodemodeIdentifier } from "@earendil-works/pi-codemode/names";
 import type { ToolInfo } from "../../tools/discovery/directory.ts";
 import { NestedToolCallRunner } from "../../tools/nested-calls.ts";
 import { nestedMutation, NESTED_MUTATION_ENTRY } from "../history/nested-mutation.ts";
@@ -42,12 +43,21 @@ export class SessionTools {
 		return this.tool(name)?.executionMode === "sequential";
 	}
 
-	hooks(parentToolCallId?: string): Required<ToolCallHooks> {
+	readonly missingToolError = ({ name }: AgentToolCall) => {
+		const tool = this.tool(name);
+		if (!tool || !isIndirectExposure(tool.exposure)) return;
+		const active = this.getActiveToolNames();
+		if (!active.includes("codemode") || active.includes(name)) return;
+		return `Use codemode: await tools.${toCodemodeIdentifier(name)}(args)`;
+	};
+
+	hooks(parentToolCallId?: string) {
 		const topLevel = parentToolCallId === undefined;
 		const callFields = ({ name, id }: AgentToolCall, args: unknown) => ({
 			toolName: name, toolCallId: id, ...(!topLevel && { parentToolCallId }), input: args as Record<string, unknown>,
 		});
 		return {
+			...(topLevel && { missingToolError: this.missingToolError }),
 			beforeToolCall: async ({ toolCall, args }, signal) => {
 				if (topLevel && this.session.state.tools.some(tool => tool.name === "codemode")) {
 					if (toolCall.name === "tool_search") return { block: true, reason: "Use api() inside a codemode script." };
@@ -71,7 +81,7 @@ export class SessionTools {
 				});
 				return normalized === content ? undefined : { content: normalized };
 			},
-		};
+		} satisfies ToolCallHooks;
 	}
 
 	readonly nestedToolCalls = new NestedToolCallRunner({

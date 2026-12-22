@@ -23,21 +23,23 @@
 .settings-description, .settings-warning, .settings-empty, .settings-badge, .gui-settings [role="status"], .settings-popover [role="status"] { color: var(--muted-foreground); font-size: var(--text-small); overflow-wrap: anywhere; }
 .gui-settings [role="alert"], .settings-popover [role="alert"], .settings-actions [role="alert"] { color: var(--destructive); font-size: var(--text-small); overflow-wrap: anywhere; }
 .settings-actions [role="alert"] { max-block-size: 6lh; overflow: auto; }
-.preference-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-inline-size: 0; inline-size: 100%; padding-block: var(--space-3); }
+.preference-row { min-inline-size: 0; inline-size: 100%; padding-block: var(--space-3); }
 .preference-row + .preference-row { border-block-start: thin solid var(--divider); }
-.preference-label { display: flex; flex: 1 1 12ch; align-items: center; gap: var(--space-1); min-inline-size: 0; max-inline-size: 100%; min-block-size: 2em; overflow-wrap: anywhere; }
-.preference-description { flex: 1 1 100%; }
+.preference-main { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.preference-label { position: relative; display: flex; flex: 1 1 12ch; align-items: center; gap: var(--space-1); min-inline-size: 0; max-inline-size: 100%; min-block-size: 2em; overflow-wrap: anywhere; }
+.preference-description { padding-block-start: var(--space-2); }
 .preference-label > label { min-inline-size: 0; }
+.preference-label:has(> [role="alert"]) { flex-wrap: wrap; }
 .preference-label > button { flex-shrink: 0; inline-size: 2em; block-size: 2em; padding: 0; }
 .preference-control { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-inline-size: 0; max-inline-size: 100%; margin-inline-start: auto; }
 .preference-control > * { min-inline-size: 0; max-inline-size: 100%; }
-.preference-row[data-layout="fluid"] > .preference-control { flex: 0 1 var(--settings-control-width); inline-size: var(--settings-control-width); }
-.preference-row:is([data-layout="fluid"], [data-layout="wide"]) > .preference-control > * { inline-size: 100%; }
-.preference-row[data-layout="wide"] { flex-direction: column; align-items: stretch; }
-.preference-row[data-layout="wide"] > .preference-label { flex: none; }
-.preference-row[data-layout="wide"] > .preference-control { inline-size: 100%; margin-inline-start: 0; }
-.preference-row[data-layout="choice"] { column-gap: var(--space-2); }
-.preference-row[data-layout="choice"] > .preference-label { flex-basis: auto; }
+.preference-main[data-layout="fluid"] > .preference-control { flex: 0 1 var(--settings-control-width); inline-size: var(--settings-control-width); }
+.preference-main:is([data-layout="fluid"], [data-layout="wide"]) > .preference-control > * { inline-size: 100%; }
+.preference-main[data-layout="wide"] { flex-direction: column; align-items: stretch; }
+.preference-main[data-layout="wide"] > .preference-label { flex: none; }
+.preference-main[data-layout="wide"] > .preference-control { inline-size: 100%; margin-inline-start: 0; }
+.preference-main[data-layout="choice"] { column-gap: var(--space-2); }
+.preference-main[data-layout="choice"] > .preference-label { flex-basis: auto; }
 .settings-radio-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-inline-size: 0; max-inline-size: 100%; padding: 0.25em; }
 .settings-radio-option { flex-shrink: 0; max-inline-size: 100%; overflow-wrap: anywhere; font-weight: 400; cursor: pointer; }
 .settings-radio-option:has([data-disabled]) { cursor: not-allowed; opacity: 0.5; }

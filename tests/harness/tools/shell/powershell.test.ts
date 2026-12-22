@@ -4,10 +4,10 @@ import type { SessionEntry } from "../../../../src/harness/session/history/types
 import { describe, it, expect } from "vitest";
 import { findPowerShell } from "../../../../src/harness/platform/process/shell-config.ts";
 import { preserveEnv } from "../../../helpers/lifecycle.ts";
-import { loadedSkill, registeredShellTool, registeredShellTools, useShellWorkspace } from "./fixture.ts";
+import { loadedSkill, registeredShellTool, registeredShellTools, runBash, useShellWorkspace } from "./fixture.ts";
 
 const temp = useShellWorkspace("opi-shell-ps-");
-preserveEnv("OPI_TEST_TOKEN");
+preserveEnv("OPI_TEST_TOKEN", "POWERSHELL_TELEMETRY_OPTOUT");
 function run(command: string, params: { workdir?: string; timeout?: number } = {}, branch: SessionEntry[] = [], signal?: AbortSignal, onUpdate?: () => void) {
 	const tool = registeredShellTool("powershell");
 	return tool.execute("ps-test", { command, ...params }, signal, onUpdate, temp.context(path.basename(temp.path), branch));
@@ -19,6 +19,15 @@ it("根据 PATH 注册 PowerShell 工具", () => {
 });
 
 describe.runIf(findPowerShell())("PowerShell 本地后端", () => {
+	it("仅 PowerShell 子进程默认关闭遥测，保留用户设置", async () => {
+		const command = "[Console]::Write($env:POWERSHELL_TELEMETRY_OPTOUT)";
+		delete process.env.POWERSHELL_TELEMETRY_OPTOUT;
+		expect((await run(command)).structuredContent).toMatchObject({ exit_code: 0, output: "1" });
+		expect((await runBash(temp.path, 'printf "%s" "${POWERSHELL_TELEMETRY_OPTOUT-unset}"')).structuredContent).toMatchObject({ output: "unset" });
+		process.env[process.platform === "win32" ? "PowerShell_Telemetry_OptOut" : "POWERSHELL_TELEMETRY_OPTOUT"] = "0";
+		expect((await run(command)).structuredContent).toMatchObject({ exit_code: 0, output: "0" });
+	});
+
 	async function expectSkillDenied(root: string, command: string, code: string) {
 		const result = await run(`Set-Content started.txt started; ${command}`, {}, loadedSkill(root));
 		expect(result.content[0]?.text).toContain(`<error tool="powershell" code="${code}">`);

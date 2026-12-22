@@ -1,15 +1,30 @@
-import { Markdown, Text, styleText, truncateToWidth, visibleWidth, type MarkdownTheme } from "@earendil-works/pi-tui";
+import { existsSync } from "node:fs";
+import { isAbsolute } from "node:path";
+import { pathToFileURL } from "node:url";
+import { Markdown, Text, getCapabilities, styleText, truncateToWidth, visibleWidth, type MarkdownTheme } from "@earendil-works/pi-tui";
 import type { TranscriptItem } from "../../client/chat/items.ts";
 import { skillMarkdown } from "../../client/chat/skill-message.ts";
+import { resolvePath } from "../../harness/platform/storage/agent-paths.ts";
+import { isRemoteLocation } from "../../harness/workspace/remote/connections/target.ts";
 import type { MessageContent, MessageImage, StandaloneMessage } from "../../protocol/messages.ts";
 import { bold, line, plain, type Theme } from "../ui/theme.ts";
 import { messageParts } from "./content.ts";
 import { highlightCode } from "./highlight.ts";
 import type { InlineImages } from "./images.ts";
 
-function markdownTheme(theme: Theme): MarkdownTheme {
+// 改自 Pi v1.11.0 coding-agent/src/utils/paths.ts 的 resolveLinkUrl，© 2026 Earendil Inc. (MIT)。
+function resolveLinkUrl(href: string, cwd: string) {
+	if (/^(https?|mailto|file):/i.test(href)) return href;
+	const path = href.replace(/(:\d+(:\d+)?|#L\d+(-L?\d+)?)$/, "");
+	if (!path || /^(?:[?#]|\/\/|\\\\)/.test(path)) return;
+	if (!isAbsolute(path) && /^[a-z][a-z\d+.-]*:/i.test(path)) return;
+	const absolute = resolvePath(path, cwd);
+	return existsSync(absolute) ? pathToFileURL(absolute).href : undefined;
+}
+
+function markdownTheme(theme: Theme, cwd: string | undefined): MarkdownTheme {
 	const { accent, muted, rule, teal } = theme;
-	return {
+	const markdown: MarkdownTheme = {
 		heading: accent, link: accent, linkUrl: muted, code: teal, codeBlock: text => text, codeBlockBorder: muted,
 		quote: muted, quoteBorder: rule, hr: rule, listBullet: accent, bold,
 		highlightCode: (code, lang) => highlightCode(theme, code, lang),
@@ -17,6 +32,10 @@ function markdownTheme(theme: Theme): MarkdownTheme {
 		strikethrough: text => styleText(text, { strikethrough: true }, "256color"),
 		underline: text => styleText(text, { underline: true }, "256color"),
 	};
+	if (getCapabilities().hyperlinks && cwd && !isRemoteLocation(cwd)) {
+		markdown.resolveLink = href => resolveLinkUrl(href, cwd);
+	}
+	return markdown;
 }
 
 type Tone = (text: string) => string;
@@ -36,12 +55,12 @@ export class MessageLayout {
 
 	constructor(
 		private theme: Theme, private width: number, private images: InlineImages,
-		private previous: Map<string, Block>,
+		private previous: Map<string, Block>, cwd: string | undefined,
 	) {
 		this.padding = width >= 8 ? 2 : 0;
 		this.inner = width - 2 * this.padding;
 		this.margin = " ".repeat(this.padding);
-		this.markdown = markdownTheme(theme);
+		this.markdown = markdownTheme(theme, cwd);
 	}
 
 	gap() { this.lines.push(""); }

@@ -58,7 +58,7 @@ bun run test tests/harness/session/history tests/host/history/projection.test.ts
 
 ## Pi 源码许可
 
-[Pi v1.10.0](https://github.com/earendil-works/pi/blob/v1.10.0/LICENSE)
+[Pi v1.11.0](https://github.com/earendil-works/pi/blob/v1.11.0/LICENSE)
 
 ```text
 MIT License

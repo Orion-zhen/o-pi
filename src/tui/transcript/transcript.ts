@@ -115,7 +115,7 @@ export class Transcript extends ScrollView {
 			this.cache = undefined;
 			return [];
 		}
-		const layout = new MessageLayout(theme, width, images, this.blocks);
+		const layout = new MessageLayout(theme, width, images, this.blocks, ui.session?.cwd);
 		const { lines } = layout;
 		this.cache = { width, history, notices, lines };
 		this.blocks = layout.blocks;

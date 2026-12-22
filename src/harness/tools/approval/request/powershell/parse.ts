@@ -1,4 +1,5 @@
 import { parsePowerShell } from "./syntax.ts";
+import { environmentNameKey } from "../../../shell/runtime/environment.ts";
 import { SyntaxAnalysisTimeoutError } from "../../../../platform/syntax-tree/parser.ts";
 import type { ShellUnit, ShellApprovalRequest, ShellPipeline } from "../../types.ts";
 import { rulePath, type ApprovalPaths } from "../path.ts";
@@ -10,13 +11,14 @@ import { pushUnit, writeRedirect, type AnalysisState } from "./units.ts";
 export async function buildPowerShellApprovalRequest(command: string, call: { cwd: string; command: string; env: Readonly<NodeJS.ProcessEnv> }, site: ApprovalPaths, signal?: AbortSignal): Promise<ShellApprovalRequest> {
 	const units: ShellUnit[] = [], pipelines: ShellPipeline[] = [];
 	const cwd = rulePath(call.cwd, site.pathApi);
-	const env: Environment = { site, values: new Map(Object.entries(call.env).map(entry => [entry[0].toLowerCase(), entry])), used: new Map() };
+	const envKey = environmentNameKey(site.pathApi);
+	const env: Environment = { site, values: new Map(Object.entries(call.env).map(entry => [envKey(entry[0]), entry])), used: new Map() };
 	let allowSessionMemory = command === call.command;
 	for (const script of new Set([command, call.command])) {
 		const start = units.length;
 		let incomplete: string | undefined;
 		const state: AnalysisState = { units, pipelines, env, unitLimit: start + 256, display: command,
-			pending: [{ kind: script === call.command ? "final-script" : "script", code: script, flow: initialFlow(cwd), depth: 0 }] };
+			pending: [{ kind: script === call.command ? "final-script" : "script", code: script, flow: initialFlow(cwd, envKey), depth: 0 }] };
 		try {
 			for (const input of state.pending) {
 				const parsed = await parsePowerShell(input, signal);

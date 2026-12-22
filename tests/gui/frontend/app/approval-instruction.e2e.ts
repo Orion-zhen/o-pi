@@ -21,8 +21,8 @@ test("拒绝推送并将说明返回给代理，原草稿不丢失", async ({ pa
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("保留草稿");
 		const reason = "将提交推送到远端仓库。";
-		const answer = dialogs.approve(request, { kind: "ask", reason, items: request.units.map((unit) => ({ unit, reason })) },
-			["Allow once", "Allow for session", "Deny", "Deny with instruction"], {});
+		const answer = dialogs.approve({ request, decision: { kind: "ask", reason, items: request.units.map((unit) => ({ unit, reason })) },
+			options: ["Allow once", "Allow for session", "Deny", "Deny with instruction"] });
 		const dialog = page.getByRole("dialog", { name: "执行 Bash 命令" });
 		await dialog.getByRole("button", { name: "拒绝并说明" }).click();
 		const field = dialog.getByLabel("给 Agent 的说明");

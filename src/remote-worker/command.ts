@@ -37,7 +37,7 @@ export function createWorkerShell(root: string) {
 		},
 		async model(call: ModelShellRequest, signal: AbortSignal, { update, json }: Reply) {
 			const shell = call.shell === "bash" ? bash() : getPowerShellConfig();
-			const env = modelShellEnvironment(call.environment);
+			const env = modelShellEnvironment(call.shell, call.environment);
 			let sending: Promise<void> | undefined;
 			const emit = call.live ? (text: string) => {
 				// 上一份预览尚未写完时，下一次更新会从最新输出取样。

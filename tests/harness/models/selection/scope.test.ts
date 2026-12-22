@@ -5,8 +5,8 @@ import { resolveModelScope } from "../../../../src/harness/models/selection/scop
 it("模型范围保留声明顺序，区分裸 ID 歧义、带斜线的服务名和带方括号的模型名", () => {
 	const provider = (ids: string[]) => ({ apiKey: "fixture", api: "openai-completions", baseUrl: "http://localhost", models: ids.map(id => ({ id })) });
 	const available = [
-		...configuredProvider("fixture", provider(["both", "long/one", "model[1m]", "model1", "fresh"]), undefined).getModels(),
-		...configuredProvider("fixture/long", provider(["both", "one"]), undefined).getModels(),
+		...configuredProvider("fixture", provider(["both", "long/one", "model[1m]", "model1", "fresh"]), undefined).provider.getModels(),
+		...configuredProvider("fixture/long", provider(["both", "one"]), undefined).provider.getModels(),
 	];
 	const { scopedModels, diagnostics } = resolveModelScope(["fixture/long/one", "both", "model[1m]", "model1:high", "fixture/*", "absent"], available);
 	expect(scopedModels.map(model => [model.provider, model.id])).toEqual([

@@ -12,7 +12,7 @@ import { Disclosure } from "@/ui/disclosure.tsx";
 import { CollapsibleTrigger } from "@/ui/collapsible.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
 import { TextMorph } from "@/ui/motion/text-morph.tsx";
-import { Reveal } from "@/ui/motion/animated.tsx";
+import { InlineFade, Reveal } from "@/ui/motion/animated.tsx";
 import { equalConfigValues } from "../../../harness/config/values.ts";
 import "./settings.css";
 
@@ -79,22 +79,28 @@ export function SettingsChoice<T extends string>({ label, value, options, change
 		label={label} value={value} options={options} disabled={disabled} change={change} />;
 }
 
+export function SettingsFieldError({ message, id }: { message: string | undefined; id?: string }) {
+	return <AnimatePresence initial={false} mode="popLayout">
+		{message && <InlineFade key={message} id={id} role="alert">{message}</InlineFade>}
+	</AnimatePresence>;
+}
+
 export function SettingsRow({ label, labelStatus, htmlFor, children, reset, disabled, description, layout = "inline" }: {
 	label: string; labelStatus?: ReactNode; htmlFor?: string; children: ReactNode; disabled?: boolean; description?: ReactNode;
 	layout?: "inline" | "fluid" | "wide" | "choice";
 	reset?: { value: unknown; defaultValue: unknown; apply: () => void };
 }) {
-	return <div className="preference-row" data-layout={layout}>
-		<div className="preference-label">
-			<label htmlFor={htmlFor}>{label}</label>{labelStatus}
-			{reset && !equalConfigValues(reset.value, reset.defaultValue)
-				&& <IconButton size="icon-sm" label={`重置${label}`} tooltip="恢复默认" disabled={disabled} onClick={reset.apply}><RotateCcw /></IconButton>}
+	return <div className="preference-row">
+		<div className="preference-main" data-layout={layout}>
+			<div className="preference-label">
+				<label htmlFor={htmlFor}>{label}</label>{labelStatus}
+				{reset && !equalConfigValues(reset.value, reset.defaultValue)
+					&& <IconButton size="icon-sm" label={`重置${label}`} tooltip="恢复默认" disabled={disabled} onClick={reset.apply}><RotateCcw /></IconButton>}
+			</div>
+			<div className="preference-control">{children}</div>
 		</div>
-		<div className="preference-control">{children}</div>
 		<AnimatePresence initial={false}>
-			{description && <Reveal className="preference-description settings-description" style={{ marginTop: "calc(-1 * var(--space-2))" }}>
-				<div className="pt-[var(--space-2)]">{description}</div>
-			</Reveal>}
+			{description && <Reveal><div className="preference-description settings-description">{description}</div></Reveal>}
 		</AnimatePresence>
 	</div>;
 }

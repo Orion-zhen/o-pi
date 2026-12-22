@@ -15,4 +15,3 @@
 .mermaid-views { position: relative; }
 .mermaid-view[aria-hidden="true"] { position: absolute; inset: 0 0 auto; pointer-events: none; }
 .mermaid-picture img { display: block; inline-size: auto; block-size: auto; max-inline-size: 100%; max-block-size: 60dvh; border-radius: var(--radius-md); }
-.mermaid-measure { block-size: 0; overflow: hidden; visibility: hidden; pointer-events: none; }

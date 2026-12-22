@@ -1,5 +1,4 @@
-import { ChatTemplateKwargValueSchema, OpenAICompletionsCompatSchema, type ChatTemplateKwargValue } from "@earendil-works/pi-ai/providers/compat-schema";
-import type { OpenAICompletionsCompat } from "@earendil-works/pi-ai";
+import { ChatTemplateKwargValueSchema, ProviderCompatSchema, type ProviderCompat, type ChatTemplateKwargValue } from "@earendil-works/pi-ai/providers/compat-schema";
 import type { Schema } from "@earendil-works/pi-schema";
 
 type Properties<T> = { [K in keyof Required<T>]: Schema<Exclude<T[K], undefined>> };
@@ -10,7 +9,9 @@ function literalValues<T>(schema: Schema<T>): T[] {
 	return variants.map((variant) => variant.const);
 }
 
-const compat = OpenAICompletionsCompatSchema.properties as Properties<OpenAICompletionsCompat>;
+const compat = ProviderCompatSchema.properties as Properties<ProviderCompat>;
+export const THINKING_CONFIGS = literalValues(compat.thinkingConfig);
+export const IMAGE_INPUTS = literalValues(compat.imageInput);
 export const THINKING_FORMATS = literalValues(compat.thinkingFormat).filter((format) => format !== "ant-ling");
 export const MAX_TOKENS_FIELDS = literalValues(compat.maxTokensField);
 

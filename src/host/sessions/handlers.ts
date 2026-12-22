@@ -16,7 +16,7 @@ export function sessionHandlers(owner: HostSession, dialogs: SessionDialogs, sub
 	return {
 		ui: dialogs.context(),
 		auth: loginHandlers(dialogs, event => event.type === "feedback" ? owner.emit(event) : send(event)),
-		approval: (...args) => dialogs.approve(...args),
+		approval: prompt => dialogs.approve(prompt),
 		observeSubagent: subagents.observe,
 		title: { changed: state => { owner.titleGeneration = state; owner.publishSnapshot(); } },
 		changed: () => owner.publishSnapshot(),
