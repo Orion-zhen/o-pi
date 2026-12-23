@@ -43,7 +43,7 @@ android {
     }
 
     buildTypes {
-        for (name in listOf("probe", "workspace")) {
+        for (name in listOf("probe", "workspace", "conversation")) {
             create(name) {
                 initWith(getByName("debug"))
                 applicationIdSuffix = ".$name"

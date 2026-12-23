@@ -27,6 +27,7 @@
 		"typecheck": "tsc",
 		"test": "vitest run",
 		"test:pi": "OPI_TEST_PI=1 vitest run",
+		"test:android": "android/gradlew -PtestBuildType=conversation :app:assembleConversation :app:assembleConversationAndroidTest && node tests/android/conversation.ts",
 		"test:gui": "bun scripts/build.mjs gui web && playwright test --config playwright.gui.config.ts",
 		"test:desktop": "bun run tar:desktop --dir && playwright test --config playwright.desktop.config.ts",
 		"bench": "bun scripts/bench.mjs"

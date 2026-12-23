@@ -56,6 +56,8 @@ Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scr
 
 启动应用后，WebView 从 `https://appassets.androidplatform.net/` 读取 APK 内的共享 GUI。`window.opiEngine` 只接受该源主框架的消息。页面发出 `connect`，收到 `ready` 后订阅引擎。连接失败时宿主返回 `disconnected` 和错误信息。WebView 禁止网络加载，外链交给系统处理。当前支持文本预览，不提供 `/api/file` 媒体通路。
 
+APK 声明 `android.permission.INTERNET`，由 `:engine` 中的 Node 请求模型服务。在「菜单 → 设置 → 模型服务」中添加服务和模型，保存后回到菜单点击「重载资源」。从输入框选择模型并发送消息。生成期间点击「暂停」，再点「停止」可立即中断。模型配置、凭据和会话保存在手机应用的私有目录，不读取电脑上的 `~/.pi`。
+
 使用系统 JDK、Gradle、CMake、Ninja 和 Bun。`./gradlew` 直接调用 `PATH` 中的 `gradle`，未设置 `ANDROID_HOME` 时使用 Arch Linux 的 `/opt/android-sdk`。构建选取 SDK 内已安装的最新正式版 Platform、Build Tools 和 NDK，不下载 Gradle 发行包或 SDK 组件。`compileSdk` 跟随 Platform，`targetSdk` 取其主 API 级别，手机最低 API 为 26。Gradle 从 Maven 解析最新正式版 Android Gradle 插件和 AndroidX 依赖。
 
 安装 [nodejs-mobile Android full](https://github.com/digidem/nodejs-mobile/releases/latest)，保留同一发行包的 `include/node` 和 `bin/arm64-v8a/libnode.so`。可用 `NODEJS_MOBILE_DIR` 指定安装根目录，否则依次查找 `/opt/nodejs-mobile-android`、`/usr/share/nodejs-mobile-android` 和 `~/.local/share/nodejs-mobile-android`。
@@ -88,11 +90,22 @@ adb logcat -d -s opi-test:I
 
 仪器测试检查跨进程中文大消息、重绑读回、私有目录、随包资源、Worker、WASM 和加载失败。`opi-test` 日志记录设备 API、页大小、架构和 Node 版本。
 
-要验证真实 GUI 与引擎，在 `android/` 中换用独立测试包 `dev.opi.android.workspace`。测试要求 API 31 以上、支持文档启动脚本的 WebView 和已授权的 ARM64 设备。测试将 WebView 绘制到不接收焦点的私有虚拟显示器，不启动前台 Activity，不更改设备网络。测试覆盖无模型启动、设置、连续切换会话、页面可见性、文本预览、返回操作和异源页面隔离。输入法测试注入窗口遮挡高度，不会实际唤起系统键盘。
+要离线验证真实 GUI 与引擎，在 `android/` 中换用不带联网权限的独立测试包 `dev.opi.android.workspace`。测试要求 API 31 以上、支持文档启动脚本的 WebView 和已授权的 ARM64 设备。测试将 WebView 绘制到不接收焦点的私有虚拟显示器，不启动前台 Activity，不更改设备网络。测试覆盖无模型启动、设置、连续切换会话、页面可见性、文本预览、返回操作和异源页面隔离。输入法测试注入窗口遮挡高度，不会实际唤起系统键盘。
 
 ```bash
 ./gradlew -PtestBuildType=workspace :app:connectedWorkspaceAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.opi.android.WorkspaceTest
 ```
+
+### Android 对话测试
+
+在仓库根目录运行以下命令。第一条在临时目录中用系统 Node 测试引擎包。第二条还需要 Node 22.19 以上、`adb` 和一台满足上述 WebView 测试条件的设备。
+
+```bash
+bun run test tests/android/engine.test.ts
+bun run test:android
+```
+
+`test:android` 安装独立包 `dev.opi.android.conversation` 及其仪器测试包。脚本用 `adb reverse` 将手机的临时端口转发到电脑回环地址上的模拟模型服务。GUI 和引擎仍走应用内通道。测试关闭更新检查和模型自动重试，以便核对每次发送对应的请求数。它通过共享设置表单配置测试模型，验证中文流式回复、停止、断线错误和恢复后发送。随后脚本强制停止测试包，再从会话列表打开历史并继续对话。脚本退出时移除本次转发并卸载本次安装的测试包及其数据。无需真实密钥，不启动前台 Activity。
 
 ## 前端分块
 

@@ -1,0 +1,108 @@
+package dev.opi.android
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 31)
+class ConversationTest : WorkspaceFixture() {
+    private fun fill(label: String, value: String) {
+        val field = "document.querySelector('[aria-label=\"$label\"]')"
+        await("$field?.offsetWidth && !$field.disabled")
+        js("""(() => {
+            const field = $field;
+            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, ${JSONObject.quote(value)});
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        })()""")
+    }
+
+    private fun choose(label: String, choice: String) {
+        val trigger = "document.querySelector('[role=combobox][aria-label=\"$label\"]')"
+        await("$trigger?.offsetWidth && !$trigger.disabled")
+        js("$trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
+        val option = "[...document.querySelectorAll('[role=option]')].find(o => o.textContent === '$choice')"
+        await("$option?.offsetWidth")
+        js("$option.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
+        await("!document.querySelector('[role=listbox]')")
+    }
+
+    private fun button(text: String) = activate("[...document.querySelectorAll('button')].find(b => b.offsetWidth && b.textContent === '$text')")
+
+    private fun configure(port: Int) {
+        click("[aria-label=菜单]")
+        click(".mobile-sidebar [aria-label=设置]")
+        choose("设置分类", "模型服务")
+        button("添加服务")
+        fill("服务 ID", "local")
+        click(".service-add [type=submit]")
+        fill("API 地址", "http://127.0.0.1:$port/v1")
+        choose("API 协议", "openai-completions")
+        fill("API Key", "fixture")
+        button("添加模型")
+        fill("模型 ID", "test")
+        click(".service-models .service-add [type=submit]")
+        button("保存")
+        await("document.querySelector('.settings-actions [aria-label=已保存]')")
+        instrumentation.runOnMainSync { workspace.back { error("设置未处理返回") } }
+        await("!document.querySelector('[role=dialog]')")
+        click("[aria-label=菜单]")
+        click(".mobile-sidebar [aria-label=重载资源]")
+        await("!document.querySelector('.mobile-sidebar') && document.querySelector('.model-control')?.textContent.includes('test')")
+    }
+
+    private fun send(message: String) {
+        fill("消息", message)
+        click(".send-button[aria-label=发送]")
+    }
+
+    private fun reply(state: String, text: String) {
+        await("[...document.querySelectorAll('.assistant-reply[data-state=$state] .reply-answer .message')].some(m => m.offsetWidth && m.innerText.trim() === '$text')")
+    }
+
+    @Test
+    fun conversation() {
+        val port = checkNotNull(InstrumentationRegistry.getArguments().getString("port")).toInt()
+        // 关闭自动重试和更新检查，让断线只对应一次模型请求。
+        val configs = context.noBackupFilesDir.resolve("home/.pi/agent/configs")
+        configs.mkdirs()
+        configs.resolve("model.jsonc").writeText("""{"retry":{"enabled":false}}""")
+        configs.resolve("notices.jsonc").writeText("""{"pi_sdk_update":false}""")
+        withWorkspace {
+            configure(port)
+            send("分段对话")
+            reply("running", "手机")
+            reply("running", "手机正在")
+            reply("completed", "手机正在分段回复。")
+            assertEquals("1", js("document.querySelectorAll('.assistant-reply').length"))
+            send("中断生成")
+            reply("running", "开始生成")
+            click(".send-button[aria-label=暂停]")
+            click(".send-button[aria-label=停止]")
+            await("document.querySelector('.assistant-reply[data-state=stopped] .reply-outcome')")
+            send("再次发送")
+            reply("completed", "停止后发送成功。")
+            send("断开连接")
+            await("document.querySelector('.assistant-reply[data-state=failed] [role=alert] pre')?.offsetWidth")
+            send("恢复连接")
+            reply("completed", "连接已恢复。")
+            assertEquals("false", js("document.body.innerText.includes('不应显示')"))
+            checkLocalGui()
+        }
+    }
+
+    @Test
+    fun history() = withWorkspace {
+        click("[aria-label=菜单]")
+        click(".mobile-sidebar .history-session[aria-label=分段对话]")
+        await("!document.querySelector('.mobile-sidebar')")
+        reply("completed", "连接已恢复。")
+        send("重启后发送")
+        reply("completed", "已读取历史和配置。")
+        checkLocalGui()
+    }
+}
