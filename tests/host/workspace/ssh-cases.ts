@@ -276,7 +276,7 @@ sshTest("SSH 工作区与本机会话隔离执行，可恢复会话，读取远�
 	expect(Buffer.from(await read()).toString()).toBe("%PDF");
 	await writeFile(path.join(sshd.root, "test.pdf"), "changed");
 	expect(await open()).toBeNull();
-	await expect(read()).rejects.toThrow(/changed/i);
+	await expect(read()).rejects.toMatchObject({ code: "ESTALE" });
 	await rm(link);
 	await symlink(path.join(cwd, "input.txt"), link);
 	await expect(open()).rejects.toThrow("超出");

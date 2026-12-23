@@ -1,4 +1,4 @@
-import type { McpHttpServerConfig, McpStdioServerConfig } from "@earendil-works/pi-mcp";
+import type { McpHttpServerConfig, McpStdioServerConfig, Root } from "@earendil-works/pi-mcp";
 
 export const MCP_EXPOSURES = ["codemode", "deferred", "direct", "hidden"] as const;
 export type McpExposure = typeof MCP_EXPOSURES[number];
@@ -23,6 +23,7 @@ export type ValidatedMcpServer =
 export type LocalMcpServerEntry = ValidatedMcpServer & { name: string; scope: "global" | "project" };
 export type McpServerEntry = LocalMcpServerEntry | {
 	kind: "remote";
+	root: Root;
 	transport: ValidatedMcpServer["kind"];
 	name: string;
 	scope: "project";

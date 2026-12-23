@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { prepareRemoteSessionDir, readRemoteSessionTarget } from "../../../../src/harness/workspace/remote/session-state/directory.ts";
-import { hasRemoteTrustResources } from "../../../../src/remote-worker/trust.ts";
+import { hasRemoteSessionResources } from "../../../../src/harness/workspace/trust/remote.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../helpers/lifecycle.ts";
 
 it("按主机和 SDK 目录名保存 SSH 会话，保留远端路径中的空格和中文", async () => {
@@ -68,12 +68,12 @@ describe("SSH 项目信任", () => {
 		await mkdir(root, { recursive: true });
 		await mkdir(path.join(repo, ".git"));
 		await mkdir(path.join(temp.path, ".pi/skills"), { recursive: true });
-		expect(await hasRemoteTrustResources(root)).toBe(false);
+		expect(hasRemoteSessionResources(root, "worker")).toBe(false);
 		const skill = path.join(repo, ".pi/skills/review/SKILL.md");
 		await mkdir(path.dirname(skill), { recursive: true });
 		await writeFile(skill, "---\nname: review\ndescription: Review files\n---\nReview the changes.");
-		expect(await hasRemoteTrustResources(root)).toBe(false);
+		expect(hasRemoteSessionResources(root, "worker")).toBe(false);
 		await mkdir(path.join(repo, ".agents/skills"), { recursive: true });
-		expect(await hasRemoteTrustResources(root)).toBe(true);
+		expect(hasRemoteSessionResources(root, "worker")).toBe(true);
 	});
 });

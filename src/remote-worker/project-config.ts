@@ -10,12 +10,13 @@ export async function sendProjectConfig(root: string, name: string, { output }: 
 	if (!definition?.project) throw new Error(`Unknown project config: ${name}`);
 	const file = findNearestProjectConfigPath(root, definition);
 	if (!file) return;
-	let bytes: Buffer;
-	try { bytes = (await readProjectResource(await realpath(file))).bytes; }
+	let resolved: string;
+	try { resolved = await realpath(file); }
 	catch (error) {
 		if (isNotFound(error)) return;
 		throw error;
 	}
+	const { bytes } = await readProjectResource(resolved);
 	await output(bytes);
 	return file;
 }

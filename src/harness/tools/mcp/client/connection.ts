@@ -1,8 +1,7 @@
 import { errorMessage } from "../server.ts";
 export { createDefaultTransport } from "./transport.ts";
-import { basename } from "node:path";
+import { mcpRoot } from "../workspace.ts";
 import { setTimeout as sleep } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
 import {
 	type AuthProvider,
 	type CallToolResult,
@@ -321,7 +320,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 			protocol,
 			requestTimeoutMs: this.requestTimeoutMs,
 			...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs: Math.min(connectTimeoutMs, this.requestTimeoutMs) }),
-			roots: [{ uri: pathToFileURL(this.cwd).href, name: basename(this.cwd) }],
+			roots: [this.entry.kind === "remote" ? this.entry.root : mcpRoot(this.cwd)],
 			logLevel: "info",
 		});
 		client.onNotification("notifications/message", params => this.log.write(this.name, params));

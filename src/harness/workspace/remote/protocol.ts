@@ -15,10 +15,9 @@ export interface PreviewFileStat {
 	version: string;
 }
 
-export type FileServiceRequest = ["open", config: LspConfigResult] | ["close"] | FileOperation;
-export type FileOperation = FileJsonOperation | FileControlOperation;
+export type FileServiceRequest = ["open", config: LspConfigResult] | ["close"] | FileJsonOperation | FileControlOperation;
 export type FileJsonOperation =
-	| ["call", call: FileCall, config: FileToolsConfig, access: FilesystemPathAccess, mutation: { id: string; live: boolean } | null]
+	| ["call", call: FileCall, config: FileToolsConfig, access: FilesystemPathAccess, mutationId: string | null]
 	| ["observations"]
 	| ["lsp-report", query: LspQuery];
 export type FileControlOperation =
@@ -38,24 +37,24 @@ export interface WorkspaceInfo {
 }
 
 export interface RemoteShellSettings {
+	readonly shell: ShellName;
+	readonly cwd: string;
 	readonly inherit: boolean;
 	readonly removeNames: string[];
 	readonly session: Omit<ShellSessionMetadata, "sessionFile">;
 }
 
-/** 审批时确定虚拟环境，执行时沿用同一 worker 的环境和过滤设置。 */
-export interface RemoteShellEnvironment extends RemoteShellSettings {
-	readonly virtualEnv?: string;
+export interface ShellEnvironmentRequest extends RemoteShellSettings {
+	names: readonly string[];
+	venvPaths: string[];
 }
 
-export interface ModelShellRequest {
-	shell: ShellName;
+/** 审批时确定虚拟环境，执行时沿用同一 worker 的环境和过滤设置。 */
+export interface ModelShellRequest extends RemoteShellSettings {
+	virtualEnv: string | undefined;
 	command: string;
-	cwd: string;
 	timeout: number;
 	limits: ShellLimits;
-	environment: RemoteShellEnvironment;
-	live: boolean;
 }
 
 export type ProjectResourceRequest =
@@ -82,7 +81,7 @@ export type Request =
 	| [op: "project-tool-defaults" | "trust-resources" | "workspace-is-directory"]
 	| [op: "save-project-tool-defaults", tools: readonly string[]]
 	| [op: "environment", names: readonly string[]]
-	| [op: "shell-environment", names: readonly string[], cwd: string, venvPaths: string[], settings: RemoteShellSettings, shell: ShellName]
+	| [op: "shell-environment", request: ShellEnvironmentRequest]
 	| [op: "bash", command: string, venvPaths: string[]];
 export type McpRequest = ["catalog"] | ["open", id: string, server: string]
 	| ["send", id: string, message: JsonRpcMessage, headers?: Record<string, string>] | ["version", id: string, version: string];

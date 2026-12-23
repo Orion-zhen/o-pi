@@ -12,6 +12,7 @@ function isSkillsPlaceholder(skills: string): boolean {
 
 /** Pi 要求信任的资源。宿主 SSH 会话目录中的空 skills 是历史占位目录。 */
 export function hasRemoteSessionResources(cwd: string, side: "host" | "worker"): boolean {
+	if (side === "worker" && !statSync(cwd).isDirectory()) throw new Error(`Not a workspace directory: ${cwd}`);
 	const root = realpathSync(cwd);
 	const pi = path.join(root, ".pi");
 	if (["configs/session.jsonc", "configs/resources.jsonc", "configs/model.jsonc", "configs/tools.jsonc", "mcp.json", "prompts", "themes", "SYSTEM.md", "APPEND_SYSTEM.md"].some(name => resourceExists(path.join(pi, name)))) return true;

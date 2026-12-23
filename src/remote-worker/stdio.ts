@@ -1,24 +1,24 @@
 import { once } from "node:events";
-import type { Request, ResponseFrame, Value, WorkspaceInfo } from "../harness/workspace/remote/protocol.ts";
-import { errorFrame, respond, type Reply } from "./reply.ts";
+import { createInterface } from "node:readline";
+import type { RequestFrame, ResponseFrame } from "../harness/workspace/remote/protocol.ts";
+import { errorFrame, respond } from "./reply.ts";
+import { openWorkspace } from "./server.ts";
 
-export interface BoundWorkspace {
-	info: WorkspaceInfo;
-	handle(request: Request, signal: AbortSignal, reply: Reply): Promise<Value | void>;
-	dispose(): void;
-}
-
-function parseFrame(line: string): [number, string, ...unknown[]] {
+// 校验帧和连接控制消息。业务参数由同版本的宿主按共享协议生成。
+function parseFrame(line: string): RequestFrame {
 	const frame: unknown = JSON.parse(line);
 	if (!Array.isArray(frame)) throw new Error("Invalid worker frame");
-	const [id, op, ...args]: unknown[] = frame;
+	const [id, op, arg]: unknown[] = frame;
 	if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 || typeof op !== "string") throw new Error("Invalid worker frame");
-	return [id, op, ...args];
+	if (op === "open-workspace" && (frame.length !== 3 || typeof arg !== "string")) throw new Error("Invalid workspace handshake");
+	if (op === "cancel" && frame.length !== 2) throw new Error("Invalid worker cancellation");
+	return frame as RequestFrame;
 }
 
-export async function serve(lines: AsyncIterableIterator<string>, openWorkspace: (input: string) => BoundWorkspace) {
+export async function serve() {
+	const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]();
 	const shutdown = new AbortController();
-	let workspace: BoundWorkspace | undefined;
+	let workspace: ReturnType<typeof openWorkspace> | undefined;
 	const jobs = new Map<number, { controller: AbortController; done: Promise<void> }>();
 	function cancel(controller: AbortController) {
 		controller.abort(Object.assign(new Error("aborted"), { code: "ABORT_ERR" }));
@@ -54,10 +54,9 @@ export async function serve(lines: AsyncIterableIterator<string>, openWorkspace:
 	try {
 		const first = await lines.next();
 		if (first.done || shutdown.signal.aborted) return;
-		const [handshakeId, op, ...args] = parseFrame(first.value);
+		const [handshakeId, op, path] = parseFrame(first.value);
 		if (op !== "open-workspace") throw new Error("Expected workspace handshake");
-		if (args.length !== 1 || typeof args[0] !== "string") throw new Error("Invalid workspace handshake");
-		try { workspace = openWorkspace(args[0]); }
+		try { workspace = openWorkspace(path); }
 		catch (error) {
 			await send(...errorFrame(handshakeId, error));
 			await new Promise<void>(resolve => process.stdout.end(resolve));
@@ -70,14 +69,13 @@ export async function serve(lines: AsyncIterableIterator<string>, openWorkspace:
 			const [id, ...request] = parseFrame(line);
 			if (request[0] === "open-workspace") throw new Error("Unexpected request after workspace handshake");
 			if (request[0] === "cancel") {
-				if (request.length !== 1) throw new Error("Invalid worker cancellation");
 				const job = jobs.get(id);
 				if (job) cancel(job.controller);
 				continue;
 			}
 			if (jobs.has(id)) throw new Error("Duplicate worker request ID");
 			const controller = new AbortController();
-			const done = respond(id, send, reply => handle(request as Request, controller.signal, reply))
+			const done = respond(id, send, reply => handle(request, controller.signal, reply))
 				.catch(failed).finally(() => { jobs.delete(id); });
 			jobs.set(id, { controller, done });
 		}

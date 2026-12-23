@@ -202,7 +202,7 @@ function sameIdentity(left: NativeMetadata, right: NativeMetadata): boolean {
 	return left.kind === right.kind && left.identity === right.identity;
 }
 
-function pathKind(entry: BigIntStats | Dirent): NativePathKind {
+export function pathKind(entry: BigIntStats | Dirent): NativePathKind {
 	if (entry.isSymbolicLink()) return "symlink";
 	if (entry.isDirectory()) return "directory";
 	if (entry.isFile()) return "file";
