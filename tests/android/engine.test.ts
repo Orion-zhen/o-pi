@@ -4,7 +4,7 @@ import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import type { EngineMessage } from "../../src/android/engine.ts";
+import type { EngineMessage } from "../../src/gui/shared/protocol/connection.ts";
 import type { GuiWireEvent } from "../../src/gui/shared/protocol/sync.ts";
 import { writeConfigs } from "../helpers/configs.ts";
 import { useTempDir } from "../helpers/lifecycle.ts";
@@ -21,6 +21,7 @@ it("仓库外的 Node 能在启动期间回应信任请求、浏览文件并重�
 	await mkdir(join(cwd, ".pi"), { recursive: true });
 	await writeFile(join(cwd, ".pi", "SYSTEM.md"), "TRUSTED_ONLY");
 	await writeFile(join(cwd, "示例.txt"), "来自手机的正文\n");
+	await writeFile(join(cwd, "示例.svg"), "<svg></svg>");
 	const script = join(temp.path, "host.mjs");
 	await writeFile(script, `import { startEngine } from "./app/engine.mjs";
 const engine = startEngine(process.cwd(), json => process.send(JSON.parse(json)));
@@ -66,6 +67,8 @@ process.on("message", async message => {
 			child.send({ kind: "action", id, value: { sessionId, value: { action: "workspace", path: cwd, navigationId: id } } });
 			await expect.poll(() => events.some(event => event.type === "navigationComplete" && event.id === id)).toBe(true);
 		}
+		query(10, { query: "previewFile", cwd, path: "示例.svg" });
+		await expect.poll(() => replies.get(10)).toMatchObject({ kind: "result", value: { content: { kind: "unavailable", reason: expect.stringContaining("图片") } } });
 		child.send({ kind: "unsubscribe" });
 		events.length = 0;
 		child.send({ kind: "subscribe" });

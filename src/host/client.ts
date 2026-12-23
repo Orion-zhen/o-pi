@@ -43,7 +43,7 @@ interface SelectOptions {
 /** 每个连接独立导航。操作始终使用提交时的会话标识。 */
 export class AppClient implements HostConnection {
 	readonly id = randomUUID();
-	private readonly resources = new FileResources();
+	private readonly resources: FileResources | null;
 	private readonly storage: HostStorage;
 	private readonly search: SessionSearchTask;
 	selected: HostSession | undefined;
@@ -62,7 +62,8 @@ export class AppClient implements HostConnection {
 	private pendingSessions = new Map<string, HostSession>();
 	private creating?: { cwd: string; task: Promise<void> };
 
-	constructor(readonly host: AppHost) {
+	constructor(readonly host: AppHost, fileResources = true) {
+		this.resources = fileResources ? new FileResources() : null;
 		this.storage = new HostStorage(host, this.lifetime.signal);
 		this.search = new SessionSearchTask(host.sessionSearch, (error) => this.reportError(error));
 	}
@@ -73,6 +74,7 @@ export class AppClient implements HostConnection {
 	}
 	private resolveFileResource(token: string) {
 		if (this.closed) throw new Error("客户端已断开。");
+		if (!this.resources) throw new Error("当前连接不支持文件资源。");
 		const session = this.requireSelection();
 		return { session, resource: this.resources.resolve(token, session.cwd) };
 	}
@@ -346,6 +348,7 @@ export class AppClient implements HostConnection {
 						const preview = await previewWorkspaceFile(tree, query.path, this.host.signal, () => this.host.workspaceGit(query.cwd, tree));
 						const { content } = preview;
 						if (content.kind !== "image" && content.kind !== "pdf") return { ...preview, content };
+						if (!this.resources) return { ...preview, content: { kind: "unavailable", reason: "当前连接不支持预览工作区图片和 PDF。" } };
 						const token = this.resources.sign({ cwd: query.cwd, path: query.path, version: content.version, mime: content.mime, size: content.size });
 						return { ...preview, content: { ...content, clientId: this.id, token } };
 					}

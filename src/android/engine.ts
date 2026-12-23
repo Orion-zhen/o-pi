@@ -2,8 +2,7 @@ import path from "node:path";
 import { compile, obj, oneOf, union, unknown } from "@earendil-works/pi-schema";
 import { connectGuiClient } from "../gui/backend/channel.ts";
 import { handleGuiRequest } from "../gui/backend/request.ts";
-import { controlSchema } from "../gui/shared/protocol/connection.ts";
-import type { GuiDelivery } from "../gui/shared/protocol/sync.ts";
+import { controlSchema, type EngineMessage } from "../gui/shared/protocol/connection.ts";
 import { initializeApplication } from "../harness/runtime/initialize.ts";
 import type { ClientAction } from "../protocol/actions.ts";
 import { requestId } from "../protocol/schema.ts";
@@ -18,14 +17,9 @@ const isCommand = compile(union([
 	obj({ kind: oneOf(["action", "query"]), id: requestId, value: unknown() }),
 ])).check;
 
-export type EngineMessage =
-	| { kind: "delivery"; value: GuiDelivery }
-	| { kind: "result"; id: number; value?: unknown }
-	| { kind: "error"; id: number; message: string };
-
 export function startEngine(cwd: string, post: (json: string) => void) {
 	const host = new AppHost();
-	const client = host.createClient();
+	const client = host.createClient(undefined, { fileResources: false });
 	const send = (message: EngineMessage) => post(JSON.stringify(message));
 	let connection: ReturnType<typeof connectGuiClient> | undefined;
 

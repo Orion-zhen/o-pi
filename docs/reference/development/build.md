@@ -12,6 +12,7 @@
 | `bun run build:desktop` | Electron 应用和当前平台安装包 |
 | `bun run build:tui` | 全屏终端程序 `dist/tui/opi`，Windows 为 `opi.exe` |
 | `bun run build:gui` | 生成供源码开发使用的 `dist/gui/` 和 `dist/reader/` |
+| `bun run build:android` | 可安装的 ARM64 调试包 `dist/android/opi.apk`，内含本机引擎和共享 GUI |
 | `bun run build:android-engine` | 供嵌入式 Node 加载的 `dist/android/app/engine.mjs`、Worker 和资源，不生成 APK |
 | `bun run tar:web`、`tar:tui`、`tar:remote-worker` | 依赖系统 Node 或 Bun 的 `.tar.zst` 包 |
 | `bun run tar:desktop` | 依赖系统 Electron 的 `.tar.zst` 包 |
@@ -51,18 +52,19 @@ Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scr
 
 `android/` 用 Kotlin 绑定未导出的 `:engine` 服务。`EngineConnection` 的 `onReady` 触发后可用 `send(json)` 发送单行 JSON。`onMessage` 和 `onError` 在主线程回调。Binder 只递交本地套接字描述符，消息以 UTF-8 换行分帧，不监听网络端口。`close()` 释放连接，重绑复用同一进程内的 Node。运行时退出时结束服务进程。
 
-服务首次启动时替换 `noBackupFilesDir/runtime` 下的脚本和资源。`HOME` 为 `noBackupFilesDir/home`，配置和工作区分别在其下的 `.pi/agent` 和 `workspace`。`TMPDIR` 指向 `cacheDir`。当前 APK 没有启动界面。
+服务根据 APK 的 `lastUpdateTime` 判断是否需要重新解包 `noBackupFilesDir/runtime` 下的脚本和资源。`HOME` 为 `noBackupFilesDir/home`，配置和工作区分别在其下的 `.pi/agent` 和 `workspace`。首次创建工作区时写入 `示例.txt`，更新应用不覆盖工作区。`TMPDIR` 指向 `cacheDir`。
 
-使用系统 JDK、Gradle、CMake、Ninja 和 Bun。`./gradlew` 直接调用 `PATH` 中的 `gradle`，未设置 `ANDROID_HOME` 时使用 Arch Linux 的 `/opt/android-sdk`。构建选取 SDK 内已安装的最新正式版 Platform、Build Tools 和 NDK，不下载 Gradle 发行包或 SDK 组件。`compileSdk` 跟随 Platform，`targetSdk` 取其主 API 级别，手机最低 API 为 26。Gradle 从 Maven 解析最新正式版 Android Gradle 插件和 AndroidX 测试依赖。
+启动应用后，WebView 从 `https://appassets.androidplatform.net/` 读取 APK 内的共享 GUI。`window.opiEngine` 只接受该源主框架的消息。页面发出 `connect`，收到 `ready` 后订阅引擎。连接失败时宿主返回 `disconnected` 和错误信息。WebView 禁止网络加载，外链交给系统处理。当前支持文本预览，不提供 `/api/file` 媒体通路。
+
+使用系统 JDK、Gradle、CMake、Ninja 和 Bun。`./gradlew` 直接调用 `PATH` 中的 `gradle`，未设置 `ANDROID_HOME` 时使用 Arch Linux 的 `/opt/android-sdk`。构建选取 SDK 内已安装的最新正式版 Platform、Build Tools 和 NDK，不下载 Gradle 发行包或 SDK 组件。`compileSdk` 跟随 Platform，`targetSdk` 取其主 API 级别，手机最低 API 为 26。Gradle 从 Maven 解析最新正式版 Android Gradle 插件和 AndroidX 依赖。
 
 安装 [nodejs-mobile Android full](https://github.com/digidem/nodejs-mobile/releases/latest)，保留同一发行包的 `include/node` 和 `bin/arm64-v8a/libnode.so`。可用 `NODEJS_MOBILE_DIR` 指定安装根目录，否则依次查找 `/opt/nodejs-mobile-android`、`/usr/share/nodejs-mobile-android` 和 `~/.local/share/nodejs-mobile-android`。
 
-从仓库根目录构建。调试包使用仓库的 Bun 依赖生成 `engine.mjs` 和资源，不读取开发机的 `.pi`。
+从仓库根目录运行 `bun run build:android`。该命令调用 `android/gradlew :app:assembleDebug`，由 Gradle 串联引擎、`buildGui()` 和 APK 打包，再复制调试包到 `dist/android/opi.apk`。构建不读取开发机的 `.pi`。安装用 `adb install -r dist/android/opi.apk`。
 
 ```bash
-cd android
-./gradlew :app:assembleDebug
-apk=app/build/outputs/apk/debug/app-debug.apk
+bun run build:android
+apk=dist/android/opi.apk
 zipalign -c -P 16 -v 4 "$apk"
 libs=$(mktemp -d)
 unzip -q "$apk" 'lib/*/*.so' -d "$libs"
@@ -85,6 +87,12 @@ adb logcat -d -s opi-test:I
 ```
 
 仪器测试检查跨进程中文大消息、重绑读回、私有目录、随包资源、Worker、WASM 和加载失败。`opi-test` 日志记录设备 API、页大小、架构和 Node 版本。
+
+要验证真实 GUI 与引擎，在 `android/` 中换用独立测试包 `dev.opi.android.workspace`。测试要求 API 31 以上、支持文档启动脚本的 WebView 和已授权的 ARM64 设备。测试将 WebView 绘制到不接收焦点的私有虚拟显示器，不启动前台 Activity，不更改设备网络。测试覆盖无模型启动、设置、连续切换会话、页面可见性、文本预览、返回操作和异源页面隔离。输入法测试注入窗口遮挡高度，不会实际唤起系统键盘。
+
+```bash
+./gradlew -PtestBuildType=workspace :app:connectedWorkspaceAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.opi.android.WorkspaceTest
+```
 
 ## 前端分块
 

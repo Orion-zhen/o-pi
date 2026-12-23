@@ -1,11 +1,13 @@
 import { mkdir, mkdtempDisposable } from "node:fs/promises";
 import path from "node:path";
+import { parseArgs } from "node:util";
 import { localAssets, sharedAssets, withWorkers, writeAssets } from "./assets.mjs";
 import { bundle } from "./bundle.mjs";
 import { publishDirectory } from "./tar.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
-const output = path.resolve(process.argv[2] ?? path.join(root, "dist/android"));
+const { values, positionals } = parseArgs({ options: { gui: { type: "boolean" } }, allowPositionals: true });
+const output = path.resolve(positionals[0] ?? path.join(root, "dist/android"));
 await mkdir(output, { recursive: true });
 await using staging = await mkdtempDisposable(path.join(output, ".build-"));
 const appDir = path.join(staging.path, "app");
@@ -17,3 +19,7 @@ const entry = await bundle(path.join(root, "src/android/engine.ts"), "node", { d
 await Bun.write(path.join(appDir, "engine.mjs"), entry);
 await Bun.write(path.join(appDir, "package.json"), JSON.stringify({ type: "module" }));
 await publishDirectory({ appDir, output });
+if (values.gui) {
+	const { buildGui } = await import("./gui.ts");
+	await buildGui(output, path.join(root, "dist/android"), "android");
+}

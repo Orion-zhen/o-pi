@@ -49,6 +49,7 @@ export function ConversationPlaceholder({ content, setError }: {
 function WorkspaceImage({ query, cwd, path, label, hint }: { query: Query<WorkspaceQuery>; cwd: string; path: string; label: string; hint: string }) {
 	const load = useCallback(async () => {
 		const { content } = await query({ query: "previewFile", cwd, path });
+		if (content.kind === "unavailable") throw new Error(content.reason);
 		return content.kind === "image" ? fileResourceUrl(content) : undefined;
 	}, [query, cwd, path]);
 	const { result } = useRemote(load);

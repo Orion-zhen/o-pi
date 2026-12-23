@@ -43,12 +43,14 @@ android {
     }
 
     buildTypes {
-        create("probe") {
-            initWith(getByName("debug"))
-            applicationIdSuffix = ".probe"
+        for (name in listOf("probe", "workspace")) {
+            create(name) {
+                initWith(getByName("debug"))
+                applicationIdSuffix = ".$name"
+            }
         }
     }
-    testBuildType = "probe"
+    testBuildType = providers.gradleProperty("testBuildType").orElse("probe").get()
 }
 
 androidComponents.onVariants { variant ->
@@ -56,12 +58,14 @@ androidComponents.onVariants { variant ->
     val bundle = tasks.register<BuildEngine>("build${variant.name.replaceFirstChar(Char::uppercase)}Engine") {
         workingDir(rootDir.parentFile)
         outputs.upToDateWhen { false }
-        doFirst { commandLine("bun", "run", "build:android-engine", assets.get().asFile) }
+        doFirst { commandLine("bun", "run", "build:android-engine", assets.get().asFile, "--gui") }
     }
     variant.sources.assets?.addGeneratedSourceDirectory(bundle, BuildEngine::assets)
 }
 
 dependencies {
+    implementation("androidx.activity:activity:latest.release")
+    implementation("androidx.webkit:webkit:latest.release")
     androidTestImplementation("androidx.test:runner:latest.release")
     androidTestImplementation("androidx.test.ext:junit:latest.release")
 }

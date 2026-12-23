@@ -16,6 +16,7 @@
 		"build:tui": "bun scripts/build.mjs tui",
 		"build:remote-worker": "bun scripts/build.mjs remote-worker",
 		"build:gui": "bun scripts/build.mjs gui",
+		"build:android": "android/gradlew :app:assembleDebug && mkdir -p dist/android && cp android/app/build/outputs/apk/debug/app-debug.apk dist/android/opi.apk",
 		"build:android-engine": "bun scripts/build/android-engine.mjs",
 
 		"tar:web": "bun scripts/build.mjs tar web",

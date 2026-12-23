@@ -14,7 +14,7 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories {
         google {
-            content { excludeVersionByRegex("androidx\\.test.*", ".*", ".*-.*") }
+            content { excludeVersionByRegex("androidx\\..*", ".*", ".*-.*") }
         }
         mavenCentral()
     }

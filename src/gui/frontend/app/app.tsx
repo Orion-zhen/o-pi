@@ -95,6 +95,16 @@ export function App() {
 		desktop.addEventListener("change", closeMobileSidebar);
 		return () => desktop.removeEventListener("change", closeMobileSidebar);
 	}, []);
+	useEffect(() => {
+		if (!sessionPanelOpen) return;
+		const collapse = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.defaultPrevented || !window.matchMedia("(max-width: 64em)").matches) return;
+			event.preventDefault();
+			panels.setSessionPanelOpen(false);
+		};
+		window.addEventListener("keydown", collapse);
+		return () => window.removeEventListener("keydown", collapse);
+	}, [sessionPanelOpen, panels.setSessionPanelOpen]);
 	if (status === "restarted") return <main className="session-placeholder">
 		<h1>请刷新页面</h1><p>Web 服务已重启。</p><Button onClick={() => window.location.reload()}>刷新页面</Button>
 	</main>;

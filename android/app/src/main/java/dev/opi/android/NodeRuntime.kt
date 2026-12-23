@@ -17,10 +17,19 @@ internal object NodeRuntime {
         val workspace = home.resolve("workspace")
         val runtime = root.resolve("runtime")
         check(agent.mkdirs() || agent.isDirectory) { "无法创建配置目录 $agent" }
-        check(workspace.mkdirs() || workspace.isDirectory) { "无法创建工作区 $workspace" }
-        check(runtime.deleteRecursively()) { "无法替换引擎目录 $runtime" }
-        context.assets.unpack("bridge.mjs", runtime)
-        context.assets.unpack("app", runtime)
+        if (workspace.mkdirs()) {
+            workspace.resolve("示例.txt").writeText("这是手机上的私有工作区。\n文件保存在本机，更新应用不会覆盖此目录。\n")
+        }
+        check(workspace.isDirectory) { "无法创建工作区 $workspace" }
+        // 调试包可用相同的 versionCode 覆盖安装。解包完成后才标记本次安装。
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        val marker = runtime.resolve(".installed-$installed")
+        if (!marker.exists()) {
+            check(runtime.deleteRecursively()) { "无法替换引擎目录 $runtime" }
+            context.assets.unpack("bridge.mjs", runtime)
+            context.assets.unpack("app", runtime)
+            check(marker.createNewFile())
+        }
         Os.setenv("HOME", home.path, true)
         Os.setenv("PI_CODING_AGENT_DIR", agent.path, true)
         Os.setenv("TMPDIR", context.cacheDir.path, true)
