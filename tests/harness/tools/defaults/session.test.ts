@@ -80,7 +80,7 @@ describe("工具选择与分支状态", () => {
 		controller.set("bash", false);
 		const powershell = findPowerShell();
 		if (powershell) controller.set("powershell", true);
-		await session.recovery.navigateTree(beforeRequest, { summarize: false });
+		await session.recovery.navigateTree(beforeRequest, { kind: "none" });
 		await session.prompt("使用手动选择的工具");
 		if (powershell) expect(requestedTools()).toContain("powershell");
 		expect(requestedTools()).not.toContain("bash");
@@ -186,7 +186,7 @@ describe("工具选择与分支状态", () => {
 		host.controller.set("codemode", false);
 		await host.session.prompt("直接调用分支");
 		expect(requestedTools()).toEqual(["read", "bash", "write"]);
-		await host.session.recovery.navigateTree(leaf, { summarize: false });
+		await host.session.recovery.navigateTree(leaf, { kind: "none" });
 		await host.session.prompt("回到脚本分支");
 		expect(requestedTools()).toEqual(["codemode"]);
 	});

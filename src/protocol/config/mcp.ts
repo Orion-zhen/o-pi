@@ -1,12 +1,11 @@
-import type { McpExposure } from "../../harness/tools/mcp/types.ts";
-import type { ToolSelectionItem as ToolInfo } from "../../harness/tools/defaults/types.ts";
+import type { ToolSelectionItem as BuiltinToolSelectionItem } from "../../harness/tools/defaults/types.ts";
+import type { McpToolSelectionItem } from "../../harness/tools/mcp/catalog/selection.ts";
 
 export interface McpConfigDocument {
 	path: string;
 	content: string | null;
 }
 
-export type ToolSelectionItem = ToolInfo & {
-	mcp?: true;
-	mcpServer?: { name: string; tool: string; exposure: McpExposure };
-};
+export type ToolSelectionItem =
+	| (BuiltinToolSelectionItem & { mcp?: never; mcpServer?: never })
+	| McpToolSelectionItem;

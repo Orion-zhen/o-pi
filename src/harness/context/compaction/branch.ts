@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { convertToLlm } from "../convert.ts";
 import type { SessionManager } from "../../session/history/manager.ts";
+import type { NavigationSummary } from "../../session/navigation-summary.ts";
 import { projectContextEntry } from "../messages.ts";
 import type { ContextEditEntry, SessionEntry } from "../../session/history/types.ts";
 import { estimateTokens } from "../budget.ts";
@@ -77,10 +78,16 @@ Use this EXACT format:
 ## Next Steps
 1. [What should happen next to continue this work]`;
 
-export async function generateBranchSummary(entries: SessionEntry[], options: SummaryRequest & { reserveTokens: number; replaceInstructions?: boolean }) {
-	const { model, customInstructions, replaceInstructions, reserveTokens } = options;
-	const tokenBudget = model.contextWindow - reserveTokens;
-	if (tokenBudget <= 0) throw new Error(`branch_summary.reserve_tokens (${reserveTokens}) must be less than the model context window (${model.contextWindow}).`);
+interface BranchSummaryPlan {
+	entries: SessionEntry[];
+	instructions: Exclude<NavigationSummary, { kind: "none" }>;
+	reserveTokens: number;
+}
+
+export async function generateBranchSummary({ entries, instructions, reserveTokens }: BranchSummaryPlan, request: SummaryRequest) {
+	const { contextWindow } = request.model;
+	const tokenBudget = contextWindow - reserveTokens;
+	if (tokenBudget <= 0) throw new Error(`branch_summary.reserve_tokens (${reserveTokens}) must be less than the model context window (${contextWindow}).`);
 
 	const { messages, details } = prepareBranchEntries(entries, tokenBudget);
 
@@ -91,17 +98,12 @@ export async function generateBranchSummary(entries: SessionEntry[], options: Su
 	const llmMessages = convertToLlm(messages);
 	const conversationText = serializeConversation(llmMessages);
 
-	let instructions: string;
-	if (replaceInstructions && customInstructions) {
-		instructions = customInstructions;
-	} else if (customInstructions) {
-		instructions = `${BRANCH_SUMMARY_PROMPT}\n\nAdditional focus: ${customInstructions}`;
-	} else {
-		instructions = BRANCH_SUMMARY_PROMPT;
-	}
-	const promptText = `${conversationText}\n\n${instructions}`;
+	const prompt = instructions.kind === "replace" ? instructions.text
+		: instructions.kind === "append" ? `${BRANCH_SUMMARY_PROMPT}\n\nAdditional focus: ${instructions.text}`
+		: BRANCH_SUMMARY_PROMPT;
+	const promptText = `${conversationText}\n\n${prompt}`;
 
-	const { text, usage } = await summarize(promptText, "Branch summarization", options);
+	const { text, usage } = await summarize(promptText, "Branch summarization", request);
 	const summary = BRANCH_SUMMARY_PREAMBLE + text + formatFileOperations(details);
 	return { summary, usage, details };
 }

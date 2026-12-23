@@ -4,8 +4,9 @@ import {
 	HStack, TuiAltScreen, VStack, decodePrintableKey, isKeyRelease, isKeyRepeat, matchesKey, parseKey, sliceByColumn, visibleWidth,
 	type OverlayHandle, type Terminal, type TerminalColors, type TuiMouseEvent, type TuiStopOptions,
 } from "@earendil-works/pi-tui";
-import type { HostConnection } from "../../protocol/connection.ts";
-import type { ClientAction, ReportKind } from "../../protocol/actions.ts";
+import { bindRequests, type HostConnection } from "../../protocol/connection.ts";
+import type { BoundAction, ClientAction, ReportKind } from "../../protocol/actions.ts";
+import type { Query } from "../../protocol/queries.ts";
 import type { SessionNotice } from "../../protocol/dialogs.ts";
 import type { OfflineHistory, SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { HostEvent } from "../../protocol/events.ts";
@@ -26,6 +27,7 @@ import { line, Theme } from "../ui/theme.ts";
 import { TopBar } from "./top-bar.ts";
 import { welcome } from "./welcome.ts";
 
+const noSession = "请先选择有效会话。";
 type Selection = Extract<HostEvent, { type: "selected" }>;
 export type Action = "panel" | "tree" | "sessions" | "files" | "stats" | "telemetry" | "file" | "history" | "restore" | "pause" | "abort"
 	| "help" | "model" | "tools" | "thinking" | "settings" | "copy" | "quit";
@@ -42,7 +44,8 @@ export class Workbench extends TuiAltScreen {
 	private floating: OverlayHandle | undefined;
 	private lastPress: { key: "escape" | "ctrl+c"; time: number } | undefined;
 
-	session: Selection["session"] = null;
+	readonly requests;
+	session: (Selection["session"] & ReturnType<Workbench["requests"]["session"]>) | null = null;
 	history: SessionSnapshot | OfflineHistory | null = null;
 	stats: StatsSnapshot | undefined;
 	private telemetry: LiveTelemetryReport | undefined;
@@ -52,6 +55,7 @@ export class Workbench extends TuiAltScreen {
 
 	constructor(terminal: Terminal, readonly client: HostConnection, private quit: () => void) {
 		super(terminal, true, undefined, { mouse: true, wheelScrollLines: "auto", scrollToEndIndicator: () => this.theme.selected(" ↓ 最新 ") });
+		this.requests = bindRequests(client);
 		const intro = () => terminal.rows >= 13 && terminal.columns >= 44 && !this.notices.length &&
 			!!this.snapshot && !this.snapshot.running && !this.snapshot.entries.some(entry => entry.messages.some(message => message.role !== "system"));
 		this.main = new VStack([
@@ -134,26 +138,29 @@ export class Workbench extends TuiAltScreen {
 		}
 	};
 
-	readonly send = async (...actions: ClientAction[]) => {
-		const id = this.sessionId;
+	readonly query: Query = value => this.session ? this.session.query(value) : Promise.reject(new Error(noSession));
+
+	readonly send = async (...actions: BoundAction[]) => {
+		const { session } = this;
+		if (!session) return this.error(new Error(noSession));
 		for (const action of actions) {
-			try { await this.client.dispatch(action, id); }
+			try { await session.dispatch(action); }
 			catch (error) {
-				if (action.action === "prompt" && id) this.writeDraft(id, action.text, "prepend", action.images);
+				if (action.action === "prompt") this.writeDraft(session.id, action.text, "prepend", action.images);
 				return this.error(error);
 			}
 		}
 	};
 
 	async exportSession() {
-		const { name, content } = await this.client.query({ query: "export", format: "jsonl" }, this.sessionId);
+		const { name, content } = await this.query({ query: "export", format: "jsonl" });
 		const file = resolve(name);
 		await writeFile(file, content, { flag: "wx" });
 		this.flash(`已导出 ${file}`);
 	}
 
 	private async copyReply() {
-		const text = await this.client.query({ query: "lastReply" }, this.sessionId);
+		const text = await this.query({ query: "lastReply" });
 		if (!text) return this.flash("暂无回复");
 		this.terminal.write(`\x1b]52;c;${Buffer.from(text).toString("base64")}\x07`);
 		this.flash("已请求终端复制最后回复");
@@ -186,7 +193,8 @@ export class Workbench extends TuiAltScreen {
 
 	navigate(action: Extract<ClientAction, { action: "new" | "openSession" | "navigate" | "fork" }>) {
 		this.leavePanel();
-		this.send(action);
+		if (action.action === "openSession") void this.requests.global.dispatch(action).catch(this.error);
+		else this.send(action);
 	}
 
 	referenceFile(path: string) {
@@ -225,7 +233,7 @@ export class Workbench extends TuiAltScreen {
 			this.main.addChild(this.composer);
 		}
 		if (this.session?.id !== session?.id) this.transcript.reset();
-		this.session = session;
+		this.session = session && { ...session, ...this.requests.session(session.id) };
 		this.history = null;
 		this.stats = undefined;
 		this.telemetry = undefined;
@@ -331,7 +339,7 @@ export class Workbench extends TuiAltScreen {
 			: this.panel === "open" && this.side.tab === "stats" ? "sessionStats" : undefined;
 		if (this.report !== report) {
 			this.report = report;
-			void this.client.dispatch({ action: "observe", visible: true, ...(report && { report }) }, null).catch(this.error);
+			void this.requests.global.dispatch({ action: "observe", visible: true, ...(report && { report }) }).catch(this.error);
 		}
 		super.doRender();
 	}

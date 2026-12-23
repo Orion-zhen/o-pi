@@ -30,7 +30,7 @@ export function StorageSettings({ query, send, connected, active }: {
 		if (!connected || !active) return;
 		let current = true;
 		setLoading(true); setScanError(""); setRemoval(null);
-		const backend = query({ query: "storage" }).then(({ groups }) => groups.map((group): ManagedStorageGroup => ({
+		const backend = query({ query: "storage" }).then(groups => groups.map((group): ManagedStorageGroup => ({
 			...group,
 			clear: (ids) => send({ action: "removeStorage", ids }),
 		})));

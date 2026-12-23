@@ -77,9 +77,9 @@ export function ToolResult({ tool }: { tool: Omit<ToolActivity, "output"> & { ou
 	output satisfies { view: "subagent" };
 }
 
-function SearchNotes({ details }: { details: { truncated_by?: unknown[]; scope_errors?: { path: string; error?: { message: string } }[] } }) {
+function SearchNotes({ details }: { details: Extract<ToolResultView, { view: "grep" | "find" }>["details"] }) {
 	return <>
 		{Boolean(details.truncated_by?.length) && <p className="tool-note">仅展示部分结果</p>}
-		{details.scope_errors?.map((error, index) => <p className="tool-note error" key={index}>{error.path}：{error.error?.message ?? "搜索失败"}</p>)}
+		{details.scope_errors?.map(({ path, error }, index) => <p className="tool-note error" key={index}>{path}：{error.message}</p>)}
 	</>;
 }

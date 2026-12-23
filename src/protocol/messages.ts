@@ -1,6 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { NestedToolCallRecord, TextContent } from "@earendil-works/pi-ai";
-import type { SessionEntry } from "../harness/session/history/types.ts";
 import type { SkillView, ToolDetails } from "./tool-details.ts";
 
 export interface MessageImage {
@@ -33,7 +32,6 @@ export type StandaloneMessage = Exclude<ChatMessage, { role: "system" | "assista
 export interface HistoryEntry {
 	id: string;
 	parentId: string | null;
-	type: SessionEntry["type"];
 	timestamp: string;
 	messages: ChatMessage[];
 	label: string | undefined;

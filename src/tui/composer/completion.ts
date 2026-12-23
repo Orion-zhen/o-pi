@@ -24,7 +24,7 @@ export class Completion implements AutocompleteProvider {
 		if (!snapshot) return null;
 		const prefix = text.slice(space + 1);
 		const items = completeLocal(snapshot, text.slice(1, space), prefix)
-			?? await this.ui.client.query({ query: "complete", text }, snapshot.sessionId);
+			?? await this.ui.query({ query: "complete", text });
 		return items.some(item => item.value === prefix) ? null : { prefix, items };
 	}
 
@@ -35,7 +35,7 @@ export class Completion implements AutocompleteProvider {
 		let suggestions: AutocompleteSuggestions | null;
 		try {
 			if (reference && snapshot) {
-				const files = await this.ui.client.query({ query: "files", prefix: reference.prefix }, snapshot.sessionId);
+				const files = await this.ui.query({ query: "files", prefix: reference.prefix });
 				const items = files.map(({ label, value }) => ({ label, value: completeFileReference(value) }));
 				suggestions = { prefix: reference.raw, items };
 			} else if (lines.length === 1 && text.startsWith("/") && column === text.length) {

@@ -2,11 +2,12 @@ import path from "node:path";
 import { decodeFileText, detectFileMedia, FILE_HEADER_SIZE } from "../../harness/platform/media/file-content.ts";
 import type { PreviewSource } from "../../harness/workspace/filesystem/contracts/native.ts";
 import { isNativeError } from "../../harness/workspace/filesystem/kernel/native-error.ts";
-import type { WorkspacePreview, WorkspaceEntry, WorkspaceGit } from "../../protocol/workspace.ts";
+import type { Preview, WorkspaceEntry, WorkspaceGit } from "../../protocol/workspace.ts";
 import type { Worktree } from "../../harness/workspace/worktree.ts";
 import { gitOutput, gitOutputIfRepository } from "./workspace-git.ts";
 import { openVersionedPreview, RESOURCE_BLOCK, type FileResource } from "./file-resource.ts";
 
+type WorkspacePreview = Preview<{ version: string }>;
 const MAX_PREVIEW = 512 * 1024;
 
 export async function listWorkspaceFiles(cwd: Worktree, name: string): Promise<WorkspaceEntry[]> {

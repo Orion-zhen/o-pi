@@ -3,9 +3,9 @@ import path from "node:path";
 import { readLspServers } from "./workspace/lsp-servers.ts";
 import { readWorkspaceBranch } from "./workspace/workspace-git.ts";
 import { randomUUID } from "node:crypto";
-import type { ClientAction, ClientActionResult, ReportKind } from "../protocol/actions.ts";
+import type { ActionRequest, ClientActionResult, GlobalAction, NavigationAction, ReportKind } from "../protocol/actions.ts";
 import type { HostConnection } from "../protocol/connection.ts";
-import type { ClientQuery, ClientQueryResults } from "../protocol/queries.ts";
+import type { ClientQueryResults, QueryRequest } from "../protocol/queries.ts";
 import type { SessionTarget } from "../protocol/session-snapshot.ts";
 import type { ClientAttention } from "../protocol/schema.ts";
 import type { HostEvent } from "../protocol/events.ts";
@@ -247,12 +247,38 @@ export class AppClient implements HostConnection {
 		}));
 	}
 
-	dispatch<A extends ClientAction>(action: A, sessionId: string | null): Promise<ClientActionResult<A>>;
-	dispatch(action: ClientAction, sessionId: string | null): Promise<ClientActionResult> {
-		return this.host.track(this.perform(action, sessionId));
+	dispatch<R extends ActionRequest>(request: R): Promise<ClientActionResult<R["value"]>>;
+	dispatch(request: ActionRequest): Promise<ClientActionResult> {
+		return this.host.track(this.perform(request));
 	}
-	private async perform(action: ClientAction, sessionId: string | null): Promise<ClientActionResult> {
+	private async perform({ value: action, sessionId }: ActionRequest): Promise<ClientActionResult> {
 		if (this.closed) throw new Error("客户端已断开。");
+		if (sessionId === null) return this.performGlobal(action);
+		const source = this.resolveSession(sessionId);
+		if (action.action === "workspace") return this.navigate(action, source.cwd);
+		if (action.action === "new") return this.newSession(source);
+		if (action.action === "fork") return this.fork(source, action.entryId);
+		if (action.action === "import") {
+			const signal = this.beginNavigation();
+			const content = "content" in action ? action.content : await readFile(path.resolve(source.sdkCwd, action.path), { encoding: "utf8", signal });
+			const copy = await prepareImport(content, source);
+			const manager = await this.host.copySession(copy, signal);
+			if (!signal.aborted) await this.select(this.host.register(manager), { signal });
+			return;
+		}
+		if (action.action === "restoreSession") {
+			return source.withInteractive(this, interactive => interactive.change(async () => {
+				const { signal } = this.lifetime;
+				const copy = await prepareRestore(source, action.path, signal);
+				await this.host.copySession(copy, signal);
+				await this.host.catalog.refresh();
+			}));
+		}
+		if (action.action === "dialog") return source.requireDialogs().respond(action, source === this.selected ? this.connection : undefined);
+		return source.dispatch(this, action);
+	}
+
+	private async performGlobal(action: GlobalAction) {
 		switch (action.action) {
 			case "observe": {
 				this.report = action.visible ? action.report : undefined;
@@ -279,18 +305,7 @@ export class AppClient implements HostConnection {
 			case "saveModuleConfig": return saveModuleConfig(action.id, action.original, action.content);
 			case "saveGuiConfig": this.host.applyGuiConfig(await saveGuiConfig(action.original, action.content)); return;
 			case "sessions": return this.host.catalog.refresh(action);
-			case "openSession": case "workspace": {
-				const owner = this.connection;
-				const signal = this.beginNavigation();
-				try {
-					if (action.action === "openSession") await this.openSession(action, signal);
-					else await this.selectWorkspace(action.path, sessionId === null ? this.host.workspaceRoot : this.resolveSession(sessionId).cwd, signal);
-				} catch (error) {
-					if (!signal.aborted || error !== signal.reason) throw error;
-				}
-				if (action.navigationId !== undefined && owner === this.connection) this.emit({ type: "navigationComplete", id: action.navigationId });
-				return;
-			}
+			case "openSession": case "workspace": return this.navigate(action, this.host.workspaceRoot);
 			case "deleteSession": return this.host.remove({ files: [action.path] });
 			case "removeWorkspace": return this.host.remove({ workspace: action.path });
 			case "renameSession": return this.host.rename(action.path, action.name, this);
@@ -300,34 +315,32 @@ export class AppClient implements HostConnection {
 				return target.withInteractive(this, interactive => interactive.generateTitle());
 			}
 		}
-		const source = this.resolveSession(sessionId);
-		if (action.action === "new") return this.newSession(source);
-		if (action.action === "fork") return this.fork(source, action.entryId);
-		if (action.action === "import") {
-			const signal = this.beginNavigation();
-			const content = "content" in action ? action.content : await readFile(path.resolve(source.sdkCwd, action.path), { encoding: "utf8", signal });
-			const copy = await prepareImport(content, source);
-			const manager = await this.host.copySession(copy, signal);
-			if (!signal.aborted) await this.select(this.host.register(manager), { signal });
-			return;
-		}
-		if (action.action === "restoreSession") {
-			return source.withInteractive(this, interactive => interactive.change(async () => {
-				const { signal } = this.lifetime;
-				const copy = await prepareRestore(source, action.path, signal);
-				await this.host.copySession(copy, signal);
-				await this.host.catalog.refresh();
-			}));
-		}
-		if (action.action === "dialog") return source.requireDialogs().respond(action, source === this.selected ? this.connection : undefined);
-		return source.dispatch(this, action);
 	}
-	query<Q extends ClientQuery>(query: Q, sessionId: string | null): Promise<ClientQueryResults[Q["query"]]>;
-	query(query: ClientQuery, sessionId: string | null): Promise<ClientQueryResults[ClientQuery["query"]]> {
-		return this.host.track(this.readQuery(query, sessionId));
+
+	private async navigate(action: NavigationAction, base: string) {
+		const owner = this.connection;
+		const signal = this.beginNavigation();
+		try {
+			if (action.action === "openSession") await this.openSession(action, signal);
+			else await this.selectWorkspace(action.path, base, signal);
+		} catch (error) {
+			if (!signal.aborted || error !== signal.reason) throw error;
+		}
+		if (action.navigationId !== undefined && owner === this.connection) this.emit({ type: "navigationComplete", id: action.navigationId });
 	}
-	private async readQuery(query: ClientQuery, sessionId: string | null): Promise<ClientQueryResults[ClientQuery["query"]]> {
+
+	query<R extends QueryRequest>(request: R): Promise<ClientQueryResults[R["value"]["query"]]>;
+	query(request: QueryRequest): Promise<ClientQueryResults[keyof ClientQueryResults]> {
+		return this.host.track(this.readQuery(request));
+	}
+	private async readQuery({ value: query, sessionId }: QueryRequest): Promise<ClientQueryResults[keyof ClientQueryResults]> {
 		if (this.closed) throw new Error("客户端已断开。");
+		if (sessionId !== null) {
+			const session = this.resolveSession(sessionId);
+			if (query.query === "approvalDetails") return session.requireDialogs().reveal(query.id);
+			if (query.query === "files") return session.withWorktree(this, tree => completeWorkspacePaths(tree, query.prefix, canReferenceFile));
+			return session.query(this, query);
+		}
 		if (query.query === "searchSessions") {
 			if (query.cwd !== (this.selected?.cwd ?? this.host.workspaceRoot)) throw new Error("工作区已切换，请重新搜索。");
 			return this.search.start(query.id, query.cwd, query.text);
@@ -343,29 +356,24 @@ export class AppClient implements HostConnection {
 		if (query.query === "searchApiKeyAvailable") return resolveSearchApiKey(query.config) !== undefined;
 		if (query.query === "bashAvailable") return !("error" in findBash(query.config || null));
 		if (query.query === "directories") return listDirectories(path.resolve(this.host.localRoot, query.path));
-		if ("cwd" in query) {
-			const session = this.requireSelection();
-			if (query.cwd !== session.cwd) throw new Error("工作区已切换，请刷新后重试。");
-			return session.withWorktree(this, async tree => {
-				switch (query.query) {
-					case "lspServers": return readLspServers(tree);
-					case "workspaceFiles": return listWorkspaceFiles(tree, query.path);
-					case "workspaceGit": return this.host.workspaceGit(query.cwd, tree);
-					case "workspaceBranch": return readWorkspaceBranch(tree, this.host.signal);
-					case "previewFile": {
-						const preview = await previewWorkspaceFile(tree, query.path, this.host.signal, () => this.host.workspaceGit(query.cwd, tree));
-						const { content } = preview;
-						if (content.kind !== "image" && content.kind !== "pdf") return { ...preview, content };
-						const token = this.resources.sign({ cwd: query.cwd, path: query.path, version: content.version, mime: content.mime, size: content.size });
-						return { ...preview, content: { ...content, clientId: this.id, token } };
-					}
+		const session = this.requireSelection();
+		if (query.cwd !== session.cwd) throw new Error("工作区已切换，请刷新后重试。");
+		return session.withWorktree(this, async tree => {
+			switch (query.query) {
+				case "lspServers": return readLspServers(tree);
+				case "workspaceFiles": return listWorkspaceFiles(tree, query.path);
+				case "workspaceGit": return this.host.workspaceGit(query.cwd, tree);
+				case "workspaceBranch": return readWorkspaceBranch(tree, this.host.signal);
+				case "previewFile": {
+					const preview = await previewWorkspaceFile(tree, query.path, this.host.signal, () => this.host.workspaceGit(query.cwd, tree));
+					const { content } = preview;
+					if (content.kind !== "image" && content.kind !== "pdf") return { ...preview, content };
+					const { version, ...media } = content;
+					const token = this.resources.sign({ cwd: query.cwd, path: query.path, version, mime: media.mime, size: media.size });
+					return { ...preview, content: { ...media, clientId: this.id, token } };
 				}
-			});
-		}
-		const session = this.resolveSession(sessionId);
-		if (query.query === "approvalDetails") return session.requireDialogs().reveal(query.id);
-		if (query.query === "files") return session.withWorktree(this, tree => completeWorkspacePaths(tree, query.prefix, canReferenceFile));
-		return session.query(this, query);
+			}
+		});
 	}
 	private async selectWorkspace(input: string, base: string, signal: AbortSignal) {
 		const existing = this.selected?.cwd === input ? this.selected : this.recentSession(input);
@@ -397,8 +405,8 @@ export class AppClient implements HostConnection {
 		return (remembered ? this.host.sessions.get(remembered) : undefined)
 			?? [...this.host.sessions.values()].filter(s => s.cwd === cwd && !s.removing).sort((a, b) => b.lastUsed - a.lastUsed)[0];
 	}
-	private resolveSession(id: string | null): HostSession {
-		const session = id === null ? undefined : this.host.sessions.get(id);
+	private resolveSession(id: string): HostSession {
+		const session = this.host.sessions.get(id);
 		if (!session) throw new Error("请先选择有效会话。");
 		if (session.removing) throw new Error("会话已关闭或正在删除。");
 		return session;

@@ -4,6 +4,7 @@ import { useSessionCommands } from "../../../../../src/gui/frontend/app/use-sess
 import { AuthBanner } from "../../../../../src/gui/frontend/features/auth/auth-banner.tsx";
 import { SessionStream, type SessionState } from "../../../../../src/gui/frontend/features/sessions/session-state.ts";
 import { SessionViews } from "../../../../../src/gui/frontend/features/sessions/session-views.ts";
+import { bindRequests, type HostConnection } from "../../../../../src/protocol/connection.ts";
 import type { PromptInput } from "../../../../../src/protocol/session-actions.ts";
 import { sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 import { useFormFixture } from "../../forms/form-fixture.ts";
@@ -15,13 +16,10 @@ async function openSession() {
 	const open = vi.fn(() => null);
 	vi.stubGlobal("open", open);
 	const closePanel = vi.fn();
-	const connection: Parameters<typeof useSessionCommands>[0] = {
-		connected: true,
-		send: async () => { throw new Error("未提供操作"); },
-		query: async () => { throw new Error("未提供查询"); },
-	};
 	const pending = Promise.withResolvers<void>();
-	const dispatch = vi.spyOn(connection, "send").mockResolvedValue(undefined).mockReturnValueOnce(pending.promise);
+	const client: Pick<HostConnection, "dispatch" | "query"> = { dispatch: vi.fn(), query: vi.fn() };
+	const dispatch = vi.spyOn(client, "dispatch").mockResolvedValue(undefined).mockReturnValueOnce(pending.promise);
+	const connection = { connected: true, ...bindRequests(client) };
 	const { streamingMessage, liveTools, ...snapshot } = sessionSnapshot();
 	const target = { id: snapshot.sessionId, cwd: snapshot.cwd, path: "/sessions/fixture.jsonl" };
 	const state: SessionState = {
@@ -64,12 +62,12 @@ it("MCP 登录同步预开窗口，期间不重复登录但能发送消息，随
 		expect(open).toHaveBeenCalledOnce();
 		const duplicate = send(mcp);
 		await send(message);
-		expect(dispatch.mock.calls).toEqual([[mcp, target.id], [message, target.id]]);
+		expect(dispatch.mock.calls).toEqual([[{ sessionId: target.id, value: mcp }], [{ sessionId: target.id, value: message }]]);
 		pending.resolve();
 		await Promise.all([login, duplicate]);
 		await send(apiKey);
 	});
-	expect(dispatch).toHaveBeenLastCalledWith(apiKey, target.id);
+	expect(dispatch).toHaveBeenLastCalledWith({ sessionId: target.id, value: apiKey });
 	expect(open).toHaveBeenCalledOnce();
 	expect(closePanel).toHaveBeenCalledOnce();
 });

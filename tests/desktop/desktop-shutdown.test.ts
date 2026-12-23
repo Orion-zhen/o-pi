@@ -47,7 +47,7 @@ function close(target: EventEmitter, event = "close") {
 describe("Desktop 退出", () => {
 	it("默认不追踪操作，后端意外退出后仍能关闭窗口且不创建时间线", async () => {
 		const { child, client, window, diagnostics } = setup();
-		const request = client.action({ action: "workspace", path: temp.path }, null);
+		const request = client.action({ sessionId: null, value: { action: "workspace", path: temp.path } });
 		expect(child.postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: "action", traced: false }));
 		child.emit("exit", 1);
 		await expect(request).rejects.toThrow("后端已退出");
@@ -98,7 +98,7 @@ describe("Desktop 退出", () => {
 	it("停止超时强制终止，等待实际退出并记录未完成请求失败", async () => {
 		vi.useFakeTimers();
 		const { child, client, window, diagnostics, respond } = setup(true);
-		const request = client.action({ action: "workspace", path: temp.path }, null);
+		const request = client.action({ sessionId: null, value: { action: "workspace", path: temp.path } });
 		const failed = expect(request).rejects.toThrow("后端已退出");
 		close(window);
 		respond(0);

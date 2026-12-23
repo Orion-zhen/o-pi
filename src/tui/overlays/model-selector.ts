@@ -1,6 +1,6 @@
 import { moveItem } from "../../client/reorder.ts";
 import { modelCatalog, modelKey, modelScope, modelSearch, sameModel } from "../../client/model-catalog.ts";
-import type { ClientAction } from "../../protocol/actions.ts";
+import type { BoundAction } from "../../protocol/actions.ts";
 import type { ModelInfo, SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { Choice, ChoiceList } from "../ui/choices.ts";
 import type { MenuContent } from "../ui/popup.ts";
@@ -13,7 +13,7 @@ const thinking = {
 	high: "深入思考", xhigh: "更深入的思考", max: "最高思考强度",
 };
 
-function select(action: ClientAction, send: Send) {
+function select(action: BoundAction, send: Send) {
 	return {
 		kind: "pick" as const,
 		run: () => send(action),

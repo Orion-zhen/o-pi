@@ -1,7 +1,6 @@
 import { appendFile, rename, stat } from "node:fs/promises";
 import type { GuiFrame } from "../../gui/shared/protocol/sync.ts";
 import { isRecord } from "../../harness/platform/record.ts";
-import type { GuiInput } from "../backend/contract.ts";
 import { lastUser } from "./last-user.ts";
 import type { DiagnosticReceipt, GuiDiagnostic } from "../../gui/shared/diagnostics/diagnostics.ts";
 
@@ -55,12 +54,12 @@ export class DesktopDiagnostics {
 		return { file: this.file, run: this.run, environment, saved: !closed && !this.failed };
 	}
 
-	request(id: string, { value, sessionId }: GuiInput, submittedAt?: number): boolean {
-		if (!this.debug || !isRecord(value)) return false;
-		const action = value.action;
+	request(id: string, input: unknown, submittedAt?: number): boolean {
+		if (!this.debug || !isRecord(input) || !isRecord(input.value)) return false;
+		const action = input.value.action;
 		if (typeof action !== "string" || !["prompt", "new", "workspace", "openSession", "sessions"].includes(action)) return false;
 		this.write({ phase: "main_received", requestId: id, action, submittedAt,
-			sessionId: typeof sessionId === "string" ? sessionId : null });
+			sessionId: typeof input.sessionId === "string" ? input.sessionId : null });
 		return true;
 	}
 	backend(id: string, at: number): void { this.write({ phase: "backend_received", requestId: id, at }); }

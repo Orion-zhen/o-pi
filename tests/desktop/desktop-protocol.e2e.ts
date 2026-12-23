@@ -16,8 +16,12 @@ test("从输入框发送重连命令，选择 MCP 服务后继续执行", async 
 test("后端异常退出会拒绝等待中的请求和新请求", async ({ gui: { app, page } }) => {
 	const operation = page.evaluate(async () => {
 		if (!window.opi) throw new Error("缺少桌面连接");
-		return window.opi.send({ action: "prompt", text: "/mcp reconnect", images: [], files: [], behavior: "steer" }, sessionStorage.getItem("opi.session"))
-			.then(() => "completed", String);
+		const sessionId = sessionStorage.getItem("opi.session");
+		if (!sessionId) throw new Error("缺少当前会话");
+		return window.opi.send({
+			sessionId,
+			value: { action: "prompt", text: "/mcp reconnect", images: [], files: [], behavior: "steer" },
+		}).then(() => "completed", String);
 	});
 	await expect(page.getByRole("dialog", { name: "MCP server", exact: true })).toBeVisible();
 	await app.evaluate(({ app, dialog }) => {
@@ -28,7 +32,7 @@ test("后端异常退出会拒绝等待中的请求和新请求", async ({ gui: 
 	});
 	expect(await operation).toContain("SDK 后端已退出");
 	await expect.poll(() => app.evaluate(() => process.env.OPI_TEST_BACKEND_EXIT)).toContain("SDK 后端已退出");
-	await expect(page.evaluate(() => window.opi?.query({ query: "guiConfig" }, null))).rejects.toThrow("SDK 后端不可用");
+	await expect(page.evaluate(() => window.opi?.query({ sessionId: null, value: { query: "guiConfig" } }))).rejects.toThrow("SDK 后端不可用");
 });
 
 test("应用退出等待会话释放后结束后端", async ({ workspace: { cwd, env, home, agentDir } }) => {

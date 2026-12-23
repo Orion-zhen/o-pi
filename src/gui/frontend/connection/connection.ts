@@ -1,17 +1,16 @@
 import type { DesktopBridge } from "../../shared/protocol/desktop.ts";
-import type { GlobalAction, ClientAction, ClientActionResult, VoidAction, WorkspaceAction } from "../../../protocol/actions.ts";
+import type { ActionRequest, BoundAction, GlobalAction, ClientActionResult, VoidAction } from "../../../protocol/actions.ts";
 import type { GuiConnection, GuiControl } from "../../shared/protocol/connection.ts";
 import type { ClientEvent } from "../../../protocol/events.ts";
-import type { ClientQuery, ClientQueryResults } from "../../../protocol/queries.ts";
+import type { QueryRequest, ClientQueryResults } from "../../../protocol/queries.ts";
 import { GuiReceiver, WEB_SERVER_RESTARTED, type GuiDelivery, type GuiFrame } from "../../shared/protocol/sync.ts";
 import { connectEngine } from "./engine.ts";
 import { interruptedRequest } from "./request.ts";
 import { diagnosticContext } from "@/diagnostics/diagnostics.ts";
 import { notificationDestination, NOTIFICATION_PERMISSION_CHANGED } from "./notifications.ts";
 
-export type BoundAction = Exclude<ClientAction, GlobalAction>;
 export type Send<A extends VoidAction = Extract<BoundAction, VoidAction>> = (action: A) => Promise<void>;
-export type GlobalSend = Send<GlobalAction | WorkspaceAction>;
+export type GlobalSend = Send<GlobalAction>;
 export type ConfigCommand = Send<Extract<GlobalAction, { action: `save${string}` }>>;
 export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "restarted";
 export const connectionLabels: Record<ConnectionStatus, string> = {
@@ -69,7 +68,7 @@ export function connectGui(onStatus: (status: ConnectionStatus, failure?: string
 		onStatus("connected");
 		const unsubscribe = desktop.subscribe(receiveFrame);
 		return {
-			send: (action, sessionId) => { diagnosticContext({ lastAction: action.action }); return desktop.send(action, sessionId); },
+			send: request => { diagnosticContext({ lastAction: request.value.action }); return desktop.send(request); },
 			query: desktop.query,
 			close() { closed = true; cancelFrame(); unsubscribe(); },
 		};
@@ -87,27 +86,28 @@ export function connectGui(onStatus: (status: ConnectionStatus, failure?: string
 	function control(value: GuiControl) {
 		if (transport.open) transport.control(value);
 	}
-	function post(kind: "action" | "query", value: ClientAction | ClientQuery, sessionId: string | null) {
+	function post(kind: "action" | "query", request: ActionRequest | QueryRequest) {
 		if (!transport.open || !clientId) throw new Error("连接尚未恢复，请稍后再试。");
-		return transport.post(kind, { value, sessionId });
+		return transport.post(kind, request);
 	}
 	const attentionEvents = ["focus", "blur"];
 	if (!engine) attentionEvents.push(NOTIFICATION_PERMISSION_CHANGED);
 	for (const event of attentionEvents) window.addEventListener(event, reportAttention);
 	document.addEventListener("visibilitychange", reportAttention);
-	function send<A extends ClientAction>(value: A, sessionId: string | null): Promise<ClientActionResult<A>>;
-	async function send(value: ClientAction, sessionId: string | null): Promise<ClientActionResult> {
+	function send<R extends ActionRequest>(request: R): Promise<ClientActionResult<R["value"]>>;
+	async function send(request: ActionRequest): Promise<ClientActionResult> {
+		const { value } = request;
 		diagnosticContext({ lastAction: value.action });
 		if (value.action === "observe") {
 			const { action, ...state } = value;
 			return control({ kind: action, ...state });
 		}
-		return await post("action", value, sessionId) as ClientActionResult;
+		return await post("action", request) as ClientActionResult;
 	}
 	return {
 		send,
-		async query<Q extends ClientQuery>(query: Q, sessionId: string | null): Promise<ClientQueryResults[Q["query"]]> {
-			return await post("query", query, sessionId) as ClientQueryResults[Q["query"]];
+		async query<R extends QueryRequest>(request: R) {
+			return await post("query", request) as ClientQueryResults[R["value"]["query"]];
 		},
 		close() {
 			closed = true;

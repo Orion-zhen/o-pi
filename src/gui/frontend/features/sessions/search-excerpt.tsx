@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import type { SearchExcerpt } from "../../../../protocol/session-search.ts";
+import type { SearchExcerpt } from "../../../../harness/session/history/match-search-terms.ts";
 
 export function SearchExcerptText({ value, label = "" }: { value: SearchExcerpt; label?: string }) {
 	const start = value.ranges[0][0];

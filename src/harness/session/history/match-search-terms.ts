@@ -1,6 +1,13 @@
-import type { SearchExcerpt } from "./session-search.ts";
-
 type Range = [number, number];
+
+export interface SearchExcerpt {
+	text: string;
+	/** 原文 UTF-16 半开区间，可直接用于 slice。 */
+	ranges: [Range, ...Range[]];
+}
+
+export type SearchMatcher = (blocks: Iterable<string>) => SearchExcerpt | undefined;
+
 // 统一 sigma 的词尾形式，让分块位置不影响 Unicode 小写匹配。
 const fold = (text: string) => text.toLowerCase().replace(/ς/g, "σ");
 
@@ -35,20 +42,25 @@ function excerpt(text: string, matches: Range[], context: number): SearchExcerpt
 }
 
 /** 同一消息的多个文本块共同满足关键词，单个关键词不能跨块。 */
-export function compileSearchTerms(query: string) {
-	const terms = new Set(query.trim().split(/\s+/u).filter(Boolean).map(fold));
-	if (!terms.size) throw new Error("请输入搜索关键词。");
+export function compileSearchTerms(query: string): SearchMatcher {
+	const words = query.match(/\S+/gu);
+	if (!words) throw new Error("请输入搜索关键词。");
+	const terms = new Set(words.map(fold));
 	const context = Math.max(...Array.from(terms, term => Array.from(term).length)) + 48;
 	const step = 64 * 1024;
-	return (blocks: Iterable<string>): SearchExcerpt | undefined => {
+	return blocks => {
 		const remaining = new Set(terms);
 		let preview: SearchExcerpt | undefined;
 		for (const text of blocks) {
-			const matches: Range[] = [];
+			const matches: Range[] | undefined = preview ? undefined : [];
 			// 大正文只转换当前窗口，重叠区容纳最长关键词。
 			for (let base = 0; base < text.length && remaining.size; base += step) {
 				const chunk = text.slice(base, base + step + 2 * context);
 				const lower = fold(chunk);
+				if (!matches) {
+					for (const term of remaining) if (lower.includes(term)) remaining.delete(term);
+					continue;
+				}
 				for (const term of remaining) {
 					const start = lower.indexOf(term);
 					if (start < 0) continue;
@@ -58,7 +70,7 @@ export function compileSearchTerms(query: string) {
 					matches.push([base + from, base + to]);
 				}
 			}
-			if (matches.length) preview ??= excerpt(text, matches, context);
+			if (matches?.length) preview = excerpt(text, matches, context);
 			if (!remaining.size) return preview;
 		}
 	};

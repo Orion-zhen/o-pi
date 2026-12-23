@@ -9,7 +9,7 @@ test("从会话树定位到中断的工具时展开过程并聚焦对应消息",
 	const { messages } = source({ messages: [user, assistant([text("先检查入口"), call]), result,
 		assistant([{ ...call, id: "read-2", arguments: { path: "config.ts" } }], "aborted")] });
 	const entries = messages.map((message, index): HistoryEntry => ({
-		type: "message", id: `entry-${index}`, parentId: index ? `entry-${index - 1}` : null, label: undefined,
+		id: `entry-${index}`, parentId: index ? `entry-${index - 1}` : null, label: undefined,
 		timestamp: new Date(index).toISOString(), messages: [message],
 	}));
 	const channel = await replayTranscript(page, { ...sessionSnapshot(), entries, leafId: "entry-3", contextEntryIds: entries.map(entry => entry.id) });
@@ -33,7 +33,7 @@ test("停止并发工具后立即重新展开过程，工具组收起且仍能�
 		const last = reader.getByRole("button", { name: /^读取.*config\.ts/ });
 		await expect(last).toBeVisible();
 		const stopped: HistoryEntry = {
-			type: "message", id: "stop", parentId: snapshot.leafId, label: undefined,
+			id: "stop", parentId: snapshot.leafId, label: undefined,
 			timestamp: new Date(message.timestamp).toISOString(), messages: [{ ...message, stopReason: "aborted" }],
 		};
 		channel.accept({ type: "snapshot", value: { ...sessionSnapshot(), entries: [...snapshot.entries, stopped],
@@ -97,7 +97,7 @@ test("追加新轮次时保持置底，展开过程后暂停跟随", async ({ pa
 			{ role: "user", content: "追加一轮", timestamp: turns * 2 + 3 },
 		] satisfies ChatMessage[]) entries.push({
 			id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
-			type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined,
+			timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined,
 		});
 		const streamingMessage = { ...assistant([
 			{ type: "thinking", thinking: "检查滚动状态" }, { type: "text", text: "追加的新轮次" },
@@ -170,7 +170,7 @@ test("收起会话信息后用键盘进入历史消息操作，往返滚动保�
 
 test("预览历史分支时新回复会折叠通知，返回当前会话才显示回复", async ({ page }) => {
 	const snapshot = scrollSnapshot(3);
-	snapshot.entries.unshift({ id: "side", parentId: null, type: "message", timestamp: new Date(0).toISOString(), label: undefined,
+	snapshot.entries.unshift({ id: "side", parentId: null, timestamp: new Date(0).toISOString(), label: undefined,
 		messages: [{ role: "user", content: "旁支消息", timestamp: 0 }] });
 	const channel = await replayTranscript(page, { ...snapshot, streamingMessage: null });
 	try {

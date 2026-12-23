@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { app } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDesktopLaunch } from "../../src/desktop/app/launch.ts";
-import type { ClientAction } from "../../src/protocol/actions.ts";
+import type { NavigationAction } from "../../src/protocol/actions.ts";
 import { useTempDir } from "../helpers/lifecycle.ts";
 
 vi.mock("electron", async () => {
@@ -12,7 +12,7 @@ vi.mock("electron", async () => {
 	return { app: Object.assign(new EventEmitter(), { whenReady: async () => {} }) };
 });
 const argv = process.argv;
-const open = vi.fn<(action: ClientAction) => Promise<void>>();
+const open = vi.fn<(action: NavigationAction) => Promise<void>>();
 const report = vi.fn();
 beforeEach(() => {
 	process.argv = ["electron"];

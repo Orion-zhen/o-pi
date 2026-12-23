@@ -4,6 +4,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { CODEX_SPEED_ENTRY } from "../../../src/harness/models/codex-speed/state.ts";
 import { appendPiReplacement } from "../../helpers/session-manager.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
@@ -60,7 +61,7 @@ function currentRuntime() {
 async function start(file?: string) {
 	client = new AppHost().createClient();
 	await client.host.start(cwd);
-	if (file) await client.dispatch({ action: "openSession", path: file }, null);
+	if (file) await bindRequests(client).global.dispatch({ action: "openSession", path: file });
 }
 
 it("技能加载失败不发送任务，改用已安装的技能后展开任务模板", async () => {
@@ -121,13 +122,14 @@ it("编辑同一服务的第二个协议，切换、重载、重开后按选定�
 	const other = await startModelServer(() => ({ text: "RESPONSE" }));
 	try {
 		await start();
-		const original = (await client.query({ query: "modelServices" }, null)).content;
+		const { global } = bindRequests(client);
+		const original = (await global.query({ query: "modelServices" })).content;
 		const content = JSON.stringify({ providers: { daily: {
 			api: "openai-completions", baseUrl: server.url, apiKey: "test", extraBody: { custom_flag: 42, remove: 1 },
 			models: [{ id: "basic" }, { id: "custom", baseUrl: other.url, api: "openai-responses", reasoning: true, defaultThinkingLevel: "low" }],
 			modelOverrides: { custom: { defaultThinkingLevel: "high", dropParams: ["remove"], maxTokens: 512 } },
 		} } });
-		await client.dispatch({ action: "saveModelServices", original, content }, null);
+		await global.dispatch({ action: "saveModelServices", original, content });
 		await reload();
 		expect(snapshot().scopedModels).toEqual(["daily/basic", "daily/custom"]);
 		await dispatch({ action: "model", provider, id: "custom" });
@@ -146,7 +148,7 @@ it("编辑同一服务的第二个协议，切换、重载、重开后按选定�
 			expect(request).not.toHaveProperty("remove");
 		}
 		expect(snapshot().messages.at(-1)).toMatchObject({ role: "assistant", content: [{ type: "text", text: "RESPONSE" }] });
-		await client.dispatch({ action: "saveModelServices", original: content, content: '{"providers":{}}' }, null);
+		await bindRequests(client).global.dispatch({ action: "saveModelServices", original: content, content: '{"providers":{}}' });
 		await reload();
 		expect(snapshot().models.some(model => model.provider === provider)).toBe(false);
 		expect(snapshot().model?.provider).not.toBe(provider);
@@ -256,7 +258,7 @@ it("新建继承当前模型偏好，分支沿用起点的偏好并回填用户�
 	await dispatch({ action: "codexSpeed", speed: "ultrafast" });
 	await dispatch({ action: "new" });
 	expect(snapshot()).toMatchObject({ model: { provider: "openai", id: "fixture" }, thinking: "high", codexSpeed: "ultrafast", messages: [] });
-	await client.dispatch({ action: "openSession", path }, null);
+	await bindRequests(client).global.dispatch({ action: "openSession", path });
 	const edits: string[] = [];
 	client.subscribe(event => { if (event.type === "editor") edits.push(event.text); });
 	await dispatch({ action: "fork", entryId: second.id });
@@ -273,7 +275,7 @@ it("分支摘要预留量耗尽模型窗口时不发送请求，保留原分支"
 	await send("OTHER_BRANCH");
 	const { leafId } = snapshot();
 	const before = server.requests.length;
-	await expect(dispatch({ action: "navigate", entryId: target, summarize: true })).rejects.toThrow("branch_summary.reserve_tokens");
+	await expect(dispatch({ action: "navigate", entryId: target, summary: { kind: "default" } })).rejects.toThrow("branch_summary.reserve_tokens");
 	expect(server.requests).toHaveLength(before);
 	expect(snapshot()).toMatchObject({ leafId, compacting: false });
 });
@@ -286,7 +288,7 @@ it("分支摘要引用原叶，JSONL 仅导出当前分支", async () => {
 	if (!target) throw new Error("缺少分支");
 	await send("OTHER_BRANCH");
 	const old = manager.getLeafId();
-	await dispatch({ action: "navigate", entryId: target, summarize: true });
+	await dispatch({ action: "navigate", entryId: target, summary: { kind: "default" } });
 	expect(manager.getBranch().at(-1)).toMatchObject({ type: "branch_summary", parentId: target, fromId: old, summary: expect.stringContaining("SUMMARY") });
 	await send("CURRENT_BRANCH");
 	const request = JSON.stringify(lastRequest());
@@ -433,14 +435,14 @@ async function startRetry(baseDelaySeconds: number, prepareSummary = false) {
 	return session;
 }
 
-it.each([false, true])("分支总结追加或替换要求，重试成功后清除进度，替换=%s", async replaceInstructions => {
+it.each(["append", "replace"] as const)("分支总结按 %s 处理要求，重试成功后清除进度", async kind => {
 	const session = await startRetry(0.03, true);
 	const target = firstAnswer();
 	const states: ReturnType<typeof snapshot>["compacting"][] = [];
 	session.subscribe(event => {
 		if (event.type.startsWith("summarization_retry_")) states.push(snapshot().compacting);
 	});
-	await dispatch({ action: "navigate", entryId: target.id, summarize: true, customInstructions: "重点保留结论", replaceInstructions });
+	await dispatch({ action: "navigate", entryId: target.id, summary: { kind, text: "重点保留结论" } });
 	expect(states).toEqual([
 		{ kind: "branchSummary", retry: { attempt: 1, maxAttempts: 1, retryAt: expect.any(Number) } },
 		{ kind: "branchSummary", retry: { attempt: 1, maxAttempts: 1, retryAt: null } },
@@ -449,14 +451,14 @@ it.each([false, true])("分支总结追加或替换要求，重试成功后清�
 	expect(snapshot().compacting).toBe(false);
 	const request = lastMessages();
 	expect(request).toContain("重点保留结论");
-	expect(request.includes("Create a structured summary of this conversation branch")).toBe(!replaceInstructions);
+	expect(request.includes("Create a structured summary of this conversation branch")).toBe(kind === "append");
 });
 
 it("分支总结退避时可重连和取消，保留原分支", async () => {
 	const session = await startRetry(30, true);
 	const old = session.sessionManager.getLeafId();
 	const target = firstAnswer();
-	const pending = dispatch({ action: "navigate", entryId: target.id, summarize: true });
+	const pending = dispatch({ action: "navigate", entryId: target.id, summary: { kind: "default" } });
 	try {
 		await expect.poll(() => snapshot().compacting).toMatchObject({ kind: "branchSummary", retry: { attempt: 1 } });
 	} finally {

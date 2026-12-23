@@ -1,9 +1,8 @@
 import type { ComponentProps } from "react";
 import { LoaderCircle } from "lucide-react";
 import type { ViewPanel } from "./use-panels.ts";
-import type { BoundAction } from "@/connection/connection.ts";
 import type { ClientQueryResults, Query } from "../../../protocol/queries.ts";
-import type { ClientActionResult } from "../../../protocol/actions.ts";
+import type { BoundAction, ClientActionResult } from "../../../protocol/actions.ts";
 import type { SessionFrame } from "@/features/sessions/session-state.ts";
 import { ToolSelection } from "@/features/chat/tools/tool-selection.tsx";
 import { PanelDialog } from "@/ui/panel-dialog.tsx";

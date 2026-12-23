@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, protocol, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { NavigationAction } from "../protocol/actions.ts";
 import { desktopScheme, installDesktopLaunch, parseLaunchUrl } from "./app/launch.ts";
 import { installDesktopPower } from "./app/power.ts";
 import { resolveShellEnvironment } from "./app/shell-environment.ts";
@@ -63,6 +64,7 @@ async function startDesktop(): Promise<void> {
 		serviceName: "opi-desktop SDK", env: { ...environment, OPI_GUI_DEBUG: diagnostics.debug ? "1" : "0" },
 	});
 	const client = new BackendClient(backend, diagnostics, onDesktopEvent);
+	const navigate = (value: NavigationAction) => client.action({ sessionId: null, value });
 	const taskStatus = new DesktopTaskStatus(window, path.join(directory, "icons", "attention.png"));
 	const power = installDesktopPower(() => window.webContents.send("gui:command", "resume"),
 		(message) => client.send({ kind: "feedback", message, tone: "warning" }));
@@ -93,7 +95,7 @@ async function startDesktop(): Promise<void> {
 				if (delivery.kind === "notification") {
 					showDesktopNotification(window, delivery.value, icon, () => {
 						focusWindow();
-						void client.action({ action: "openSession", id: delivery.value.sessionId }, null).catch(client.reportError);
+						void navigate({ action: "openSession", id: delivery.value.sessionId }).catch(client.reportError);
 					});
 					return;
 				}
@@ -108,7 +110,7 @@ async function startDesktop(): Promise<void> {
 				return;
 			case "ready":
 				launches.ready(async (action) => {
-					await client.action(action, null);
+					await navigate(action);
 					focusWindow();
 				});
 				return;

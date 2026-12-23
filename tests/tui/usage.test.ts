@@ -6,7 +6,7 @@ import { screen, shown, start, terminal, ui } from "./helpers.ts";
 it("迟到的用量不会打断正在输入的会话名称", async () => {
 	await start();
 	const usage = Promise.withResolvers<"aborted">();
-	using _query = vi.spyOn(ui.client, "query").mockReturnValueOnce(usage.promise);
+	using _query = vi.spyOn(ui, "query").mockReturnValueOnce(usage.promise);
 	const pending = ui.submit("/usage refresh", "followUp");
 	terminal.type("/name\r未保存的名称");
 	await shown("未保存的名称");

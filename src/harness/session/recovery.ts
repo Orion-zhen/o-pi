@@ -10,6 +10,7 @@ import { formatNoModelSelectedMessage } from "../models/auth/guidance.ts";
 import { contextUsage, estimateProjectedContextTokens } from "../context/budget.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import type { SessionEntry, SessionProjection } from "./history/types.ts";
+import type { NavigationSummary } from "./navigation-summary.ts";
 import type { SummaryRequest } from "../context/compaction/summary.ts";
 import type { WorkspaceSession } from "./workspace-session.ts";
 
@@ -153,7 +154,7 @@ export class SessionRecovery {
 	): Promise<void> {
 		const { signal } = task.controller;
 		signal.throwIfAborted();
-		const result = await compact(preparation, this.summaryRequest(task, model, customInstructions));
+		const result = await compact(preparation, this.summaryRequest(task, model), customInstructions);
 		signal.throwIfAborted();
 		this.session.emitEntry(this.session.sessionManager.appendCompaction(result));
 		this.session.refreshContext();
@@ -244,7 +245,7 @@ export class SessionRecovery {
 		}
 	}
 
-	private summaryRequest(task: SummaryTask, current: Model<Api>, customInstructions?: string): SummaryRequest {
+	private summaryRequest(task: SummaryTask, current: Model<Api>): SummaryRequest {
 		const { kind, controller } = task;
 		const { settingsManager, modelRuntime, thinkingLevel } = this.session;
 		const { compaction } = settingsManager.session.value;
@@ -253,7 +254,6 @@ export class SessionRecovery {
 		return {
 			model, thinkingLevel: branch ? thinkingLevel : clampThinkingLevel(model, compaction.thinking_level ?? thinkingLevel),
 			signal: controller.signal,
-			...(customInstructions !== undefined && { customInstructions }),
 			streamFn: this.session.agent.streamFunction,
 			retry: settingsManager.getRetrySettings(),
 			callbacks: {
@@ -303,10 +303,7 @@ export class SessionRecovery {
 		return this.retryAbortController !== undefined;
 	}
 
-	async navigateTree(
-		targetId: string,
-		options: { summarize: boolean; customInstructions?: string; replaceInstructions?: boolean },
-	): Promise<string | undefined> {
+	async navigateTree(targetId: string, summary: NavigationSummary): Promise<string | undefined> {
 		const { sessionManager, model, settingsManager } = this.session;
 		const oldLeafId = sessionManager.getLeafId();
 		const target = sessionManager.getEntry(targetId);
@@ -314,17 +311,17 @@ export class SessionRecovery {
 		const { newLeafId, editorText } = resolveTreeNavigationTarget(target);
 		if (targetId === oldLeafId && newLeafId === targetId) return;
 
-		const entries = options.summarize ? branchToSummarize(sessionManager, oldLeafId, newLeafId) : [];
-		if (options.summarize && !model) throw new Error("No model available for summarization");
-		if (model && entries.length) {
+		const plan = summary.kind === "none" ? undefined : {
+			entries: branchToSummarize(sessionManager, oldLeafId, newLeafId),
+			instructions: summary,
+			reserveTokens: settingsManager.session.value.branch_summary.reserve_tokens,
+		};
+		if (plan && !model) throw new Error("No model available for summarization");
+		if (model && plan?.entries.length) {
 			const task = this.startSummary("branchSummary");
 			try {
 				this.session.emit({ type: "branch_summary_start" });
-				const result = await generateBranchSummary(entries, {
-					...this.summaryRequest(task, model, options.customInstructions),
-					...(options.replaceInstructions !== undefined && { replaceInstructions: options.replaceInstructions }),
-					reserveTokens: settingsManager.session.value.branch_summary.reserve_tokens,
-				});
+				const result = await generateBranchSummary(plan, this.summaryRequest(task, model));
 				task.controller.signal.throwIfAborted();
 				this.session.emitEntry(sessionManager.branchWithSummary(newLeafId, result));
 			} catch (error) {

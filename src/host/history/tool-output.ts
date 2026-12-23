@@ -1,9 +1,9 @@
 import { isRecord } from "../../harness/platform/record.ts";
 import { stripAnsi } from "../../harness/platform/text/strip-ansi.ts";
 import { compile } from "@earendil-works/pi-schema";
-import type { SubagentCard } from "../../harness/tools/subagent/card.ts";
+import { isSubagentCard, type SubagentCard } from "../../harness/tools/subagent/card.ts";
 import { short } from "../../protocol/schema.ts";
-import { skillView, toolDetails, type ToolDetails, type SubagentDetails } from "../../protocol/tool-details.ts";
+import { richToolView, type ToolDetails, type SubagentDetails } from "../../protocol/tool-details.ts";
 import type { ToolResultView, ToolOutput } from "../../protocol/messages.ts";
 
 const queryableId = compile(short).check;
@@ -22,17 +22,9 @@ function subagentSummary(run: SubagentCard): SubagentDetails {
 }
 
 function classify(name: string, details: Record<string, unknown>, content: unknown): ToolDetails {
-	switch (name) {
-		case "skill": return skillView(content, details) ?? { view: "raw" };
-		case "read": if (toolDetails.read(details)) return { view: "read", details }; break;
-		case "edit": case "write": if (toolDetails.diff(details)) return { view: "diff", details }; break;
-		case "grep": if (toolDetails.grep(details)) return { view: "grep", details }; break;
-		case "find": if (toolDetails.find(details)) return { view: "find", details }; break;
-		case "subagent": if (toolDetails.subagent(details)) return { view: "subagent", details: subagentSummary(details) }; break;
-		case "websearch": if (toolDetails.websearch(details)) return { view: "websearch", details }; break;
-		case "webfetch": if (toolDetails.webfetch(details)) return { view: "webfetch", details }; break;
-	}
-	return { view: (name === "websearch" || name === "webfetch") && details.status === "progress" ? "progress" : "raw" };
+	if (name === "subagent" && isSubagentCard(details)) return { view: "subagent", details: subagentSummary(details) };
+	if ((name === "websearch" || name === "webfetch") && details.status === "progress") return { view: "progress" };
+	return richToolView(name, details, content) ?? { view: "raw" };
 }
 
 function facts(name: string, result: ToolDetails, details: Record<string, unknown>): string {

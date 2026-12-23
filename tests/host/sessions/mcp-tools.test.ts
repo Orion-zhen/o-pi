@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import type { AppClient } from "../../../src/host/client.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { startModelServer, type ModelResponse, type ModelRequest } from "../../helpers/model-server.ts";
 import { writeMcpFixture } from "../../helpers/mcp-fixture.ts";
 import { currentSession } from "../current-session.ts";
@@ -70,7 +71,7 @@ const sessionDefaults = {
 	model: { ...defaults.model, retry: { enabled: false } },
 	session: { compaction: { enabled: false } },
 };
-const saveMcp = (original: string | null, content: string) => host.dispatch({ action: "saveMcpConfig", original, content }, null);
+const saveMcp = (original: string | null, content: string) => bindRequests(host).global.dispatch({ action: "saveMcpConfig", original, content });
 const readMcp = () => readFile(mcpFile, "utf8");
 const disabledConfig = () => JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [fixture], enabled: false } } });
 const toolNames = () => snapshot().tools.map(tool => tool.name);
@@ -80,7 +81,7 @@ async function reopen() {
 	await host.host.dispose();
 	host = new AppHost().createClient();
 	await host.host.start(temp.path);
-	await host.dispatch({ action: "openSession", path: file }, null);
+	await bindRequests(host).global.dispatch({ action: "openSession", path: file });
 }
 
 async function start(exposure: string, codemode = true, servers = ["fixture"]) {
@@ -149,7 +150,7 @@ it.each(["direct", "deferred"])("%s 工具的声明、开关和分支恢复不�
 	expect(snapshot().toolDefaultsChanged).toBe(false);
 	await toggle(probe, false);
 	expect(snapshot().toolDefaultsChanged).toBe(false);
-	await dispatch({ action: "navigate", entryId: leaf, summarize: false });
+	await dispatch({ action: "navigate", entryId: leaf, summary: { kind: "none" } });
 	await reload();
 	await expect.poll(active).toContain(probe);
 	expect(snapshot().toolDefaultsChanged).toBe(false);
@@ -301,13 +302,13 @@ it("服务和单工具选择在刷新、重载和分支恢复后保留，新会�
 	if (!originalLeaf || !disabledLeaf) throw new Error("缺少分支节点");
 	await reload();
 	await expectDisabled();
-	await dispatch({ action: "navigate", entryId: originalLeaf, summarize: false });
+	await dispatch({ action: "navigate", entryId: originalLeaf, summary: { kind: "none" } });
 	await expect.poll(probeTool).toMatchObject({ enabled: true, callable: true });
-	await dispatch({ action: "navigate", entryId: disabledLeaf, summarize: false });
+	await dispatch({ action: "navigate", entryId: disabledLeaf, summary: { kind: "none" } });
 	await expectDisabled();
 	await dispatch({ action: "new" });
 	await expect.poll(probeTool).toMatchObject({ enabled: true, callable: true });
-	await host.dispatch({ action: "openSession", id: firstId }, null);
+	await bindRequests(host).global.dispatch({ action: "openSession", id: firstId });
 	await expectDisabled();
 	await reopen();
 	await expectDisabled();
@@ -515,11 +516,12 @@ it.each(["取消登录", "重连", "更换配置并重载", "关闭会话"])("�
 }, 10_000);
 
 it("配置编辑保留冲突检查，非法 JSON 可读取修复，不建立连接", async () => {
-	const initial = await host.query({ query: "mcpConfig" }, null);
+	const { global } = bindRequests(host);
+	const initial = await global.query({ query: "mcpConfig" });
 	expect(initial.content).toBeNull();
 	const content = disabledConfig();
 	await saveMcp(initial.content, content);
-	expect(await host.query({ query: "mcpConfig" }, null)).toMatchObject({ content });
+	expect(await global.query({ query: "mcpConfig" })).toMatchObject({ content });
 	for (const invalid of ["[]", '{"mcpServers":[]}', '{"mcpServers":{"bad":true}}', "", "{",
 		'{"mcpServers":{"bad":{"url":"ftp://example.com"}}}',
 		'{"mcpServers":{"bad":{"command":"node","timeout":0}}}',
@@ -531,7 +533,7 @@ it("配置编辑保留冲突检查，非法 JSON 可读取修复，不建立连�
 		expect(await readMcp()).toBe(content);
 	}
 	await writeFile(mcpFile, "{");
-	expect((await host.query({ query: "mcpConfig" }, null)).content).toBe("{");
+	expect((await global.query({ query: "mcpConfig" })).content).toBe("{");
 	await expect(saveMcp(content, "{}")).rejects.toThrow();
 	await saveMcp("{", "{}");
 	expect(host.host.sessions.size).toBe(0);

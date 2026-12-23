@@ -70,7 +70,7 @@ export function runDesktopBackend(cwd: string): void {
 			case "unsubscribe":
 				connection?.close();
 				connection = undefined;
-				void client.dispatch({ action: "observe", visible: false }, null).catch((error: unknown) => gui.reportError(error));
+				void client.dispatch({ sessionId: null, value: { action: "observe", visible: false } }).catch((error: unknown) => gui.reportError(error));
 				return;
 			case "feedback": client.emit({ type: "feedback", message: data.message, tone: data.tone }); return;
 			case "dispose":

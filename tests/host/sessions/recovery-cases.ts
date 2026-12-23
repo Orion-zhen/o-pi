@@ -1,5 +1,5 @@
 import {
-	cwd, deleteSession, dispatch, events, host, openSession, refreshSessions, send, sessions, snapshot, store,
+	api, cwd, deleteSession, dispatch, events, host, openSession, refreshSessions, send, sessions, snapshot, store,
 } from "../app-fixture.ts";
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -7,7 +7,7 @@ import { SessionManager } from "../../../src/harness/session/history/manager.ts"
 import { describe, expect, it } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
 import { replayEvents } from "../read-snapshot.ts";
-import { dispatchCurrent } from "../current-session.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { expectMissing, recordEvents } from "../fixtures.ts";
 
 describe("失效工作区与会话恢复", () => {
@@ -16,14 +16,14 @@ describe("失效工作区与会话恢复", () => {
 		try {
 			const client = gui.createClient();
 			await gui.start(path.join(cwd, "absent")).catch(error => gui.reportStartupError(error));
-			await dispatchCurrent(client, { action: "workspace", path: cwd });
+			await bindRequests(client).global.dispatch({ action: "workspace", path: cwd });
 			const fresh = gui.createClient();
 			const replay = replayEvents(fresh);
 			expect(replay.find(event => event.type === "selected")?.session).toMatchObject({ id: client.selected?.id, cwd });
 			expect(replay).toContainEqual({ type: "workspaceRoot", path: cwd });
 			expect(replay.some(event => event.type === "startupError")).toBe(false);
 			const updates = recordEvents(fresh);
-			await fresh.dispatch({ action: "sessions" }, null);
+			await bindRequests(fresh).global.dispatch({ action: "sessions" });
 			const file = await store({ name: "外部写入" });
 			await expect.poll(() => updates.findLast(event => event.type === "sessions")?.value).toContainEqual(expect.objectContaining({ path: file }));
 		} finally { await gui.dispose(); }
@@ -43,11 +43,11 @@ describe("失效工作区与会话恢复", () => {
 	it("选择文件期间来源会话已被删除，导入不会落到新会话", async () => {
 		const file = await store();
 		await openSession(file);
-		const source = snapshot().sessionId;
+		const source = api.session(snapshot().sessionId);
 		const content = await readFile(file, "utf8");
 		await deleteSession(file);
 		const selected = snapshot().sessionId;
-		await expect(host.dispatch({ action: "import", content }, source)).rejects.toThrow("请先选择有效会话");
+		await expect(source.dispatch({ action: "import", content })).rejects.toThrow("请先选择有效会话");
 		expect(snapshot().sessionId).toBe(selected);
 	});
 

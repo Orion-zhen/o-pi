@@ -24,7 +24,7 @@ import type { TakeRemoteWorkspace } from "../workspace/open.ts";
 import type { HostEvent } from "../../protocol/events.ts";
 import type { AppClient } from "../client.ts";
 import { sessionHandlers } from "./handlers.ts";
-import type { ReportKind, SessionControlAction } from "../../protocol/actions.ts";
+import type { ReportKind, ClearNoticesAction } from "../../protocol/actions.ts";
 import type { SessionAction } from "../../protocol/session-actions.ts";
 import type { ClientQueryResults, SessionQuery } from "../../protocol/queries.ts";
 
@@ -239,7 +239,7 @@ export class HostSession {
 		this.refreshActivity();
 		return task;
 	}
-	dispatch(client: AppClient, action: SessionAction | SessionControlAction) {
+	dispatch(client: AppClient, action: SessionAction | ClearNoticesAction) {
 		const { resources } = this;
 		switch (action.action) {
 			case "clearNotices": return this.dialogs?.clearNotices(action.ids);

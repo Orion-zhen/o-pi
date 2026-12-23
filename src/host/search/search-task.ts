@@ -1,3 +1,4 @@
+import { compileSearchTerms } from "../../harness/session/history/match-search-terms.ts";
 import type { SessionSearchPage } from "../../protocol/session-search.ts";
 import type { SessionSearch } from "./scan-sessions.ts";
 
@@ -18,10 +19,11 @@ export class SessionSearchTask {
 	async start(id: number, cwd: string, text: string): Promise<SessionSearchPage> {
 		// 不同 HTTP 请求可能乱序，迟到的启动不能替换新任务或重启已取消的搜索。
 		if (id <= this.latest) throw new Error("搜索任务已结束，请重新搜索。");
+		const match = compileSearchTerms(text);
 		this.latest = id;
 		const closing = this.release();
 		const controller = new AbortController();
-		const task = { id, controller, iterator: this.search.search(cwd, text, controller.signal), timer: undefined };
+		const task = { id, controller, iterator: this.search.search(cwd, match, controller.signal), timer: undefined };
 		this.task = task;
 		await closing;
 		controller.signal.throwIfAborted();

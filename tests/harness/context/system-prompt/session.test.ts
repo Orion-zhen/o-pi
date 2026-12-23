@@ -143,7 +143,7 @@ describe("原生会话提示词增量", () => {
 		host = await start(SessionManager.open(file));
 		await host.session.prompt("resume");
 		expect(getCurrentSystemPrompt(host.session.messages)).toContain("PROJECT_BETA");
-		await host.session.recovery.navigateTree(firstLeaf, { summarize: false });
+		await host.session.recovery.navigateTree(firstLeaf, { kind: "none" });
 		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_ALPHA");
 		await host.session.prompt("branch");
 		expect(JSON.stringify(server.requests.at(-1))).not.toContain("PROJECT_BETA");

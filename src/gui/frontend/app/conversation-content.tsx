@@ -64,7 +64,7 @@ const idleStream = new SessionStream(idleTranscript);
 export function SessionConversation({ navigation, editor, config, panels, inspector, session, showWelcome, startup, clearLocation, transcript }: Props) {
 	const { snapshot: history, notices, send, query, view, located, entryId: target } = session;
 	const snapshot = session.state === "ready" ? session.snapshot : null;
-	const { cwd, openFile, setError } = navigation;
+	const { cwd, openFile, setError, workspaceQuery } = navigation;
 	const preferences = config.document;
 	const openFileLinksExternally = preferences?.state === "ready" && preferences.value.open_file_links_externally;
 	const homeDirectory = snapshot?.homeDirectory;
@@ -72,14 +72,14 @@ export function SessionConversation({ navigation, editor, config, panels, inspec
 		if (homeDirectory === undefined) return null;
 		const links = {
 			resolve: fileLinkResolver(cwd, homeDirectory),
-			renderImage: (path: string, label: string, hint: string) => <WorkspaceImage query={query} cwd={cwd} path={path} label={label} hint={hint} />,
+			renderImage: (path: string, label: string, hint: string) => <WorkspaceImage query={workspaceQuery} cwd={cwd} path={path} label={label} hint={hint} />,
 		};
 		const desktop = openFileLinksExternally && !isRemoteLocation(cwd) && window.opi;
 		if (!desktop) return { ...links, openFile };
 		return { ...links, openFile(path: string) {
 			void desktop.openFile(cwd, path).catch((error: unknown) => setError(`无法打开文件：${error instanceof Error ? error.message : String(error)}`));
 		} };
-	}, [cwd, homeDirectory, openFile, setError, openFileLinksExternally, query]);
+	}, [cwd, homeDirectory, openFile, setError, openFileLinksExternally, workspaceQuery]);
 	const stream = session.stream ?? idleStream;
 	const live = useSyncExternalStore(stream.subscribe, stream.read);
 	// 预览只切换展示内容，通知锚点始终属于当前会话。

@@ -28,7 +28,7 @@ async function openDialog(session: SessionView | null = null) {
 	const moduleQuery = moduleProps("autoTitle", "{}", send).query;
 	const globalQuery: ComponentProps<typeof SettingsDialog>["globalQuery"] = request => request.query === "guiConfig" ? Promise.resolve(guiConfig) : moduleQuery(request);
 	const view = (session: SessionView | null) => renderSettingsRoot(<TooltipProvider><SettingsDialog ref={null} session={session}
-		guiConfig={guiConfig} dispatch={send} globalQuery={globalQuery} connected navigating={false}
+		guiConfig={guiConfig} dispatch={send} globalQuery={globalQuery} workspaceQuery={vi.fn()} connected navigating={false}
 		refreshGuiConfig={vi.fn()} close={vi.fn()} restoreFocus={vi.fn()} /></TooltipProvider>);
 	await view(session);
 	await act(async () => vi.dynamicImportSettled());

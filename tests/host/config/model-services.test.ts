@@ -5,6 +5,7 @@ import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { parseModelsDocument } from "../../../src/harness/models/config/document.ts";
 import type { ProviderConfig } from "../../../src/harness/models/config/schema.ts";
 import { useHostHome } from "../fixtures.ts";
@@ -20,8 +21,8 @@ const sdk = builtinModels();
 
 const { snapshot, reload, query } = currentSession(() => client);
 const models = (id = "local") => snapshot().models.filter(model => model.provider === id);
-const load = () => client.query({ query: "modelServices" }, null);
-const save = (original: string | null, content: string) => client.dispatch({ action: "saveModelServices", original, content }, null);
+const load = () => bindRequests(client).global.query({ query: "modelServices" });
+const save = (original: string | null, content: string) => bindRequests(client).global.dispatch({ action: "saveModelServices", original, content });
 
 function checkCatalog(provider = "local", draft?: Record<string, unknown>) {
 	return query({ query: "modelServiceCatalog", provider, ...(draft && { draft }) });

@@ -145,7 +145,7 @@ it("退出会话搜索会停止扫描，读取失败时仍能按标题恢复", a
 	await click("会话");
 	using scan = vi.spyOn(host.sessionSearch, "search");
 	// 模拟慢磁盘读取和下一次读取失败，按键、局部筛选和会话切换仍走真实界面。
-	scan.mockImplementationOnce(async function* (_, _text, signal) {
+	scan.mockImplementationOnce(async function* (_, _match, signal) {
 		await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
 		throw signal.reason;
 	});

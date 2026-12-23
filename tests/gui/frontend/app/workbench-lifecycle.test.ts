@@ -26,7 +26,7 @@ async function openGui() {
 		close: vi.fn(),
 	};
 	const send = vi.spyOn(connection, "send").mockResolvedValue(undefined);
-	const query = vi.spyOn(connection, "query").mockImplementation(async (request) => {
+	const query = vi.spyOn(connection, "query").mockImplementation(async ({ value: request }) => {
 		switch (request.query) {
 			case "guiConfig": return { state: "ready", path: "/gui.jsonc", content: null, defaults, value: defaults };
 			case "workspaceGit": return null;
@@ -36,7 +36,7 @@ async function openGui() {
 			default: throw new Error(`未提供查询: ${request.query}`);
 		}
 	});
-	const workspaceQueries = () => query.mock.calls.map(([request]) => request)
+	const workspaceQueries = () => query.mock.calls.map(([request]) => request.value)
 		.filter((request) => request.query === "workspaceFiles" || request.query === "workspaceGit" || request.query === "previewFile");
 	vi.mocked(connectGui).mockImplementation((onStatus, onEvent) => { emit = onEvent; onStatus("connected"); return connection; });
 	const receive = (...events: ClientEvent[]) => act(async () => { events.forEach(emit); });
@@ -59,7 +59,7 @@ it("删除当前会话并切换后，同帧的新快照和后续操作归属新�
 	);
 	expect(selected()).toMatchObject({ state: "ready", snapshot: { sessionId: next.id } });
 	await selected()?.send({ action: "new" });
-	expect(send).toHaveBeenLastCalledWith({ action: "new" }, next.id);
+	expect(send).toHaveBeenLastCalledWith({ sessionId: next.id, value: { action: "new" } });
 	await receive({ type: "sessionsDeleted", ids: [], paths: [next.path] });
 	expect(selected()).toBeNull();
 });
@@ -104,23 +104,23 @@ it("选择工作区后开始读取文件，工作区失效时暂停，恢复后�
 it("窗口隐入后台时暂停刷新，恢复后刷新当前工作区的会话列表一次", async () => {
 	vi.useFakeTimers();
 	const { receive, send, close, history } = await openGui();
-	expect(send).toHaveBeenCalledWith({ action: "sessions" }, null);
+	expect(send).toHaveBeenCalledWith({ sessionId: null, value: { action: "sessions" } });
 	await receive({ type: "selected", session });
 	await receive({ type: "snapshot", value: { ...sessionSnapshot(), sessionId: session.id, cwd: session.cwd } });
 	send.mockClear();
 	Object.defineProperty(document, "visibilityState", { value: "hidden" });
 	document.dispatchEvent(new window.Event("visibilitychange"));
 	await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-	expect(send.mock.calls).toEqual([[{ action: "observe", visible: false }, null]]);
+	expect(send.mock.calls).toEqual([[{ sessionId: null, value: { action: "observe", visible: false } }]]);
 
 	Object.defineProperty(document, "visibilityState", { value: "visible" });
 	document.dispatchEvent(new window.Event("visibilitychange"));
 	window.dispatchEvent(new window.Event("focus"));
 	send.mockClear();
 	await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-	expect(send.mock.calls).toEqual([[{ action: "sessions" }, null]]);
+	expect(send.mock.calls).toEqual([[{ sessionId: null, value: { action: "sessions" } }]]);
 	await act(async () => history().list.refresh(true));
-	expect(send).toHaveBeenLastCalledWith({ action: "sessions", force: true }, null);
+	expect(send).toHaveBeenLastCalledWith({ sessionId: null, value: { action: "sessions", force: true } });
 	await render(null);
 	expect(close).toHaveBeenCalledOnce();
 });
@@ -128,7 +128,7 @@ it("窗口隐入后台时暂停刷新，恢复后刷新当前工作区的会话�
 it("其他工作区变化不打断历史搜索，当前工作区和全局失效会重新查询", async () => {
 	vi.useFakeTimers();
 	const { receive, query, history } = await openGui();
-	const searches = () => query.mock.calls.filter(([request]) => request.query === "searchSessions");
+	const searches = () => query.mock.calls.filter(([request]) => request.value.query === "searchSessions");
 	await receive({ type: "selected", session });
 	await act(async () => history().setText("正文"));
 	await act(async () => vi.advanceTimersByTimeAsync(100));
@@ -158,26 +158,26 @@ it("远端未就绪不打开文件，关闭预览后恢复上一个会话报告"
 	await act(async () => { inspector().setOpen(true); inspector().selectTab("stats"); });
 	await act(async () => { navigation().openFile("README.md"); });
 	expect(inspector().content).toMatchObject({ kind: "file", preview: { path: "README.md" } });
-	expect(send).toHaveBeenLastCalledWith({ action: "observe", visible: true }, null);
+	expect(send).toHaveBeenLastCalledWith({ sessionId: null, value: { action: "observe", visible: true } });
 	await act(async () => inspector().closeFile());
 	expect(inspector().content.kind).toBe("stats");
 	expect(inspector().open).toBe(false);
 	await act(async () => inspector().setOpen(true));
-	expect(send).toHaveBeenLastCalledWith({ action: "observe", visible: true, report: "sessionStats" }, null);
+	expect(send).toHaveBeenLastCalledWith({ sessionId: null, value: { action: "observe", visible: true, report: "sessionStats" } });
 });
 
 it("切换报告后忽略迟到的统计，折叠面板时停止订阅", async () => {
 	const { receive, inspector, send, selected } = await openGui();
 	await receive({ type: "selected", session }, { type: "snapshot", value: { ...sessionSnapshot(), sessionId: session.id } });
 	await act(async () => { inspector().setOpen(true); inspector().selectTab("stats"); });
-	expect(send).toHaveBeenLastCalledWith({ action: "observe", visible: true, report: "sessionStats" }, null);
+	expect(send).toHaveBeenLastCalledWith({ sessionId: null, value: { action: "observe", visible: true, report: "sessionStats" } });
 	const report = { type: "sessionStats", value: statsReport, sessionId: session.id } as const;
 	await receive(report);
 	expect(selected()?.stats?.session.userTurns).toBe(12);
 	await act(async () => inspector().selectTab("telemetry"));
-	expect(send).toHaveBeenLastCalledWith({ action: "observe", visible: true, report: "telemetry" }, null);
+	expect(send).toHaveBeenLastCalledWith({ sessionId: null, value: { action: "observe", visible: true, report: "telemetry" } });
 	await receive({ ...report, value: { ...statsReport, session: { ...statsReport.session, userTurns: 11 } } });
 	expect(selected()?.stats?.session.userTurns).toBe(12);
 	await act(async () => inspector().setOpen(false));
-	expect(send).toHaveBeenLastCalledWith({ action: "observe", visible: true }, null);
+	expect(send).toHaveBeenLastCalledWith({ sessionId: null, value: { action: "observe", visible: true } });
 });

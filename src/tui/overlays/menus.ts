@@ -1,4 +1,4 @@
-import type { ClientAction } from "../../protocol/actions.ts";
+import type { BoundAction } from "../../protocol/actions.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import { isEditableTool } from "../../harness/tools/defaults/types.ts";
 import { toolStatus } from "../../client/tool-status.ts";
@@ -17,7 +17,7 @@ export type Menu =
 export function menuContent(
 	panel: Menu, snapshot: SessionSnapshot, { send, insert }: Workbench, submenu: (panel: Menu) => void,
 ): MenuContent {
-	const toggle = (label: string, checked: boolean, operation: ClientAction): Choice =>
+	const toggle = (label: string, checked: boolean, operation: BoundAction): Choice =>
 		({ kind: "toggle", label, checked, run: () => send(operation) });
 	const link = (label: string, menu: Menu, value: string, detail: string): Choice =>
 		({ kind: "action", label, value, detail, run: () => submenu(menu) });
@@ -46,7 +46,7 @@ export function menuContent(
 				kind: "menu", title: "MCP 服务", search: "筛选服务",
 				choices: [...mcp].map(([name, checked]) => toggle(name, checked, { action: "mcpServers", names: [name], enabled: !checked })),
 			};
-			const setting = (label: string, checked: boolean, changes: Extract<ClientAction, { action: "settings" }>["changes"],
+			const setting = (label: string, checked: boolean, changes: Extract<BoundAction, { action: "settings" }>["changes"],
 				detail: string, value = checked ? "开启" : "关闭"): Choice =>
 				({ ...toggle(label, checked, { action: "settings", changes }), value, detail });
 			const queue = (label: string, key: "steering_mode" | "follow_up_mode", detail: string) => {

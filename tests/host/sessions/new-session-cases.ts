@@ -1,5 +1,5 @@
 import {
-	agentDir, cwd, dispatch, events, host, newSession, openSession, refreshSessions, reload, send, snapshot, store,
+	agentDir, api, cwd, dispatch, events, host, newSession, openSession, refreshSessions, reload, send, snapshot, store,
 } from "../app-fixture.ts";
 import { readSnapshot, replayEvents } from "../read-snapshot.ts";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -116,7 +116,7 @@ describe("待发送会话", () => {
 		const pending = snapshot().sessionId;
 		expect(events.slice(start).filter(event => event.type === "selected")).toHaveLength(1);
 		expect(rows()).toMatchObject([{ target: { id } }]);
-		await host.dispatch({ action: "openSession", id }, null);
+		await api.global.dispatch({ action: "openSession", id });
 		await newSession();
 		expect(snapshot().sessionId).not.toBe(pending);
 		await send("!printf shell-message");

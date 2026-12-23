@@ -46,7 +46,7 @@ test("通知出现后，Android 返回键仍能关闭图片预览而不离开工
 		await page.route("**/api/query", route => route.request().postDataJSON().value.query === "image"
 			? route.fulfill({ json: createCanvas(100, 100).toBuffer("image/png").toString("base64") }) : route.fallback());
 		channel.accept({ type: "snapshot", value: { ...current, leafId: "image", contextEntryIds: ["image"], entries: [{
-			id: "image", parentId: null, type: "message", timestamp: new Date().toISOString(), label: undefined,
+			id: "image", parentId: null, timestamp: new Date().toISOString(), label: undefined,
 			messages: [{ role: "user", timestamp: 1, content: [{ type: "image", imageId: "img", mimeType: "image/png" }] }],
 		}] } });
 		const trigger = page.getByRole("button", { name: "查看大图：会话图片" });

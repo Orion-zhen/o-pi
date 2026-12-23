@@ -53,5 +53,5 @@ it("导出查询绑定原会话，原生保存只向页面返回文件名", asyn
 
 it("桌面调用方收到原始业务错误，不附加 IPC 错误前缀", async () => {
 	client.action.mockRejectedValueOnce(new Error("会话不存在"));
-	await expect(desktop.send({ action: "reload" }, "deleted-session")).rejects.toMatchObject({ message: "会话不存在" });
+	await expect(desktop.send({ sessionId: "deleted-session", value: { action: "reload" } })).rejects.toMatchObject({ message: "会话不存在" });
 });

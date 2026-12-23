@@ -3,13 +3,12 @@ import path from "node:path";
 import { stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { remoteLocation } from "../../harness/workspace/remote/connections/target.ts";
-import type { ClientAction } from "../../protocol/actions.ts";
+import type { NavigationAction } from "../../protocol/actions.ts";
 
-type Navigation = Extract<ClientAction, { action: "workspace" | "openSession" }>;
-type DesktopLaunch = Navigation | { file: string };
+type DesktopLaunch = NavigationAction | { file: string };
 export const desktopScheme = "opi-desktop";
 
-export function parseLaunchUrl(value: string): Navigation {
+export function parseLaunchUrl(value: string): NavigationAction {
 	const url = new URL(value);
 	if (url.protocol !== `${desktopScheme}:` || url.username || url.password || url.port || url.hash || (url.pathname !== "" && url.pathname !== "/"))
 		throw new Error("无效 Desktop 链接。");
@@ -46,9 +45,9 @@ function parseLaunchArguments(argv: string[], cwd: string): DesktopLaunch[] {
 	return targets;
 }
 
-type Open = (action: Navigation) => Promise<void>;
+type Open = (action: NavigationAction) => Promise<void>;
 
-async function fileAction(file: string): Promise<Navigation> {
+async function fileAction(file: string): Promise<NavigationAction> {
 	return (await stat(file)).isDirectory() ? { action: "workspace", path: file } : { action: "openSession", path: file };
 }
 

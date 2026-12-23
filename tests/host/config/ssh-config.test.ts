@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, stat, symlink, writeFile } from "node:fs/promi
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 
 vi.mock("node:os", async (importOriginal) => {
@@ -19,8 +20,8 @@ beforeEach(() => {
 afterEach(async () => { await client.host.dispose(); });
 
 const valid = "Host dev\n    Port 2222\n";
-const load = () => client.query({ query: "sshConfig" }, null);
-const save = (original: string | null, content: string) => client.dispatch({ action: "saveSshConfig", original, content }, null);
+const load = () => bindRequests(client).global.query({ query: "sshConfig" });
+const save = (original: string | null, content: string) => bindRequests(client).global.dispatch({ action: "saveSshConfig", original, content });
 
 it("首次保存创建 SSH 配置，OpenSSH 拒绝无效编辑时保留原文件", async () => {
 	const original = await load();

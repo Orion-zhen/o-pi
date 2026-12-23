@@ -2,6 +2,7 @@ import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { useHostHome, recordEvents } from "../fixtures.ts";
 
 const temp = useHostHome("opi-gui-config-", "custom-agent");
@@ -14,8 +15,8 @@ beforeEach(async () => {
 });
 afterEach(async () => { await host.host.dispose(); });
 
-const load = () => host.query({ query: "guiConfig" }, null);
-const save = (original: string | null, content: string) => host.dispatch({ action: "saveGuiConfig", original, content }, null);
+const load = () => bindRequests(host).global.query({ query: "guiConfig" });
+const save = (original: string | null, content: string) => bindRequests(host).global.dispatch({ action: "saveGuiConfig", original, content });
 
 it("无会话时保存 GUI 设置，向其他客户端广播合并后的配置", async () => {
 	const initial = await load();

@@ -100,7 +100,7 @@ export function startEngine(cwd: string, system: (event: SystemEvent) => void) {
 	return {
 		connect, file,
 		stop(sessionId: string) {
-			void client.dispatch({ action: "abort" }, sessionId).catch(error => client.reportError(error));
+			void client.dispatch({ sessionId, value: { action: "abort" } }).catch(error => client.reportError(error));
 		},
 	};
 }

@@ -166,7 +166,8 @@ export function App() {
 			</Sheet>
 			<AnimatePresence mode="wait">
 			{panel?.kind === "settings" ? <RegionBoundary scope="settings" inline={false} key="settings" onFailure={panels.closePanel}>
-				<SettingsDialog ref={panelContent} close={panels.closePanel} session={session} guiConfig={config.document} dispatch={navigation.globalSend} globalQuery={navigation.globalQuery} navigating={connection.navigating} connected={connection.connected} refreshGuiConfig={config.refresh} restoreFocus={restorePanelFocus} />
+				<SettingsDialog ref={panelContent} close={panels.closePanel} session={session} guiConfig={config.document} dispatch={navigation.globalSend} globalQuery={navigation.globalQuery} workspaceQuery={navigation.workspaceQuery}
+					navigating={connection.navigating} connected={connection.connected} refreshGuiConfig={config.refresh} restoreFocus={restorePanelFocus} />
 			</RegionBoundary> : panel && session?.state === "ready" && (
 				<RegionBoundary scope="panel" inline={false} key={`${session.target.id}:${panel.kind}`} onFailure={panels.closePanel}><Panel
 					ref={panelContent} restoreFocus={restorePanelFocus} close={panels.closePanel}

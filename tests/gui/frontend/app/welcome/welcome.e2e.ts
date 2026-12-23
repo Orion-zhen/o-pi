@@ -10,7 +10,7 @@ function welcomeSnapshot(): SessionSnapshot {
 
 function historySnapshot(): SessionSnapshot {
 	return { ...welcomeSnapshot(), leafId: "user-1", contextEntryIds: ["user-1"], entries: [{
-		id: "user-1", parentId: null, type: "message", timestamp: new Date(0).toISOString(), label: undefined,
+		id: "user-1", parentId: null, timestamp: new Date(0).toISOString(), label: undefined,
 		messages: [{ role: "user", content: "已有会话消息", timestamp: 0 }],
 	}] };
 }

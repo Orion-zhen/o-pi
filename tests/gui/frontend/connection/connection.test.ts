@@ -49,7 +49,7 @@ it("关注状态通过当前 WebSocket 按序发送，重连重新上报，主�
 			{ kind: "attention", value: { focused: false, destination: "web:browser" } },
 			{ kind: "attention", value: { focused: true, destination: "web:browser" } },
 		]);
-		await connection.send({ action: "observe", visible: true, report: "sessionStats" }, null);
+		await connection.send({ sessionId: null, value: { action: "observe", visible: true, report: "sessionStats" } });
 		expect(first.sent.at(-1)).toEqual({ kind: "observe", visible: true, report: "sessionStats" });
 		document.visibilityState = "hidden";
 		document.dispatchEvent(new Event("visibilitychange"));
@@ -137,7 +137,7 @@ it("Android 从本机引擎读取文件列表，不访问网络", async () => {
 	const { connection, receive } = open();
 	try {
 		const query = { query: "workspaceFiles", cwd: "/workspace", path: "" } as const;
-		const files = connection.query(query, null);
+		const files = connection.query({ sessionId: null, value: query });
 		expect(sent.at(-1)).toMatchObject({ kind: "query", value: { sessionId: null, value: query } });
 		const entries = [{ kind: "file", name: "示例.txt", path: "示例.txt" }];
 		receive({ kind: "result", id: sent.at(-1)?.id, value: entries });
@@ -150,9 +150,9 @@ it("Android 引擎退出后手动重连，不重发未确认操作，也不显�
 	const { open, sent } = androidPage();
 	const page = open();
 	const file = { query: "previewFile", cwd: "/workspace", path: "示例.txt" } as const;
-	const preview = page.connection.query(file, null);
+	const preview = page.connection.query({ sessionId: null, value: file });
 	const oldId = sent.at(-1)?.id;
-	const action = page.connection.send({ action: "new" }, "s1");
+	const action = page.connection.send({ sessionId: "s1", value: { action: "new" } });
 	page.receive({ kind: "disconnected", message: "引擎进程已退出" });
 	await expect(action).rejects.toThrow("可能已执行");
 	await expect(preview).rejects.toThrow("查询连接中断");
@@ -161,7 +161,7 @@ it("Android 引擎退出后手动重连，不重发未确认操作，也不显�
 	const next = open();
 	try {
 		expect(sent.filter(command => command.kind === "action")).toHaveLength(1);
-		const request = next.connection.query(file, null);
+		const request = next.connection.query({ sessionId: null, value: file });
 		const result = (text: string) => ({ path: file.path, content: { kind: "text", text }, diffs: [] });
 		page.receive({ kind: "result", id: oldId, value: result("旧正文") });
 		next.receive({ kind: "result", id: sent.at(-1)?.id, value: result("新正文") });

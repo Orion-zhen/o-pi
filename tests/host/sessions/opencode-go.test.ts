@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { RETRY_APPROVAL_REVIEW } from "../../../src/protocol/dialogs.ts";
 import { writeConfigs } from "../../helpers/configs.ts";
 import { startModelServer } from "../../helpers/model-server.ts";
@@ -50,7 +51,7 @@ it("OpenCode Go 的审批、重试和标题沿用会话标识，失败时保留�
 		await expect.poll(() => readDialogs(client)[0]).toMatchObject({ stage: { review: { kind: "ready", decision: "allow" } } });
 		await dispatch({ action: "dialog", id, value: "Allow once" });
 		await task;
-		await client.dispatch({ action: "autoTitleSession", path: sessionFile(client) }, null);
+		await bindRequests(client).global.dispatch({ action: "autoTitleSession", path: sessionFile(client) });
 		expect(snapshot().name).toBe("写入检查结果");
 		expect(sessions).toEqual(new Set([sessionId]));
 	} finally { await host.dispose(); await server.close(); }

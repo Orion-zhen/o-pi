@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { useEditor } from "./use-editor.ts";
 import { useSessionCommands } from "./use-session-commands.ts";
-import type { GlobalQuery, Query, WorkspaceQuery } from "../../../protocol/queries.ts";
 import { notificationSessionLabel } from "../../shared/notification.ts";
 import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
 import { useWorkbench } from "@/features/workspace/use-workbench.ts";
@@ -15,7 +14,6 @@ import { useInspector } from "./use-inspector.ts";
 import { usePanels } from "./use-panels.ts";
 import { isTouchInput } from "@/ui/input-mode.ts";
 import type { DesktopCommand } from "../../shared/protocol/desktop.ts";
-import type { GlobalSend } from "@/connection/connection.ts";
 import { useNotifications } from "@/ui/notifications.tsx";
 
 export function useGui() {
@@ -48,9 +46,7 @@ export function useGui() {
 				break;
 		}
 	});
-	const { connected, send: dispatch, query: readQuery } = connection;
-	const globalSend = useCallback<GlobalSend>(action => dispatch(action, null), [dispatch]);
-	const globalQuery = useCallback<Query<GlobalQuery | WorkspaceQuery>>(request => readQuery(request, null), [readQuery]);
+	const { connected, global: { dispatch: globalSend, query: globalQuery }, workspace: { query: workspaceQuery } } = connection;
 	const { session, auth } = useSessionCommands(connection, selection, panels.closePanel);
 	const desktopCommand = useEffectEvent((command: DesktopCommand) => {
 		if (command === "settings") panels.setPanel({ kind: "settings" });
@@ -65,7 +61,7 @@ export function useGui() {
 	const workspaceMissing = selection?.state === "offline" || host.workspaces.some(workspace => workspace.path === cwd && workspace.exists === false);
 	const canRead = connected && !!cwd && !workspaceMissing && (!isRemoteLocation(cwd) || snapshot?.remoteDisconnected === false);
 	const running = activity.some(item => item.cwd === cwd && item.state !== "idle");
-	const workbench = useWorkbench(cwd, canRead, running, globalQuery);
+	const workbench = useWorkbench(cwd, canRead, running, workspaceQuery);
 	const inspector = useInspector(selection, workbench, workspaceLayout.columns === "wide", connected, globalSend, setError);
 	const referenceFile = useCallback((path: string) => {
 		const added = editor.referenceFile(path);
@@ -83,7 +79,7 @@ export function useGui() {
 	const navigation = {
 		cwd, workspaceMissing, activity, selectedId, sessions: host.sessions, historyRevision: host.historyRevision,
 		connected, canSubmit, canChangeSession, usageLoading, openUsage, workbench, layout, openFile: inspector.openFile,
-		referenceFile, sessionAction: session?.send, globalSend, globalQuery, setPanel: panels.setPanel, setError,
+		referenceFile, sessionAction: session?.send, globalSend, globalQuery, workspaceQuery, setPanel: panels.setPanel, setError,
 		directoryPicker: picker, workspaceRoot: host.workspaceRoot, workspaces: host.workspaces, remoteProtocols: host.remoteProtocols,
 	};
 	return {

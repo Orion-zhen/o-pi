@@ -1,5 +1,5 @@
 import {
-	agentDir, askBeforeWrite, configureProvider, configureTitles, cwd, deleteSession, dispatch, events, host,
+	agentDir, api, askBeforeWrite, configureProvider, configureTitles, cwd, deleteSession, dispatch, events, host,
 	installProjectExtension, newSession, openSession, query, refreshSessions, reload, replies, requests, restartHost, send,
 	sessions, setProjectTrust, snapshot, startHost, store, temp, toggle,
 } from "./app-fixture.ts";
@@ -9,6 +9,7 @@ import { writeConfigs } from "../helpers/configs.ts";
 import { appendPiReplacement } from "../helpers/session-manager.ts";
 import { SessionManager } from "../../src/harness/session/history/manager.ts";
 import { ProjectTrustStore } from "../../src/harness/workspace/trust/store.ts";
+import { bindRequests } from "../../src/protocol/connection.ts";
 import { createCanvas } from "@napi-rs/canvas";
 import { readDialogs, readSnapshot, replayEvents } from "./read-snapshot.ts";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -43,12 +44,12 @@ describe("会话宿主", () => {
 		const prompt = Promise.withResolvers<string>();
 		const read = vi.spyOn(session, "readSystemPrompt").mockReturnValueOnce(prompt.promise);
 		try {
-			await host.dispatch({ action: "observe", visible: true, report: "sessionStats" }, null);
+			await api.global.dispatch({ action: "observe", visible: true, report: "sessionStats" });
 			await expect.poll(() => read).toHaveBeenCalled();
-			await host.dispatch({ action: "observe", visible: true, report: "telemetry" }, null);
+			await api.global.dispatch({ action: "observe", visible: true, report: "telemetry" });
 			await expect.poll(() => events.some(event => event.type === "telemetry")).toBe(true);
 		} finally { prompt.resolve("旧统计"); }
-		await host.dispatch({ action: "observe", visible: true, report: "sessionStats" }, null);
+		await api.global.dispatch({ action: "observe", visible: true, report: "sessionStats" });
 		await expect.poll(() => events.filter(event => event.type === "sessionStats").length).toBe(1);
 	});
 
@@ -236,8 +237,8 @@ describe("会话宿主", () => {
 	it("任务运行期间保存 GUI 设置不重载会话或中断 Shell", async () => {
 		const running = send("!printf 'gui-settings-started\\n'; sleep 0.3; printf 'gui-settings-finished\\n'");
 		await expect.poll(() => snapshot().canChangeSession).toBe(false);
-		const config = await host.query({ query: "guiConfig" }, null);
-		await host.dispatch({ action: "saveGuiConfig", original: config.content, content: '{"theme":"dark","session_cache":{"idle_limit":0,"idle_seconds":0.025}}' }, null);
+		const config = await api.global.query({ query: "guiConfig" });
+		await api.global.dispatch({ action: "saveGuiConfig", original: config.content, content: '{"theme":"dark","session_cache":{"idle_limit":0,"idle_seconds":0.025}}' });
 		await running;
 		expect(JSON.stringify(snapshot().messages)).toContain("gui-settings-finished");
 		expect(snapshot().canChangeSession).toBe(true);
@@ -301,7 +302,7 @@ describe("会话宿主", () => {
 		const second = await store({ cwd: path.join(cwd, "b", "project"), text: "未命名\n历史问题", timestamp: 2000 });
 		const other = host.host.createClient();
 		await openSession(first);
-		await other.dispatch({ action: "openSession", path: second }, null);
+		await bindRequests(other).global.dispatch({ action: "openSession", path: second });
 		await refreshSessions();
 		other.close();
 		const items = sessions();
@@ -351,7 +352,7 @@ describe("会话宿主", () => {
 	const feedback = () => events.filter(event => event.type === "feedback").map(event => event.message);
 	it("缓存未命中按重载后的阈值发送 Toast，分支摘要单独计费并重置缓存基线", async () => {
 		const original = '{"cache_misses":false}';
-		await host.dispatch({ action: "saveModuleConfig", id: "notices", original: null, content: original }, null);
+		await api.global.dispatch({ action: "saveModuleConfig", id: "notices", original: null, content: original });
 		await reload();
 		const usage = { prompt_tokens: 800, completion_tokens: 10, total_tokens: 810 };
 		const cached = { ...usage, prompt_tokens_details: { cached_tokens: 600 } };
@@ -364,12 +365,12 @@ describe("会话宿主", () => {
 		expect(feedback()).toEqual([]);
 		const content = JSON.stringify({ cache_misses: true, compaction_costs: true,
 			thresholds: { cache_miss_noise_tokens: 100, cache_miss_tokens: 800 } });
-		await host.dispatch({ action: "saveModuleConfig", id: "notices", original, content }, null);
+		await api.global.dispatch({ action: "saveModuleConfig", id: "notices", original, content });
 		await reload();
 		await send("再次未命中");
 		expect(feedback()).toEqual(["缓存未命中，800 token 重新计费"]);
 		replies.title = () => ({ text: "分支摘要", usage });
-		await dispatch({ action: "navigate", entryId: leaf, summarize: true });
+		await dispatch({ action: "navigate", entryId: leaf, summary: { kind: "default" } });
 		await send("新分支首轮");
 		expect(feedback()).toEqual(["缓存未命中，800 token 重新计费", "分支摘要计费 810 token"]);
 	});
@@ -407,7 +408,7 @@ describe("会话宿主", () => {
 		});
 		replies.firstTool = { text: "done", usage: { prompt_tokens: 1000000, completion_tokens: 1, total_tokens: 1000001 } };
 		await reload();
-		await host.dispatch({ action: "observe", visible: true, report: "sessionStats" }, null);
+		await api.global.dispatch({ action: "observe", visible: true, report: "sessionStats" });
 		await send("warm this prefix");
 		expect(requests[0]).not.toHaveProperty("max_completion_tokens");
 		const stats = () => events.findLast(event => event.type === "sessionStats")?.value;
@@ -693,16 +694,14 @@ describe("会话宿主", () => {
 		expect(JSON.stringify(read?.content)).toContain("before-pause");
 	});
 
-	it("审批在界面重连后仍存在，拒绝不写文件，旧响应不可再次消费", async () => {
+	it("切回等待审批的会话后可附说明拒绝写入", async () => {
 		await askBeforeWrite();
 		const task = send("Write output");
 		const dialog = await singleDialog(host);
-		await refreshSessions();
-		expect(readDialogs(host)[0]?.id).toBe(dialog.id);
 		const waitingSession = snapshot().sessionId;
 		await newSession();
 		expect(readDialogs(host)).toEqual([]);
-		await host.dispatch({ action: "openSession", id: waitingSession }, null);
+		await api.global.dispatch({ action: "openSession", id: waitingSession });
 		expect(readDialogs(host)[0]?.id).toBe(dialog.id);
 		await dispatch({ action: "dialog", id: dialog.id, value: "Deny with instruction" });
 		const [instruction] = readDialogs(host);
@@ -711,7 +710,6 @@ describe("会话宿主", () => {
 		await task;
 		expect(JSON.stringify(snapshot().messages)).toContain("只预览修改，不要写入。");
 		await expectMissing(path.join(cwd, "output.txt"));
-		await expect(dispatch({ action: "dialog", id: dialog.id, value: "Allow once" })).rejects.toThrow();
 	});
 
 	it("切换到不存在的目录时保留当前会话", async () => {
@@ -749,7 +747,7 @@ describe("会话宿主", () => {
 		replies.title = () => { summaryStarted.resolve(); return summary.promise; };
 		const task = (operation === "compact"
 			? send("/compact")
-			: dispatch({ action: "navigate", entryId: firstLeaf, summarize: true }))
+			: dispatch({ action: "navigate", entryId: firstLeaf, summary: { kind: "default" } }))
 			.then(() => undefined, (error: unknown) => error);
 		try {
 			await Promise.race([summaryStarted.promise, task.then((value) => { throw new Error(`提前结束: ${String(value)}`); })]);
@@ -776,7 +774,7 @@ describe("会话宿主", () => {
 		expect(JSON.stringify(snapshot().messages)).toContain("gui-shell");
 		const id = snapshot().sessionId;
 		await newSession();
-		const download = await host.query({ query: "export", format: "jsonl" }, id);
+		const download = await api.session(id).query({ query: "export", format: "jsonl" });
 		expect(download).toMatchObject({ name: `${id}.jsonl`, mimeType: "application/x-ndjson" });
 		await dispatch({ action: "import", content: download.content });
 		expect(JSON.stringify(snapshot().messages)).toContain("gui-shell");

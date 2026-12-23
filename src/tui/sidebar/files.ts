@@ -20,7 +20,7 @@ export class FileList {
 	private paths: { controller: AbortController; result: Remote<string[]> } | undefined;
 
 	constructor(private ui: Workbench, cwd: string, private changed: () => void) {
-		this.scope = new WorkspaceState(cwd, request => ui.client.query(request, null));
+		this.scope = new WorkspaceState(cwd, ui.requests.workspace.query);
 		this.scope.subscribe(changed);
 	}
 

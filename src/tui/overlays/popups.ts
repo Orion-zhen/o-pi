@@ -1,7 +1,7 @@
 import type { AuthEvent } from "@earendil-works/pi-ai";
 import type { OverlayHandle } from "@earendil-works/pi-tui";
 import type { SessionDialog } from "../../protocol/dialogs.ts";
-import type { SessionQuery } from "../../protocol/queries.ts";
+import type { BoundQuery } from "../../protocol/queries.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { WorkspaceState } from "../../client/workspace/workspace-state.ts";
 import { FilePreviewView } from "./file-preview.ts";
@@ -70,11 +70,11 @@ export class Popups {
 		});
 	}
 
-	async report(query: Extract<SessionQuery, { query: "systemPrompt" | "usage" }>) {
-		const { session, sessionId, client } = this.ui;
+	async report(query: Extract<BoundQuery, { query: "systemPrompt" | "usage" }>) {
+		const { session, client } = this.ui;
 		const content = query.query === "systemPrompt"
-			? { title: "系统提示词", text: await client.query(query, sessionId) }
-			: { title: "用量", preferredWidth: 96, text: usageText(await client.query(query, sessionId)) };
+			? { title: "系统提示词", text: await this.ui.query(query) }
+			: { title: "用量", preferredWidth: 96, text: usageText(await this.ui.query(query)) };
 		if (!this.current && this.ui.session === session && !client.closed) this.show({ kind: "text", ...content }, "panel");
 	}
 

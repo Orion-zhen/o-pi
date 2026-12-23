@@ -7,9 +7,9 @@ import { promisify } from "node:util";
 import { expect, it, onTestFinished } from "vitest";
 import type { EngineMessage } from "../../src/gui/shared/protocol/connection.ts";
 import { GuiReceiver } from "../../src/gui/shared/protocol/sync.ts";
-import type { ClientAction } from "../../src/protocol/actions.ts";
+import type { ActionRequest, BoundAction } from "../../src/protocol/actions.ts";
 import type { SessionDialog } from "../../src/protocol/dialogs.ts";
-import type { WorkspaceQuery } from "../../src/protocol/queries.ts";
+import type { QueryRequest, WorkspaceQuery } from "../../src/protocol/queries.ts";
 import type { SessionSnapshot } from "../../src/protocol/session-snapshot.ts";
 import { writeConfigs } from "../helpers/configs.ts";
 import { useTempDir } from "../helpers/lifecycle.ts";
@@ -64,28 +64,33 @@ process.on("message", async message => {
 		child.send(JSON.stringify({ kind: "ack", id: message.value.id }));
 	});
 	let nextId = 0;
-	function request(value: ClientAction | WorkspaceQuery) {
+	function request(message: { kind: "action"; value: ActionRequest } | { kind: "query"; value: QueryRequest }) {
 		const id = ++nextId;
-		const kind = "action" in value ? "action" : "query";
-		child.send(JSON.stringify({ kind, id, value: { sessionId: kind === "action" ? sessionId : null, value } }));
+		child.send(JSON.stringify({ ...message, id }));
 		return () => replies.get(id);
 	}
+	function dispatch(value: BoundAction) {
+		if (!sessionId) throw new Error("缺少当前会话");
+		return request({ kind: "action", value: { sessionId, value } });
+	}
 	return {
-		snapshot: () => snapshot, dialog: () => dialog, request, system,
+		snapshot: () => snapshot, dialog: () => dialog, dispatch, system,
+		query: (value: WorkspaceQuery) => request({ kind: "query", value: { sessionId: null, value } }),
 		file: (url: string) => child.send({ url }),
 		close: () => child.send("close"),
 		connect() {
 			receiver = new GuiReceiver();
 			nextId = 0;
 			replies.clear();
+			sessionId = null;
 			snapshot = null;
 			child.send("connect");
 		},
 		stop: (id = sessionId) => child.send({ stop: id }),
-		prompt: (text: string) => request({ action: "prompt", text, images: [], files: [], behavior: "steer" }),
+		prompt: (text: string) => dispatch({ action: "prompt", text, images: [], files: [], behavior: "steer" }),
 		async choose(value: string) {
 			if (!dialog) throw new Error("没有待处理的对话框");
-			await expect.poll(request({ action: "dialog", id: dialog.id, value })).toMatchObject({ kind: "result" });
+			await expect.poll(dispatch({ action: "dialog", id: dialog.id, value })).toMatchObject({ kind: "result" });
 		},
 	};
 }
@@ -99,17 +104,17 @@ it("启动时选择不信任项目后仍可浏览和预览工作区文件", asyn
 	await writeFile(join(cwd, "示例.txt"), "来自手机的正文\n");
 	const pdf = await readFile("tests/harness/tools/files/fixtures/read/two-page.pdf");
 	await writeFile(join(cwd, "示例.pdf"), pdf);
-	const { dialog, choose, snapshot, request, file, system } = await openEngine(cwd);
+	const { dialog, choose, snapshot, query, file, system } = await openEngine(cwd);
 	await expect.poll(dialog).toMatchObject({ title: `信任项目：${cwd}` });
 	await choose("不信任项目");
 	await expect.poll(snapshot).toMatchObject({ cwd });
-	await expect.poll(request({ query: "workspaceFiles", cwd, path: "" })).toMatchObject({
+	await expect.poll(query({ query: "workspaceFiles", cwd, path: "" })).toMatchObject({
 		kind: "result", value: expect.arrayContaining([expect.objectContaining({ name: "示例.txt" })]),
 	});
-	await expect.poll(request({ query: "previewFile", cwd, path: "示例.txt" })).toMatchObject({
+	await expect.poll(query({ query: "previewFile", cwd, path: "示例.txt" })).toMatchObject({
 		kind: "result", value: { content: { kind: "text", text: "来自手机的正文\n" } },
 	});
-	const preview = request({ query: "previewFile", cwd, path: "示例.pdf" });
+	const preview = query({ query: "previewFile", cwd, path: "示例.pdf" });
 	await expect.poll(preview).toMatchObject({ kind: "result", value: { content: { kind: "pdf", mime: "application/pdf", size: pdf.length } } });
 	const reply = preview();
 	if (reply?.kind !== "result") throw new Error("未获得预览地址");
@@ -126,12 +131,12 @@ it("停止流式回复后可以继续对话", async () => {
 	const agent = join(temp.path, ".pi", "agent");
 	await mkdir(cwd);
 	await configureModel(agent, model.url, "local");
-	const { snapshot, request, prompt } = await openEngine(cwd);
+	const { snapshot, dispatch, prompt } = await openEngine(cwd);
 	await expect.poll(snapshot).toMatchObject({ canSubmit: true });
 	const assistants = () => snapshot()?.entries.flatMap(entry => entry.messages).filter(m => m.role === "assistant");
 	prompt("先中断");
 	await expect.poll(() => snapshot()?.streamingMessage).toMatchObject({ content: [{ text: "开头" }] });
-	await expect.poll(request({ action: "abort" })).toMatchObject({ kind: "result" });
+	await expect.poll(dispatch({ action: "abort" })).toMatchObject({ kind: "result" });
 	await expect.poll(assistants).toMatchObject([{ stopReason: "aborted" }]);
 	await expect.poll(() => snapshot()?.running).toBe(false);
 	prompt("完整输出");
@@ -171,17 +176,17 @@ it("页面重建后复用请求编号，旧页面的生成结果不覆盖新页�
 	const agent = join(temp.path, ".pi", "agent");
 	await mkdir(cwd);
 	await configureModel(agent, model.url, "local");
-	const { snapshot, prompt, close, connect, request } = await openEngine(cwd);
+	const { snapshot, prompt, close, connect, query } = await openEngine(cwd);
 	await expect.poll(snapshot).toMatchObject({ canSubmit: true });
 	prompt("继续生成");
 	await expect.poll(() => snapshot()?.streamingMessage).toMatchObject({ content: [{ text: "第一段" }] });
 	close();
 	connect();
 	await expect.poll(snapshot).toMatchObject({ cwd, running: true });
-	const files = request({ query: "workspaceFiles", cwd, path: "" });
+	const files = query({ query: "workspaceFiles", cwd, path: "" });
 	await expect.poll(files).toMatchObject({ kind: "result", value: [] });
 	await expect.poll(snapshot).toMatchObject({ running: false });
-	await expect.poll(request({ query: "workspaceFiles", cwd, path: "" })).toMatchObject({ kind: "result" });
+	await expect.poll(query({ query: "workspaceFiles", cwd, path: "" })).toMatchObject({ kind: "result" });
 	expect(files()).toMatchObject({ kind: "result", value: [] });
 });
 
@@ -194,12 +199,12 @@ it("并行会话中停止首个任务不影响另一个任务和唤醒状态", a
 	await mkdir(cwd);
 	await mkdir(other);
 	await configureModel(agent, model.url, "local");
-	const { snapshot, request, prompt, system, stop } = await openEngine(cwd);
+	const { snapshot, dispatch, prompt, system, stop } = await openEngine(cwd);
 	await expect.poll(snapshot).toMatchObject({ canSubmit: true });
 	const first = snapshot()?.sessionId;
 	prompt("第一个任务");
 	await expect.poll(snapshot).toMatchObject({ running: true });
-	await expect.poll(request({ action: "workspace", path: other })).toMatchObject({ kind: "result" });
+	await expect.poll(dispatch({ action: "workspace", path: other })).toMatchObject({ kind: "result" });
 	await expect.poll(snapshot).toMatchObject({ cwd: other, canSubmit: true });
 	const second = snapshot()?.sessionId;
 	prompt("第二个任务");

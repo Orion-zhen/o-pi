@@ -29,9 +29,9 @@ import { SettingsCategoryContext, SettingsStateContext, type useSettingsCoordina
 import type { useSettingsNavigation } from "./use-navigation.ts";
 import "./settings.css";
 
-export function Settings({ session, guiConfig, dispatch, globalQuery, navigating, connected, refreshGuiConfig, coordinator, navigation }: {
+export function Settings({ session, guiConfig, dispatch, globalQuery, workspaceQuery, navigating, connected, refreshGuiConfig, coordinator, navigation }: {
 	session: SessionView | null; guiConfig: GuiConfigDocument | undefined;
-	dispatch: GlobalSend; globalQuery: Query<GlobalQuery | WorkspaceQuery>;
+	dispatch: GlobalSend; globalQuery: Query<GlobalQuery>; workspaceQuery: Query<WorkspaceQuery>;
 	navigating: boolean; connected: boolean; refreshGuiConfig: () => Promise<void>;
 	coordinator: ReturnType<typeof useSettingsCoordinator>;
 	navigation: ReturnType<typeof useSettingsNavigation>;
@@ -85,7 +85,7 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, navigating
 			case "model": return module("model", "模型偏好");
 			case "tools": return <>{module("tools", "工具选择")}{module("shellTools", "终端执行")}</>;
 			case "files": return <>{module("fileTools", "文件访问")}{module("lsp", "代码智能")}
-				<LspServers key={snapshot?.cwd} cwd={snapshot?.cwd} query={globalQuery} connected={connected} active={current === "files"} />
+				<LspServers key={snapshot?.cwd} cwd={snapshot?.cwd} query={workspaceQuery} connected={connected} active={current === "files"} />
 			</>;
 			case "web": return module("webTools", "网络访问");
 			case "agents": return <>

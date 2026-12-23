@@ -221,7 +221,7 @@ export class Transcript extends ScrollView {
 
 function showToolOutput(ui: Workbench, id: string) {
 	const { sessionId } = ui;
-	void ui.client.query({ query: "toolOutput", id }, sessionId).then(result => {
+	void ui.query({ query: "toolOutput", id }).then(result => {
 		if (ui.sessionId === sessionId) ui.popups.show({ kind: "text", title: "工具输出", text: toolOutputText(result) });
 	}).catch(ui.error);
 }

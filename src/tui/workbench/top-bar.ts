@@ -55,9 +55,9 @@ export class TopBar extends HStack {
 	resetBranch() { this.branch = ""; }
 
 	async refreshBranch() {
-		const { client, session } = this.ui;
+		const { client, requests, session } = this.ui;
 		if (!session || client.closed) return;
-		const branch = await client.query({ query: "workspaceBranch", cwd: session.cwd }, null).catch(() => "");
+		const branch = await requests.workspace.query({ query: "workspaceBranch", cwd: session.cwd }).catch(() => "");
 		if (this.ui.session !== session || client.closed) return;
 		this.branch = branch;
 		this.ui.requestRender();

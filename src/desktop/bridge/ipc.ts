@@ -65,8 +65,8 @@ export function installDesktopIpc(
 	handle("fileMenu", async (cwd, name) => showFileMenu(window, await desktopFile(cwd, name), client.reportError));
 	handle("startDrag", async (cwd, name) => startFileDrag(window, await desktopFile(cwd, name)));
 	handle("drop", (cwd, files) => prepareFileDrop(window, cwd, files));
-	handle("action", (value, sessionId, at) => client.action(value, sessionId, timestamp(at)));
-	handle("query", (value, sessionId) => client.query(value, sessionId));
+	handle("action", (input, at) => client.action(input, timestamp(at)));
+	handle("query", (input) => client.query(input));
 	on("subscribe", () => {
 		diagnostics.reset();
 		client.send({ kind: "subscribe" });

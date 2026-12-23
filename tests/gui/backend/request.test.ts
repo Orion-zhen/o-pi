@@ -21,7 +21,7 @@ afterEach(async () => { await client.host.dispose(); vi.restoreAllMocks(); });
 
 it("模块保存协议保留缺失版本，拒绝覆盖外部创建或删除的空文件", async () => {
 	const id = "autoTitle";
-	const load = () => client.query({ query: "moduleConfig", id }, null);
+	const load = () => client.query({ sessionId: null, value: { query: "moduleConfig", id } });
 	const save = (original: string | null) => handleGuiRequest(client, "action", {
 		sessionId: null, value: { action: "saveModuleConfig", id, original, content: "{}" },
 	});

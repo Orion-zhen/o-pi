@@ -57,7 +57,7 @@ function DialogBody({ dialog, respond, pending, submit, reveal }: { dialog: Sess
 
 function DialogInput({ dialog, respond, pending }: { dialog: Extract<SessionDialog, { kind: "input" | "secret" }> } & ResponseControls) {
 	const formId = useId();
-	const [value, setValue] = useState(dialog.initial);
+	const [value, setValue] = useState("");
 	return <><form id={formId} className="dialog-form" onSubmit={(event) => { event.preventDefault(); respond(value); }}>
 		<Input aria-label="输入内容" autoFocus autoComplete="off" type={dialog.kind === "secret" ? "password" : "text"}
 			placeholder={stripAnsi(dialog.placeholder)} disabled={pending} value={value} onChange={(event) => setValue(event.target.value)} />

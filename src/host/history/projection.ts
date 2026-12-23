@@ -54,7 +54,7 @@ export class TranscriptHistory {
 			const label = getLabel(entry.id);
 			const cached = previous[index];
 			if (cached) return cached.label === label ? cached : { ...cached, label };
-			return { id: entry.id, parentId: entry.parentId, type: entry.type, timestamp: entry.timestamp, label,
+			return { id: entry.id, parentId: entry.parentId, timestamp: entry.timestamp, label,
 				messages: entryMessages(entry, this.payloads, nested.get(entry.id)),
 				...(entry.type === "context_edit" && { contextEdit: { targetId: entry.targetId, omitted: entry.replacement === null } }),
 			};

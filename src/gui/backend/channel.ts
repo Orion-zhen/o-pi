@@ -13,7 +13,7 @@ export function connectGuiPage(client: AppClient, send: (delivery: GuiDelivery) 
 		if (message.kind === "ack") return acknowledge(message.id);
 		if (message.kind === "attention") return attend(message.value);
 		const { kind, ...state } = message;
-		void client.dispatch({ action: kind, ...state }, null).catch(error => client.reportError(error));
+		void client.dispatch({ sessionId: null, value: { action: kind, ...state } }).catch(error => client.reportError(error));
 	}
 	return { control, close };
 }

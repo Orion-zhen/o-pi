@@ -5,6 +5,7 @@ import { afterEach, beforeEach } from "vitest";
 import { AppHost } from "../../src/host/app-host.ts";
 import type { ProviderConfig } from "../../src/harness/models/config/schema.ts";
 import type { AppClient } from "../../src/host/client.ts";
+import { bindRequests } from "../../src/protocol/connection.ts";
 import type { HostEvent } from "../../src/protocol/events.ts";
 import { writeConfigs } from "../helpers/configs.ts";
 import { startModelServer, type ModelRequest, type ModelResponse } from "../helpers/model-server.ts";
@@ -14,6 +15,7 @@ import { isolateTemp, recordEvents, requireWriteApproval, useHostHome, writeMode
 
 export const temp = useHostHome("opi-host-", ".pi/agent");
 export let host: AppClient;
+export let api: ReturnType<typeof bindRequests>;
 export let cwd: string;
 export let agentDir: string;
 export let events: HostEvent[];
@@ -29,11 +31,11 @@ export const { dispatch, query, snapshot, send, reload, toggle } = currentSessio
 export const store = (options: Partial<Parameters<typeof storeSession>[0]> = {}) =>
 	storeSession({ cwd, agentDir, provider: "gui-fixture", ...options });
 export const newSession = () => dispatch({ action: "new" });
-export const openSession = (path: string) => host.dispatch({ action: "openSession", path }, null);
-export const deleteSession = (path: string) => host.dispatch({ action: "deleteSession", path }, null);
-export const renameSession = (path: string, name: string) => host.dispatch({ action: "renameSession", path, name }, null);
-export const removeWorkspace = (path: string) => host.dispatch({ action: "removeWorkspace", path }, null);
-export const refreshSessions = () => host.dispatch({ action: "sessions" }, null);
+export const openSession = (path: string) => api.global.dispatch({ action: "openSession", path });
+export const deleteSession = (path: string) => api.global.dispatch({ action: "deleteSession", path });
+export const renameSession = (path: string, name: string) => api.global.dispatch({ action: "renameSession", path, name });
+export const removeWorkspace = (path: string) => api.global.dispatch({ action: "removeWorkspace", path });
+export const refreshSessions = () => api.global.dispatch({ action: "sessions" });
 export const sessions = () => events.findLast(event => event.type === "sessions")?.value;
 export const askBeforeWrite = () => requireWriteApproval(agentDir);
 
@@ -62,6 +64,7 @@ export function configureProvider(options: ProviderConfig) {
 
 export function startHost(directory = cwd) {
 	host = new AppHost().createClient();
+	api = bindRequests(host);
 	events = recordEvents(host);
 	return host.host.start(directory);
 }

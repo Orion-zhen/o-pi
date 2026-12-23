@@ -1,5 +1,5 @@
 import {
-	agentDir, askBeforeWrite, cwd, deleteSession, dispatch, events, host, newSession, openSession, query, reload, send,
+	agentDir, api, askBeforeWrite, cwd, deleteSession, dispatch, events, host, newSession, openSession, query, reload, send,
 	setProjectTrust, snapshot, store,
 } from "../app-fixture.ts";
 import { readDialogs, readSnapshot } from "../read-snapshot.ts";
@@ -14,6 +14,7 @@ import { prompt } from "../../helpers/session-fixture.ts";
 import { assistant, call, result } from "../../helpers/transcript-fixtures.ts";
 import { startTestSshd } from "../../helpers/sshd.ts";
 import { readSessionIndex } from "../../../src/harness/session/history/catalog.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { dispatchCurrent, queryCurrent } from "../current-session.ts";
 import { sessionFile, expectMissing } from "../fixtures.ts";
 
@@ -47,14 +48,14 @@ it("SSH 离线时仍可查看历史附件和改名，但不能发送命令或预
 	await expect(query({ query: "image", id: image.imageId })).resolves.toBe("YWJj");
 	expect(await query({ query: "toolOutput", id: output.fullId })).toMatchObject({ content });
 	await expect(send("!pwd")).rejects.toThrow("只读");
-	await expect(host.query({ query: "previewFile", cwd: location, path: "input.txt" }, null)).rejects.toThrow("只读");
+	await expect(api.workspace.query({ query: "previewFile", cwd: location, path: "input.txt" })).rejects.toThrow("只读");
 	await dispatch({ action: "rename", name: "离线改名" });
 	expect(SessionManager.open(file).getSessionName()).toBe("离线改名");
 	expect(history()?.name).toBe("离线改名");
-	await host.dispatch({ action: "observe", visible: false }, null);
+	await api.global.dispatch({ action: "observe", visible: false });
 	if (!host.selected) throw new Error("缺少离线会话");
 	await host.selected.release();
-	await host.dispatch({ action: "observe", visible: true }, null);
+	await api.global.dispatch({ action: "observe", visible: true });
 	await expect(transcript()).resolves.toEqual(saved);
 	expect(connect).toHaveBeenCalledTimes(1);
 });
@@ -68,7 +69,7 @@ it("删除当前离线历史后，不回滚到已注销的会话", async () => {
 	await deleteSession(file);
 	await expectMissing(file);
 	expect(events.findLast(event => event.type === "selected")?.session).toBeNull();
-	await dispatch({ action: "workspace", path: cwd });
+	await api.global.dispatch({ action: "workspace", path: cwd });
 	expect(snapshot().cwd).toBe(cwd);
 });
 
@@ -190,7 +191,7 @@ sshTest("SSH 保存到远端项目，新会话使用项目默认值，续聊保�
 	const saved = sessionFile(remote);
 	await dispatchCurrent(remote, { action: "new" });
 	expect(readSnapshot(remote).modelTools.toSorted()).toEqual(selected);
-	await remote.dispatch({ action: "openSession", path: saved }, null);
+	await bindRequests(remote).global.dispatch({ action: "openSession", path: saved });
 	expect(readSnapshot(remote).modelTools.toSorted()).toEqual(branch);
 	expect(readSnapshot(remote).toolDefaultsChanged).toBe(true);
 });
@@ -234,7 +235,8 @@ sshTest("SSH 工作区与本机会话隔离执行，可恢复会话，读取远�
 	expect((await readSessionIndex([location])).filter(entry => entry.summary)).toEqual([expect.objectContaining({ cwd: location, path: file })]);
 	const id = readSnapshot(remote).sessionId;
 	await dispatchCurrent(remote, { action: "new" });
-	await remote.dispatch({ action: "openSession", path: file }, null);
+	const { global, workspace } = bindRequests(remote);
+	await global.dispatch({ action: "openSession", path: file });
 	expect(readSnapshot(remote)).toMatchObject({ cwd: location, sessionId: id });
 	expect(JSON.stringify(readSnapshot(remote).messages)).toContain("remote marker");
 	expect(await queryCurrent(remote, { query: "files", prefix: "out" })).toEqual([{ label: "output.txt", value: "output.txt" }]);
@@ -244,28 +246,28 @@ sshTest("SSH 工作区与本机会话隔离执行，可恢复会话，读取远�
 	await writeFile(path.join(agentDir, "configs", "lsp.jsonc"), JSON.stringify({ servers: {
 		remote: { command: ["./remote-lsp"], languages: { python: "*.py" } },
 	} }));
-	expect((await remote.query({ query: "lspServers", cwd: location }, null)).servers).toMatchObject([{ transport: { executable: path.posix.join(sshd.root, "remote-lsp") } }]);
-	expect(await remote.query({ query: "workspaceGit", cwd: location }, null)).toBeNull();
+	expect((await workspace.query({ query: "lspServers", cwd: location })).servers).toMatchObject([{ transport: { executable: path.posix.join(sshd.root, "remote-lsp") } }]);
+	expect(await workspace.query({ query: "workspaceGit", cwd: location })).toBeNull();
 	await dispatchCurrent(remote, prompt("!git init -q -b main"));
-	expect(await remote.query({ query: "workspaceGit", cwd: location }, null)).toMatchObject({ branch: "main", changes: expect.arrayContaining([{ status: "?", path: "input.txt" }]) });
-	expect(await remote.query({ query: "previewFile", cwd: location, path: "input.txt" }, null)).toMatchObject({ content: { text: "remote marker\n" }, diffs: [{ title: "未跟踪" }] });
+	expect(await workspace.query({ query: "workspaceGit", cwd: location })).toMatchObject({ branch: "main", changes: expect.arrayContaining([{ status: "?", path: "input.txt" }]) });
+	expect(await workspace.query({ query: "previewFile", cwd: location, path: "input.txt" })).toMatchObject({ content: { text: "remote marker\n" }, diffs: [{ title: "未跟踪" }] });
 	await symlink(cwd, path.join(sshd.root, "outside"));
-	await expect(remote.query({ query: "previewFile", cwd: location, path: "outside/input.txt" }, null)).rejects.toThrow("超出");
+	await expect(workspace.query({ query: "previewFile", cwd: location, path: "outside/input.txt" })).rejects.toThrow("超出");
 	await mkdir(path.join(sshd.root, "docs"));
-	expect(await remote.query({ query: "previewFile", cwd: location, path: "docs" }, null)).toMatchObject({ content: { kind: "unavailable" } });
+	expect(await workspace.query({ query: "previewFile", cwd: location, path: "docs" })).toMatchObject({ content: { kind: "unavailable" } });
 	await writeFile(path.join(sshd.root, "docs", "tracked.txt"), "tracked\n");
 	const git = (...args: string[]) => execGit(sshd.root, args);
 	await git("add", "docs");
 	await git("-c", "user.name=GUI Test", "-c", "user.email=gui@example.invalid", "commit", "--no-gpg-sign", "-m", "Track docs");
 	await rm(path.join(sshd.root, "docs"), { recursive: true });
 	const deleted = { query: "previewFile", cwd: location, path: "docs/tracked.txt" } as const;
-	await expect(remote.query(deleted, null)).resolves.toMatchObject({ content: { kind: "deleted" }, diffs: [{ title: "未暂存" }] });
+	await expect(workspace.query(deleted)).resolves.toMatchObject({ content: { kind: "deleted" }, diffs: [{ title: "未暂存" }] });
 	await symlink(cwd, path.join(sshd.root, "docs"));
-	await expect(remote.query(deleted, null)).rejects.toThrow("超出");
+	await expect(workspace.query(deleted)).rejects.toThrow("超出");
 	await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", path.join(sshd.root, "test.pdf"));
 	const link = path.join(sshd.root, "linked.pdf");
 	await symlink("test.pdf", link);
-	const { content } = await remote.query({ query: "previewFile", cwd: location, path: "linked.pdf" }, null);
+	const { content } = await workspace.query({ query: "previewFile", cwd: location, path: "linked.pdf" });
 	if (content.kind !== "pdf") throw new Error("缺少 PDF 资源");
 	const signal = new AbortController().signal;
 	const open = () => remote.openFileResource(content.token, signal);

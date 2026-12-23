@@ -1,10 +1,10 @@
 import { sliceByColumn, truncateToWidth, visibleWidth, type SelectItem } from "@earendil-works/pi-tui";
 import { sessionList } from "../../client/session-list.ts";
 import { searchSessions } from "../../client/session-search.ts";
-import { compileSearchTerms } from "../../protocol/match-search-terms.ts";
+import { compileSearchTerms, type SearchExcerpt } from "../../harness/session/history/match-search-terms.ts";
 import type { SessionActivity } from "../../protocol/session-snapshot.ts";
 import type { SessionInfo } from "../../harness/session/history/types.ts";
-import type { SearchExcerpt, SessionSearchHit } from "../../protocol/session-search.ts";
+import type { SessionSearchHit } from "../../protocol/session-search.ts";
 import { bold, line, type Theme } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 
@@ -37,8 +37,8 @@ export class SessionList {
 		if (!cwd || !query) return;
 		this.status = "搜索中…";
 		this.cancel = searchSessions(cwd, query, {
-			query: request => this.ui.client.query(request, null),
-			cancel: id => this.ui.send({ action: "cancelSessionSearch", id }),
+			query: this.ui.requests.global.query,
+			cancel: id => this.ui.requests.global.dispatch({ action: "cancelSessionSearch", id }).catch(this.ui.error),
 			page: ({ hits, scanned, total, done }) => {
 				for (const hit of hits) this.hits.set(hit.path, hit);
 				this.status = done ? "" : `搜索中 ${scanned}/${total}`;

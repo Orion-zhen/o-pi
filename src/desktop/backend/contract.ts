@@ -3,13 +3,12 @@ import type { FeedbackTone } from "../../protocol/events.ts";
 import type { GuiDelivery } from "../../gui/shared/protocol/sync.ts";
 import type { GuiControl } from "../../gui/shared/protocol/connection.ts";
 
-export interface GuiInput { value: unknown; sessionId: unknown }
 export type ResourceCall =
 	| { kind: "resourceBlock"; token: string; position: number; length: number }
 	| { kind: "resource"; token: string };
 export type BackendRequest = { id: number } & (
-	| { kind: "action"; input: GuiInput; traced: boolean }
-	| { kind: "query"; input: GuiInput }
+	| { kind: "action"; input: unknown; traced: boolean }
+	| { kind: "query"; input: unknown }
 	| ResourceCall
 	| { kind: "activeSessions" }
 );

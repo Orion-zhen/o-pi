@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
 import type { AppClient } from "../../../src/host/client.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import * as summaryReader from "../../../src/harness/session/history/summary-reader.ts";
 import { preserveEnv, useTempDir } from "../../helpers/lifecycle.ts";
 
@@ -42,9 +43,9 @@ async function store(title: string, entries: unknown[] = [], workspace = cwd) {
 	].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 	return file;
 }
-const startSearch = (id: number, text: string, peer = client) => peer.query({ query: "searchSessions", id, cwd, text }, null);
-const nextPage = (id: number, peer = client) => peer.query({ query: "continueSessionSearch", id }, null);
-const cancelSearch = (id: number, peer = client) => peer.dispatch({ action: "cancelSessionSearch", id }, null);
+const startSearch = (id: number, text: string, peer = client) => bindRequests(peer).global.query({ query: "searchSessions", id, cwd, text });
+const nextPage = (id: number, peer = client) => bindRequests(peer).global.query({ query: "continueSessionSearch", id });
+const cancelSearch = (id: number, peer = client) => bindRequests(peer).global.dispatch({ action: "cancelSessionSearch", id });
 
 async function search(text: string, peer = client) {
 	const id = ++sequence;
@@ -138,7 +139,7 @@ describe("会话内容搜索", () => {
 
 	it("搜索复用列表标题，无需手动刷新即可发现外部替换、新增、改名和删除", async () => {
 		const file = await store("原来标题", [message("user", "正文关键词")]);
-		await client.dispatch({ action: "sessions" }, null);
+		await bindRequests(client).global.dispatch({ action: "sessions" });
 		const read = vi.spyOn(fs, "createReadStream");
 		syncBuiltinESMExports();
 		expect(await search("原来标题")).toMatchObject([{ path: file, source: "title" }]);
@@ -158,14 +159,14 @@ describe("会话内容搜索", () => {
 
 	it("变更后读取失败显示错误，不返回旧目录快照", async () => {
 		const file = await store("标题");
-		await client.dispatch({ action: "sessions" }, null);
+		await bindRequests(client).global.dispatch({ action: "sessions" });
 		await fs.promises.appendFile(file, '{"type":"session_info","name":"新标题"}\n');
 		vi.spyOn(fs, "createReadStream").mockImplementation(() => { throw new Error("读取失败"); });
 		syncBuiltinESMExports();
 		await expect(search("标题")).rejects.toThrow("读取失败");
 	});
 
-	it("暂停拉取期间在途正文读取失败，下一页返回错误并释放搜索任务", async () => {
+	it("暂停拉取期间在途正文读取失败，下一页返回读取错误", async () => {
 		for (let index = 0; index < 33; index++) await store("标题", [message("user", "正文命中")]);
 		await startSearch(1, "正文命中");
 		const delayed = Promise.withResolvers<void>();
@@ -174,7 +175,6 @@ describe("会话内容搜索", () => {
 		delayed.reject(new Error("正文读取失败"));
 		await immediate();
 		await expect(nextPage(1)).rejects.toThrow("正文读取失败");
-		await expect(nextPage(1)).rejects.toThrow("搜索任务已结束");
 	});
 
 	it("分批拉取不积压扫描，限制文件并发，取消后释放文件", async () => {

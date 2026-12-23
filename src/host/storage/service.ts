@@ -1,6 +1,6 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import type { StorageEntry, StorageGroup, StorageSnapshot, StorageSourceId } from "../../protocol/storage.ts";
+import type { StorageEntry, StorageGroup, StorageSourceId } from "../../protocol/storage.ts";
 import { storagePathInUse } from "../../harness/platform/storage/active.ts";
 import { within } from "../../harness/platform/storage/paths.ts";
 import { inspectStorageTree, missingStorage, removeStorageTree, verifyStorageTree, type StorageTree, type StorageVersion } from "../../harness/platform/storage/tree.ts";
@@ -30,7 +30,7 @@ export class HostStorage {
 		return null;
 	}
 
-	async read(): Promise<StorageSnapshot> {
+	async read(): Promise<StorageGroup[]> {
 		const next = new Map<string, StoredEntry>();
 		const groups: StorageGroup[] = [];
 		const { signal } = this;
@@ -65,7 +65,7 @@ export class HostStorage {
 		}
 		signal.throwIfAborted();
 		this.entries = next;
-		return { groups };
+		return groups;
 	}
 
 	private async verify(record: StoredEntry): Promise<StorageTree> {

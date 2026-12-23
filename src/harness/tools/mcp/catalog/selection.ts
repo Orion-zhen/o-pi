@@ -7,7 +7,10 @@ import type { SessionEntry } from "../../../session/history/types.ts";
 import type { ToolSelectionItem } from "../../defaults/types.ts";
 import { isIndirectExposure } from "../../discovery/search.ts";
 
-type SelectionItem = ToolSelectionItem & { mcp: true; mcpServer?: { name: string; tool: string; exposure: McpExposure } };
+export type McpToolSelectionItem = ToolSelectionItem & {
+	mcp: true;
+	mcpServer?: { name: string; tool: string; exposure: McpExposure };
+};
 type Owner = { server: StartedServer; tool: string; exposure: McpExposure };
 type Choice = { definition: McpDefinition; owner: Owner | undefined };
 
@@ -46,7 +49,7 @@ export class McpToolSelection {
 		}
 	}
 
-	list(active: ReadonlySet<string>): SelectionItem[] {
+	list(active: ReadonlySet<string>): McpToolSelectionItem[] {
 		return [...this.tools.values()].filter(tool => tool.definition.exposure !== "hidden").map(tool => {
 			const { definition: { name, description, exposure }, owner } = tool;
 			return {

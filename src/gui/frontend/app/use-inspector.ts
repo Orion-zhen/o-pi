@@ -71,8 +71,9 @@ export function useInspector(session: SessionState | null, workbench: WorkbenchV
 	useEffect(() => {
 		if (!connected) return;
 		const observe = () => {
-			const visible = document.visibilityState === "visible";
-			void send({ action: "observe", visible, ...(visible && report && { report }) }).catch(setError);
+			void send(document.visibilityState === "visible"
+				? { action: "observe", visible: true, ...(report && { report }) }
+				: { action: "observe", visible: false }).catch(setError);
 		};
 		observe();
 		document.addEventListener("visibilitychange", observe);

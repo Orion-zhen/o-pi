@@ -17,9 +17,9 @@ async function replayDesktop(page: Page, snapshot: ReturnType<typeof sessionSnap
 function codeConversation() {
 	const snapshot = sessionSnapshot();
 	snapshot.entries = [
-		{ type: "message", id: "a", parentId: null, timestamp: new Date(1).toISOString(), label: undefined,
+		{ id: "a", parentId: null, timestamp: new Date(1).toISOString(), label: undefined,
 			messages: [{ role: "user", content: "显示代码", timestamp: 1 }] },
-		{ type: "message", id: "b", parentId: "a", timestamp: new Date(2).toISOString(), label: undefined,
+		{ id: "b", parentId: "a", timestamp: new Date(2).toISOString(), label: undefined,
 			messages: [assistant([{ type: "text", text: "```ts\nconst value = 1;\n```" }], "stop")] },
 	];
 	snapshot.leafId = "b";
@@ -88,7 +88,7 @@ test("从会话树定位后可以直接逐条浏览，F6 恢复上次浏览的�
 test("仅有隐藏消息时 Tab 不在空时间线停留，F6 仍能进入对话标题", async ({ page }, info) => {
 	test.skip(info.project.name !== "desktop");
 	const snapshot = sessionSnapshot();
-	snapshot.entries = [{ type: "custom_message", id: "internal", parentId: null, timestamp: new Date(1).toISOString(), label: undefined,
+	snapshot.entries = [{ id: "internal", parentId: null, timestamp: new Date(1).toISOString(), label: undefined,
 		messages: [{ role: "custom", view: "raw", customType: "internal", content: "hidden", display: false, timestamp: 1 }] }];
 	snapshot.leafId = "internal";
 	snapshot.contextEntryIds = ["internal"];

@@ -5,7 +5,7 @@ import type { Workbench } from "../workbench/workbench.ts";
 import { imagePreview } from "./image-preview.ts";
 
 async function renderImage(ui: Workbench, { imageId, mimeType }: MessageImage, width: number) {
-	let data = await ui.client.query({ query: "image", id: imageId }, ui.sessionId);
+	let data = await ui.query({ query: "image", id: imageId });
 	const height = 14;
 	if (getCapabilities().images !== "kitty") return imagePreview(Buffer.from(data, "base64"), width, height);
 	if (mimeType !== "image/png") {

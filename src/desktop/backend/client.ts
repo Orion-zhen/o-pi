@@ -42,15 +42,14 @@ export class BackendClient {
 		}
 	}
 
-	action(value: unknown, sessionId: unknown, submittedAt?: number): Promise<unknown> {
+	action(input: unknown, submittedAt?: number): Promise<unknown> {
 		const id = this.nextId++;
-		const input = { value, sessionId };
 		const traced = this.diagnostics.request(String(id), input, submittedAt);
 		return this.request({ kind: "action", id, input, traced });
 	}
 
-	query(value: unknown, sessionId: unknown): Promise<unknown> {
-		return this.request({ kind: "query", id: this.nextId++, input: { value, sessionId } });
+	query(input: unknown): Promise<unknown> {
+		return this.request({ kind: "query", id: this.nextId++, input });
 	}
 
 	exportSession(sessionId: unknown, format: unknown): Promise<ClientQueryResults["export"]> {

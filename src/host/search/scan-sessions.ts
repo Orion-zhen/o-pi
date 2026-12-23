@@ -1,6 +1,6 @@
 import { availableParallelism } from "node:os";
 import type { SessionSearchHit, SessionSearchPage } from "../../protocol/session-search.ts";
-import { compileSearchTerms } from "../../protocol/match-search-terms.ts";
+import type { SearchMatcher } from "../../harness/session/history/match-search-terms.ts";
 import { readSessionFile } from "../../harness/session/history/summary-reader.ts";
 import { readSessionIndex, sessionSummaries, type SessionSummaryCache } from "../../harness/session/history/catalog.ts";
 
@@ -8,7 +8,7 @@ type SearchBatch = Omit<SessionSearchPage, "done">;
 const concurrency = Math.max(4, Math.min(8, Math.floor(availableParallelism() / 2)));
 const batchSize = 32;
 
-async function searchFile(file: string, match: ReturnType<typeof compileSearchTerms>, signal: AbortSignal): Promise<SessionSearchHit | undefined> {
+async function searchFile(file: string, match: SearchMatcher, signal: AbortSignal): Promise<SessionSearchHit | undefined> {
 	let hit: SessionSearchHit | undefined;
 	try {
 		await readSessionFile(file, entry => {
@@ -46,8 +46,7 @@ export class SessionSearch {
 		finally { this.active--; this.waiting.values().next().value?.(); }
 	}
 
-	async *search(cwd: string, text: string, signal: AbortSignal): AsyncGenerator<SearchBatch, SearchBatch> {
-		const match = compileSearchTerms(text);
+	async *search(cwd: string, match: SearchMatcher, signal: AbortSignal): AsyncGenerator<SearchBatch, SearchBatch> {
 		const sessions = sessionSummaries(await readSessionIndex([cwd], signal, {
 			cache: this.summaries,
 			read: (file, reader) => this.read(() => readSessionFile(file, reader, signal), signal),

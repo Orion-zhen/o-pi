@@ -263,7 +263,7 @@ export class InteractiveSession {
 		const { session } = this.runtime;
 		switch (action.action) {
 			case "navigate": {
-				const text = await session.recovery.navigateTree(action.entryId, action);
+				const text = await session.recovery.navigateTree(action.entryId, action.summary);
 				if (text) this.handlers.editor(text, "replace");
 				return;
 			}

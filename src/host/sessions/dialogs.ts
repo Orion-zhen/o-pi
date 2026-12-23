@@ -173,7 +173,7 @@ export class SessionDialogs {
 	context(): SessionUI {
 		return {
 			select: (title, options, opts) => this.ask({ kind: "select", title, options: options.map((value) => ({ label: value, value })) }, opts),
-			input: (title, placeholder, opts) => this.ask({ kind: "input", title, placeholder, initial: "" }, opts),
+			input: (title, placeholder, opts) => this.ask({ kind: "input", title, placeholder }, opts),
 			notify: (message, type) => this.notify(message, type),
 		};
 	}
