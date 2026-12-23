@@ -3,7 +3,7 @@ import { StringDecoder } from "node:string_decoder";
 import { resolve as resolvePath } from "node:path";
 import { getAgentDir } from "../../../platform/storage/agent-paths.ts";
 import type { ChildEvent, ChildFrame, ChildTask } from "./protocol.ts";
-import { hostServices, type AgentProcess } from "../../../platform/process/host-services.ts";
+import { hostServices, type HostServices } from "../../../platform/process/host-services.ts";
 import { childInvocation } from "../../../platform/process/invocation.ts";
 import type { ModelUsage } from "../../../observability/stats/background-usage.ts";
 import { openChildChannel, type AskSubagentApproval } from "./channel.ts";
@@ -19,16 +19,17 @@ export interface ProcessRunOptions {
 	onEvent: (event: ChildEvent) => void;
 }
 
-function spawnAgent(cwd: string, env: NodeJS.ProcessEnv): AgentProcess {
-	if (hostServices) return hostServices.spawnAgent(cwd, env);
-	const invocation = childInvocation([]);
-	return spawn(invocation.command, invocation.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+function localAgentSpawner(): HostServices["spawnAgent"] {
+	const { command, args } = childInvocation([]);
+	return (cwd, env) => spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 }
 
 export async function runAgentProcess(timeoutMs: number, cwd: string, task: ChildTask, options: ProcessRunOptions, inherit: readonly string[] = []): Promise<ProcessRunResult> {
 	const { signal, pause, askApproval, onUpdate, onUsage, onEvent } = options;
 	signal.throwIfAborted();
 	if (pause.aborted) return;
+	// 先确定启动方式，嵌入式运行时不能启动子进程，也不应为它监听端口。
+	const spawnAgent = hostServices?.spawnAgent ?? localAgentSpawner();
 	await using channel = await openChildChannel(task, askApproval, signal, pause);
 	signal.throwIfAborted();
 	if (pause.aborted) return;

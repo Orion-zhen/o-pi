@@ -58,6 +58,8 @@ Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scr
 
 APK 声明 `android.permission.INTERNET`，由 `:engine` 中的 Node 请求模型服务。在「菜单 → 设置 → 模型服务」中添加服务和模型，保存后回到菜单点击「重载资源」。从输入框选择模型并发送消息。生成期间点击「暂停」，再点「停止」可立即中断。模型配置、凭据和会话保存在手机应用的私有目录，不读取电脑上的 `~/.pi`。
 
+工作区文件沿用[现有审批规则](../harness/tools/approval.md)，普通文件写入默认允许。如需确认 `write`，在「设置 → 权限审批 → 默认权限」将「写入文件」改为「询问」并保存。审批时先核对目标路径和正文，再选择「拒绝」或「允许一次」。对话结束后，从「菜单 → 文件」打开已写入的文本。`edit` 由「编辑文件」单独控制。
+
 使用系统 JDK、Gradle、CMake、Ninja 和 Bun。`./gradlew` 直接调用 `PATH` 中的 `gradle`，未设置 `ANDROID_HOME` 时使用 Arch Linux 的 `/opt/android-sdk`。构建选取 SDK 内已安装的最新正式版 Platform、Build Tools 和 NDK，不下载 Gradle 发行包或 SDK 组件。`compileSdk` 跟随 Platform，`targetSdk` 取其主 API 级别，手机最低 API 为 26。Gradle 从 Maven 解析最新正式版 Android Gradle 插件和 AndroidX 依赖。
 
 安装 [nodejs-mobile Android full](https://github.com/digidem/nodejs-mobile/releases/latest)，保留同一发行包的 `include/node` 和 `bin/arm64-v8a/libnode.so`。可用 `NODEJS_MOBILE_DIR` 指定安装根目录，否则依次查找 `/opt/nodejs-mobile-android`、`/usr/share/nodejs-mobile-android` 和 `~/.local/share/nodejs-mobile-android`。
@@ -105,7 +107,13 @@ bun run test tests/android/engine.test.ts
 bun run test:android
 ```
 
-`test:android` 安装独立包 `dev.opi.android.conversation` 及其仪器测试包。脚本用 `adb reverse` 将手机的临时端口转发到电脑回环地址上的模拟模型服务。GUI 和引擎仍走应用内通道。测试关闭更新检查和模型自动重试，以便核对每次发送对应的请求数。它通过共享设置表单配置测试模型，验证中文流式回复、停止、断线错误和恢复后发送。随后脚本强制停止测试包，再从会话列表打开历史并继续对话。脚本退出时移除本次转发并卸载本次安装的测试包及其数据。无需真实密钥，不启动前台 Activity。
+`test:android` 安装独立包 `dev.opi.android.conversation` 及其仪器测试包。脚本用 `adb reverse` 将手机的临时端口转发到电脑回环地址上的模拟模型服务。GUI 和引擎仍走应用内通道。测试关闭更新检查和模型自动重试，核对每次发送和工具调用对应的请求。脚本退出时移除本次转发并卸载本次安装的测试包及其数据。无需真实密钥，不启动前台 Activity。
+
+三个阶段共用测试包的私有目录。脚本在相邻阶段之间强制停止测试包：
+
+1. 通过共享设置表单配置模型和写入审批，验证中文流式回复、停止、断线错误和恢复后发送。
+2. 从历史列表打开先前的会话，继续对话并核对发给模型的上下文。
+3. 在没有 Bash 的设备上验证工具错误。模拟模型收到从 `输入.txt` 读出的随机标记后请求写入 `结果.txt`。拒绝后文件不存在。再次请求并允许一次后，测试统计目标文件的写入次数，验证文件树自动刷新，并逐字比较预览和磁盘正文。
 
 ## 前端分块
 
