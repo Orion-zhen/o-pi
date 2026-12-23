@@ -214,22 +214,25 @@ test.describe("浏览器交互", () => {
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	});
 
-	test("会话图片通过引用按需加载，刷新后仍可显示", async ({ gui: { page } }) => {
-		await page.locator('.composer input[type="file"]').setInputFiles({
-			name: "pixel.png", mimeType: "image/png", buffer: createCanvas(2, 2).toBuffer("image/png"),
-		});
-		await expect(page.locator(".attachment-previews img")).toHaveCount(1);
+	test("一次发送九张图片，刷新后仍可按需加载", async ({ gui: { page } }) => {
+		const images = Array.from({ length: 9 }, (_, i) => ({
+			name: `image-${i}.png`, mimeType: "image/png", buffer: createCanvas(i + 1, 2).toBuffer("image/png"),
+		}));
+		await page.getByLabel("上传附件", { exact: true }).setInputFiles(images);
+		await expect(page.locator(".attachment-previews img")).toHaveCount(images.length);
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("验证图片正文");
 		await editor.press("ControlOrMeta+Enter");
-		const image = page.locator(".message.user .attachment");
-		await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
-		await image.scrollIntoViewIfNeeded();
-		await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(2);
+		const attachments = page.locator(".message.user .attachment");
+		async function checkImages() {
+			await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
+			await expect(attachments).toHaveCount(images.length);
+			await attachments.last().scrollIntoViewIfNeeded();
+			await expect.poll(() => attachments.last().evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(images.length);
+		}
+		await checkImages();
 		await page.reload();
-		await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
-		await image.scrollIntoViewIfNeeded();
-		await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(2);
+		await checkImages();
 	});
 
 	test("运行时引导、跟进队列和停止", async ({ gui: { page } }) => {

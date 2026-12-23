@@ -13,9 +13,7 @@ import { ServiceConnectionBadge } from "./service-connection-badge.tsx";
 import { useServiceCatalog, type CatalogSession, type ServiceCatalogState } from "./use-service-catalog.ts";
 
 interface FormProps {
-	id: string;
-	config: DraftProvider;
-	view: ServiceView;
+	service: ServiceView;
 	disabled: boolean;
 	apis: ModelServicesDocument["apis"];
 	change: ChangeConfig;
@@ -25,12 +23,13 @@ export function ServiceItem({ open, setOpen, savedConfig, session, ...form }: Fo
 	savedConfig: DraftProvider | undefined;
 	session: CatalogSession | null;
 }) {
-	const { id, config, disabled, change } = form;
-	const catalog = useServiceCatalog({ id, session, savedConfig, config, models: form.view.models, disabled: disabled || form.view.missing });
+	const { service, disabled, change } = form;
+	const { id, config, view } = service;
+	const catalog = useServiceCatalog({ service, session, savedConfig, disabled });
 	const name = config.name || id;
 	const address = config.baseUrl && URL.canParse(config.baseUrl) ? new URL(config.baseUrl).host : "";
 	return <ServiceEntry kind="服务" id={id} open={open} setOpen={setOpen}
-		collapsedError={form.view.error}
+		collapsedError={view.error}
 		summary={<>
 			<strong className="service-summary-line">{name}{name !== id && <span>{id}</span>}</strong>
 			<span className="service-summary-line">
@@ -44,10 +43,10 @@ export function ServiceItem({ open, setOpen, savedConfig, session, ...form }: Fo
 	</ServiceEntry>;
 }
 
-function ServiceForm({ id, config, apis, disabled, catalog, change, view }: FormProps & { catalog: ServiceCatalogState }) {
+function ServiceForm(props: FormProps & { catalog: ServiceCatalogState }) {
+	const { service: { id, config, view }, apis, disabled, catalog, change } = props;
 	const field = serviceFields(config, providerDefaults(id), disabled, change);
-	const { compat: settings, models } = view;
-	const compat = { settings, disabled, change };
+	const compat = { settings: view.compat, disabled, change };
 	return <div className="service-form">
 		{view.missing && <Feedback message={view.error} tone="error" />}
 		{catalog.reloadRequired && <span role="status" className="service-tag">待重载</span>}
@@ -59,12 +58,12 @@ function ServiceForm({ id, config, apis, disabled, catalog, change, view }: Form
 			<ServiceThinkingFormat {...compat} />
 		</div>
 		<ServiceCompat {...compat} />
-		{models.some(model => model.type === "classifier" && model.systemOne) && <Disclosure className="service-disclosure" summary="分类兼容" lazy><div className="settings-fields">
+		{view.models.some(model => model.type === "classifier" && model.systemOne) && <Disclosure className="service-disclosure" summary="分类兼容" lazy><div className="settings-fields">
 			<ClassifierCompat own={config.compat} disabled={disabled} change={change} />
 		</div></Disclosure>}
 		<Disclosure className="service-disclosure" summary="请求设置" lazy><div className="settings-fields">
 			<ServiceBoolean label="强制 Bearer 认证" {...field("authHeader")} />
 		</div></Disclosure>
-		<ServiceModels models={models} apis={apis} provider={config} catalog={catalog} disabled={disabled} change={change} />
+		<ServiceModels {...props} />
 	</div>;
 }

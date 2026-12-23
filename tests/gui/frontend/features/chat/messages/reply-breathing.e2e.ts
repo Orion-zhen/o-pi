@@ -9,9 +9,19 @@ let model: Awaited<ReturnType<typeof startModelServer>>;
 let respond: (request: ModelRequest) => Promise<ModelResponse>;
 
 async function animationStates(target: Locator) {
-	return target.evaluate((element) => element.getAnimations({ subtree: true })
+	return target.evaluate((element) => [...new Set(element.getAnimations({ subtree: true })
 		.filter((animation) => animation instanceof CSSAnimation && animation.animationName.startsWith("reply-"))
-		.map((animation) => animation.playState));
+		.map((animation) => animation.playState))]);
+}
+
+async function pausedShape(indicator: Locator) {
+	await expect.poll(() => animationStates(indicator)).toEqual(["paused"]);
+	const shape = indicator.locator("path");
+	await shape.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+	const path = await shape.getAttribute("d");
+	await indicator.page().waitForTimeout(250);
+	expect(await shape.getAttribute("d")).toBe(path);
+	return path;
 }
 
 test.beforeEach(async ({ workspace: { agentDir, cwd } }) => {
@@ -31,8 +41,6 @@ for (const text of ["", "先检查文件。"])
 		await page.getByRole("button", { name: "发送", exact: true }).click();
 		const indicator = page.getByRole("status", { name: "正在处理", exact: true });
 		await expect(indicator).toBeVisible();
-		const original = await indicator.elementHandle();
-		if (!original) throw new Error("缺少活动标记");
 		const shape = indicator.locator("path");
 		const initial = await shape.getAttribute("d");
 		await expect.poll(() => shape.getAttribute("d")).not.toBe(initial);
@@ -56,7 +64,6 @@ for (const text of ["", "先检查文件。"])
 		}
 		await indicator.scrollIntoViewIfNeeded();
 		await expect(indicator).toBeVisible();
-		expect(await original.evaluate((element) => element.isConnected)).toBe(true);
 		const afterTool = await shape.getAttribute("d");
 		await expect.poll(() => shape.getAttribute("d")).not.toBe(afterTool);
 		answer.resolve({ text: "读取完成" });
@@ -83,20 +90,15 @@ test("滚出视口暂停过程动画，返回后恢复且扫光不作用于回�
 		await page.getByRole("textbox", { name: "消息", exact: true }).fill("用于滚动检查的历史内容。\n\n".repeat(80));
 		await page.getByRole("button", { name: "发送", exact: true }).click();
 		const indicator = page.getByRole("status", { name: "正在处理", exact: true });
-		await expect.poll(() => animationStates(indicator)).toEqual(["running", "running", "running"]);
+		await expect.poll(() => animationStates(indicator)).toEqual(["running"]);
 		const reader = page.locator(".transcript");
 		await reader.evaluate((element) => { element.scrollTop = 0; });
 		await expect(indicator).not.toBeInViewport();
-		await expect.poll(() => animationStates(indicator)).toEqual(["paused", "paused", "paused"]);
-		const shape = indicator.locator("path");
-		await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-		const pausedPath = await shape.getAttribute("d");
-		await page.waitForTimeout(250);
-		expect(await shape.getAttribute("d")).toBe(pausedPath);
+		const pausedPath = await pausedShape(indicator);
 		await page.getByRole("button", { name: "回到最新", exact: true }).click();
 		await expect(indicator).toBeInViewport();
-		await expect.poll(() => animationStates(indicator)).toEqual(["running", "running", "running"]);
-		await expect.poll(() => shape.getAttribute("d")).not.toBe(pausedPath);
+		await expect.poll(() => animationStates(indicator)).toEqual(["running"]);
+		await expect.poll(() => indicator.locator("path").getAttribute("d")).not.toBe(pausedPath);
 		const animations = await page.locator('.assistant-reply[data-state="running"]').evaluate((element) => element.getAnimations({ subtree: true })
 			.filter((animation): animation is CSSAnimation => animation instanceof CSSAnimation && animation.animationName.startsWith("reply-"))
 			.map((animation) => ({ name: animation.animationName, start: animation.startTime,
@@ -113,24 +115,19 @@ test("页面隐藏时暂停，重新显示后恢复过程动画", async ({ gui: 
 		await page.getByRole("textbox", { name: "消息", exact: true }).fill("等待检查页面可见性");
 		await page.getByRole("button", { name: "发送", exact: true }).click();
 		const indicator = page.getByRole("status", { name: "正在处理", exact: true });
-		await expect.poll(() => animationStates(indicator)).toEqual(["running", "running", "running"]);
+		await expect.poll(() => animationStates(indicator)).toEqual(["running"]);
 		// 无头浏览器不切换系统窗口，在文档边界模拟后台标签页通知。
 		await page.evaluate(() => {
 			Object.defineProperty(document, "hidden", { configurable: true, value: true });
 			document.dispatchEvent(new Event("visibilitychange"));
 		});
-		await expect.poll(() => animationStates(indicator)).toEqual(["paused", "paused", "paused"]);
-		const shape = indicator.locator("path");
-		await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-		const pausedPath = await shape.getAttribute("d");
-		await page.waitForTimeout(250);
-		expect(await shape.getAttribute("d")).toBe(pausedPath);
+		const pausedPath = await pausedShape(indicator);
 		await page.evaluate(() => {
 			Reflect.deleteProperty(document, "hidden");
 			document.dispatchEvent(new Event("visibilitychange"));
 		});
-		await expect.poll(() => animationStates(indicator)).toEqual(["running", "running", "running"]);
-		await expect.poll(() => shape.getAttribute("d")).not.toBe(pausedPath);
+		await expect.poll(() => animationStates(indicator)).toEqual(["running"]);
+		await expect.poll(() => indicator.locator("path").getAttribute("d")).not.toBe(pausedPath);
 	} finally { answer.resolve({ text: "检查完成" }); }
 });
 

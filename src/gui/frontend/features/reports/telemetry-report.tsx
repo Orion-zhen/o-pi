@@ -2,7 +2,7 @@ import type { AdoptionWindowStatistics, CandidateRankingReport, EditReport, Grep
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { AnimatedNumber } from "@/ui/motion/animated-number.tsx";
-import { Bar, changingText, Facts, Group, Metrics, number, percent, ReportData, ReportStamp, Section } from "./shared.tsx";
+import { Bar, changingText, Facts, Group, Metrics, number, percent, ReportData, ReportStamp, Section, useReportTime } from "./shared.tsx";
 import { Stack } from "./charts.tsx";
 import { Distribution, ratePercent, rateText, ToolComparison } from "./tool-comparison.tsx";
 
@@ -120,6 +120,7 @@ function EditDetails({ edit }: { edit: EditReport }) {
 
 export function TelemetryReport({ value }: { value: LiveTelemetryReport }) {
 	const { report } = value;
+	const time = useReportTime();
 	const { inventory, tools, edit, metadata } = report;
 	const errors = tools.reduce((sum, tool) => sum + tool.error_rate.numerator, 0);
 	const successRate = inventory.calls ? (inventory.calls - errors) / inventory.calls * 100 : undefined;
@@ -143,6 +144,6 @@ export function TelemetryReport({ value }: { value: LiveTelemetryReport }) {
 				["已解析记录", number(metadata.parsed_records)],
 			]} /></Section>
 		</Group>
-		<ReportStamp at={metadata.generated_at} />
+		<ReportStamp at={metadata.generated_at} time={time} />
 	</div>;
 }

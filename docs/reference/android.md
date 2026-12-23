@@ -9,7 +9,7 @@
 `engine.file(request)` 返回媒体响应。`system(event)` 将任务状态、审批和完成提醒交给服务。任务事件的 `awake` 表示配置允许保持唤醒且至少有一个任务正在执行。服务仅在前台运行时持有唤醒锁，使用 `engine.stop(sessionId)` 中断指定会话。
 
 - 请求：`{ kind: "action" | "query", id, value: { sessionId, value } }`。`id` 是正整数，全局请求的 `sessionId` 为 `null`。按 `id` 匹配 `result` 或 `error`，不要依赖返回顺序。
-- 事件：`{ kind: "delivery", value: GuiDelivery }`。沿用 GUI 的 `ack`、`observe`、`attention` 控制消息。处理完一批帧后确认最后一个帧 ID，否则发送窗口满后会暂停推送。
+- 事件：`{ kind: "delivery", value: GuiFrame }`。沿用 GUI 的 `ack`、`observe`、`attention` 控制消息。处理完一批帧后确认最后一个帧 ID，否则发送窗口满后会暂停推送。
 - 页面离开或被替换时，宿主调用 `page.close()` 并关闭消息通道。引擎保留 `AppHost` 和当前会话。每次连接使用新的 `GuiReceiver`，首帧从 ID 1 开始，包含 `client` 握手和当前完整状态。旧请求继续执行，但结果不会发给新页面。
 
 ## ARM64 宿主

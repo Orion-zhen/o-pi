@@ -20,6 +20,7 @@ export function WorkspaceOptionsList({ cwd, workspaces, activity, rootLabel, fil
 	filter: string; remote: boolean; restore: boolean; disabled: boolean;
 	select(path: string): void; remove(path: string): void;
 }) {
+	const android = window.opiAndroid;
 	const states = useMemo(() => workspaceActivities(activity), [activity]);
 	const options = useMemo(() => workspaces.map(workspace => ({ ...workspace, target: remoteLocation(workspace.path) })), [workspaces]);
 	const query = filter.toLocaleLowerCase();
@@ -35,9 +36,9 @@ export function WorkspaceOptionsList({ cwd, workspaces, activity, rootLabel, fil
 					exit={{ height: 0, paddingBottom: 0 }} transition={listDepth.transition} style={{ minWidth: 0, overflow: "clip" }}>
 					<Fade animate={{ ...fade.animate, ...listDepth.visible }} exit={listDeparture} className="workspace-option-row overlay-list-row">
 						<Hint content={path}><Button role="option" aria-label={path} aria-selected={path === cwd} variant="ghost"
-							onContextMenu={window.opiAndroid && !restore && !target && exists !== false ? event => {
+							onContextMenu={android && !restore && !target && exists !== false ? event => {
 								event.preventDefault();
-								androidRequest({ kind: "pin", path });
+								androidRequest(android, { kind: "pin", path });
 							} : undefined}
 							disabled={disabled || restore && exists === false} aria-description={status} onClick={() => select(path)}>
 							<span className="workspace-option-label"><bdi dir="ltr" className="workspace-option-path">{home

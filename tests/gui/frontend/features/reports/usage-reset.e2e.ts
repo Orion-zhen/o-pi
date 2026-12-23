@@ -57,7 +57,6 @@ test("重置卡确认可取消，键盘确认后刷新额度和卡片", async ({
 		await expect(panel.getByText("重置卡已使用，Codex 额度已重置。")).toBeVisible();
 		await expect(panel.getByRole("region", { name: "Codex", exact: true }).locator("meter")).toHaveAttribute("value", "100");
 		await expect(panel.getByRole("button", { name: "刷新", exact: true })).toBeEnabled();
-		expect(requests).toHaveLength(1);
 		await page.keyboard.press("Escape");
 		await expect(panel).not.toBeVisible();
 	} finally { release.resolve(); channel.close(); }

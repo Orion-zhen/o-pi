@@ -52,7 +52,7 @@ export function ComposerToolbar({ compact, more, gui, session: { snapshot, view 
 	const context = <ContextUsage snapshot={snapshot} inMenu={compact} />;
 	return <motion.div className="composer-bottom" ref={watchToolbarLayout} layout="position" layoutDependency={compact} transition={settle}>
 		<Toolbar.Root className="composer-actions" aria-label="消息工具">
-			<ToolbarIconButton label="附件" onClick={() => window.opiAndroid ? androidRequest({ kind: "attach" }) : upload.current?.click()}>
+			<ToolbarIconButton label="附件" onClick={() => window.opiAndroid ? androidRequest(window.opiAndroid, { kind: "attach" }) : upload.current?.click()}>
 				<Paperclip />
 			</ToolbarIconButton>
 			<input ref={upload} className="hidden" aria-label="上传附件" type="file" multiple onChange={(event) => {

@@ -102,7 +102,7 @@ test("端口被占用时报告启动失败，桌面会话仍可执行", async ({
 		if (!runningApp) throw new Error("缺少桌面应用");
 		await expect.poll(() => runningApp.evaluate(() => process.env.OPI_TEST_WEB_WARNING)).toContain("EADDRINUSE");
 		await prompt(desktop, "!printf desktop-still-usable");
-		await expect(desktop.locator(".message.bashExecution").last()).toContainText("desktop-still-usable");
+		await expect(desktop.getByLabel("输出", { exact: true }).last()).toContainText("desktop-still-usable");
 		await stopDesktop();
 	} finally { await new Promise<void>((resolve, reject) => listener.close((error) => error ? reject(error) : resolve())); }
 });
@@ -117,16 +117,16 @@ test("双端共享运行输出和选择对话框，浏览器刷新不停止任�
 		.toBe(await desktop.evaluate(() => sessionStorage.getItem("opi.session")));
 	expect(await remote.evaluate(() => typeof window.opi)).toBe("undefined");
 	const running = prompt(desktop, "!printf desktop-running; sleep 30");
-	await expect(remote.locator(".live-output")).toContainText("desktop-running");
+	await expect(remote.getByLabel("输出", { exact: true })).toContainText("desktop-running");
 	await remote.reload();
-	await expect(remote.locator(".live-output")).toContainText("desktop-running");
+	await expect(remote.getByLabel("输出", { exact: true })).toContainText("desktop-running");
 	await remote.getByRole("button", { name: "停止", exact: true }).click();
 	await running;
-	await expect(desktop.locator(".live-output")).toHaveCount(0);
+	await expect(desktop.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
 	const editor = remote.getByRole("textbox", { name: "消息", exact: true });
 	await editor.fill("!printf browser-finished");
 	await editor.press("ControlOrMeta+Enter");
-	await expect(desktop.locator(".message.bashExecution").last()).toContainText("browser-finished");
+	await expect(desktop.getByLabel("输出", { exact: true }).last()).toContainText("browser-finished");
 	await expect(remote.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
 	const confirmation = prompt(desktop, "/mcp reconnect");
 	await expect(desktop.getByRole("dialog", { name: "MCP server", exact: true })).toBeVisible();

@@ -14,8 +14,7 @@ export function StorageConfirmation({ value, busy, disabled, close, confirm, res
 	const cancel = useRef<HTMLButtonElement>(null);
 	return <Dialog open onOpenChange={(open) => { if (!open && !busy) close(); }}>
 		<DialogContent className="storage-confirmation" onOpenAutoFocus={(event) => { event.preventDefault(); cancel.current?.focus(); }}
-			onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
-			onEscapeKeyDown={(event) => { if (busy) event.preventDefault(); }} onInteractOutside={(event) => { if (busy) event.preventDefault(); }}>
+			onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
 			<DialogHeader><DialogTitle>删除{value.group.title}？</DialogTitle>
 				<DialogDescription>{value.entries.length} 个条目，共 {storageBytes(storageTotal(value.entries))}。删除后无法恢复。</DialogDescription>
 			</DialogHeader>

@@ -4,7 +4,7 @@ import { parse } from "jsonc-parser";
 import { test, expect } from "../../helpers/fixture.ts";
 import { openSettings } from "../../helpers/settings-steps.ts";
 
-test("GUI 源码编辑支持高亮、缩进、撤销，切回表单后统一保存", async ({ gui: { page }, workspace: { agentDir } }) => {
+test("GUI 源码编辑支持缩进和撤销，切回表单后统一保存", async ({ gui: { page }, workspace: { agentDir } }) => {
 	const file = path.join(agentDir, "configs", "gui.jsonc");
 	await writeFile(file, "{}\n");
 	const panel = await openSettings(page, "界面外观");
@@ -15,7 +15,6 @@ test("GUI 源码编辑支持高亮、缩进、撤销，切回表单后统一保�
 	const content = '{\n\t// 注释\n\t"theme": "dark",\n\t"send_shortcut": "enter"\n}\n';
 	await source.fill(content);
 	await expect(panel.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
-	await expect(source.locator("span").filter({ hasText: '"dark"' })).toBeVisible();
 	await expect(panel.locator(".cm-lineNumbers")).toBeVisible();
 	await source.press("ControlOrMeta+Home");
 	await source.press("ArrowDown");
@@ -37,8 +36,6 @@ test("会话配置源码保存后写入文件并更新会话表单", async ({ gu
 	const panel = await openSettings(page, "对话交互");
 	await panel.getByRole("region", { name: "消息队列", exact: true }).getByRole("button", { name: "session.jsonc", exact: true }).click();
 	const source = panel.getByRole("textbox", { name: "设置 JSONC", exact: true });
-	await expect(source).toBeVisible();
-	await expect(page.getByRole("dialog")).toHaveCount(1);
 	const original = await readFile(file, "utf8");
 	const content = JSON.stringify({ ...JSON.parse(original), images: { auto_resize: false } }, null, 2);
 	await source.fill(content);

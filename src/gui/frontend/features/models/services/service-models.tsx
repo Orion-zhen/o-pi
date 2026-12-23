@@ -5,8 +5,8 @@ import { LoaderCircle, RefreshCw } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { AnimatePresence } from "motion/react";
 import type { ServiceCatalogState } from "./use-service-catalog.ts";
-import { modelTypePatch, type DraftDefinition, type DraftProvider } from "./model-settings.ts";
-import type { ConfiguredModel } from "./settings-view.ts";
+import { modelTypePatch, type DraftDefinition } from "./model-settings.ts";
+import type { ConfiguredModel, ServiceView } from "./settings-view.ts";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Crossfade, InlineFade } from "@/ui/motion/animated.tsx";
@@ -29,14 +29,14 @@ function catalogMessage({ connection }: ServiceCatalogState) {
 	}
 }
 
-export function ServiceModels({ provider, models, apis, catalog, disabled, change }: {
-	models: ConfiguredModel[];
+export function ServiceModels({ service, apis, catalog, disabled, change }: {
+	service: ServiceView;
 	apis: ModelServicesDocument["apis"];
-	provider: DraftProvider;
 	catalog: ServiceCatalogState;
 	disabled: boolean;
 	change: ChangeConfig;
 }) {
+	const { config: provider, view: { models } } = service;
 	const defined = new Set(models.map(modelKey));
 	const candidates = new Map(catalog.candidates.map(candidate => [modelKey(candidate), candidate]));
 	const available = [...new Set(catalog.candidates.filter(model => !defined.has(modelKey(model))).map(model => model.id))];

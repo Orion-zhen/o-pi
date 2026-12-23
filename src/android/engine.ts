@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { compile, obj, oneOf, union, unknown } from "@earendil-works/pi-schema";
-import { connectGuiClient } from "../gui/backend/channel.ts";
+import { connectGuiPage } from "../gui/backend/channel.ts";
 import { handleGuiRequest } from "../gui/backend/request.ts";
 import { fileResourceResponse, isFileMethod } from "../gui/backend/workspace/file-resource.ts";
 import { notificationContent } from "../gui/shared/notification.ts";
 import { controlSchema, type EngineMessage } from "../gui/shared/protocol/connection.ts";
 import { initializeApplication } from "../harness/runtime/initialize.ts";
-import type { ClientAction } from "../protocol/actions.ts";
 import { requestId } from "../protocol/schema.ts";
 
 process.env.PI_OPI_RESOURCE_DIR = path.join(import.meta.dirname, "resources");
@@ -58,17 +57,13 @@ export function startEngine(cwd: string, system: (event: SystemEvent) => void) {
 		return fileResourceResponse(resource, request, (position, length, signal) => client.readResourceBlock(token, position, length, signal));
 	}
 
-	function observe(action: Extract<ClientAction, { action: "observe" }>) {
-		void client.dispatch(action, null).catch(error => client.reportError(error));
-	}
-
 	function connect(post: (json: string) => void) {
 		let closed = false;
 		const send = (message: EngineMessage) => { if (!closed) post(JSON.stringify(message)); };
-		const connection = connectGuiClient(client, value => {
+		const connection = connectGuiPage(client, value => {
 			if (value.kind === "frame") send({ kind: "delivery", value });
 		}, serverId);
-		observe({ action: "observe", visible: true });
+		connection.control({ kind: "observe", visible: true });
 
 		async function execute(kind: "action" | "query", id: number, input: unknown) {
 			let value: unknown;
@@ -81,13 +76,8 @@ export function startEngine(cwd: string, system: (event: SystemEvent) => void) {
 			const command: unknown = JSON.parse(json);
 			if (!isCommand(command)) throw new SyntaxError("无效引擎消息。");
 			switch (command.kind) {
-				case "ack": return connection.acknowledge(command.id);
-				case "attention": return connection.attend(command.value);
-				case "observe": {
-					const { kind, ...state } = command;
-					return observe({ action: kind, ...state });
-				}
 				case "action": case "query": void execute(command.kind, command.id, command.value); return;
+				default: connection.control(command);
 			}
 		}
 
@@ -96,7 +86,7 @@ export function startEngine(cwd: string, system: (event: SystemEvent) => void) {
 			close() {
 				closed = true;
 				connection.close();
-				observe({ action: "observe", visible: false });
+				connection.control({ kind: "observe", visible: false });
 			},
 		};
 	}

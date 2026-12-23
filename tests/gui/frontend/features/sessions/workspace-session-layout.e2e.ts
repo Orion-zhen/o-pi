@@ -77,9 +77,8 @@ test("新增并行会话后能浏览历史末尾，切换工作区后会话不�
 		await expect(page.locator(".message.user")).toContainText("后台任务二");
 		if (phone) await page.setViewportSize({ width: 844, height: 390 });
 		await menu();
-		await expect(navigation.locator(".history-virtual-row").first()).toBeVisible();
-		await expect.poll(() => navigation.locator(".history-session-row").count()).toBeLessThan(21);
 		await expectSeparateRows(runningRows);
+		await expect.poll(() => navigation.locator(".history-session-row").count()).toBeLessThan(21);
 		const scroll = navigation.locator(".history-scroll [data-list-scroll]");
 		await scroll.evaluate((element) => { element.scrollTop = element.scrollHeight; });
 		await expect(navigation.getByRole("button", { name: "历史-0", exact: true })).toBeInViewport({ ratio: 0.5 });

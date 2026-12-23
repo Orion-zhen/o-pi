@@ -48,7 +48,51 @@ describe("大工具结果按需查询", () => {
 		const final = { content: [{ type: "text", text: "[exit=0 duration=3.12s output=truncated]\n构建完成" }] };
 		await render(payloads.retainResult(shell.id, shell.name, final, false), "completed");
 		expect(output()).toContain("构建完成");
-		expect(payloads.toolOutput(fullId).content).toEqual(final.content);
+	});
+
+	it("新进度读取期间保留正文，失败后改为提示，下一版可恢复", async () => {
+		await render(progress("a"));
+		await clickButton(".activity-summary");
+		const pending = Promise.withResolvers<ToolResultView>();
+		query.mockReturnValueOnce(pending.promise);
+		await render(progress("b"));
+		expect(output()).toBe("a".repeat(70_000));
+		await act(async () => pending.reject(new Error("进度读取失败")));
+		expect(document.querySelector('[role="alert"]')?.textContent).toContain("进度读取失败");
+		expect(output()).toBeUndefined();
+		await render(progress("c"));
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+		expect(output()).toBe("c".repeat(70_000));
+	});
+
+	it("静态结果首次读取失败可重开重试，成功后再折叠重开不重复查询", async () => {
+		await render(payloads.output(shell.name, large("x")), "completed");
+		query.mockRejectedValueOnce(new Error("连接中断"));
+		await clickButton(".activity-summary");
+		expect(document.querySelector('[role="alert"]')?.textContent).toContain("连接中断");
+		await clickButton(".activity-summary");
+		await clickButton(".activity-summary");
+		expect(output()).toBe("x".repeat(70_000));
+		await clickButton(".activity-summary");
+		await clickButton(".activity-summary");
+		expect(query).toHaveBeenCalledTimes(2);
+		expect(output()).toBe("x".repeat(70_000));
+	});
+
+	it("子会话从实时切到历史时读取新引用，等待时不展示旧正文", async () => {
+		await render(payloads.child().output(shell.name, large("x")), "completed");
+		await clickButton(".activity-summary");
+		expect(output()).toBe("x".repeat(70_000));
+		const pending = Promise.withResolvers<ToolResultView>();
+		query.mockReturnValueOnce(pending.promise);
+		const next = payloads.child().output(shell.name, large("y"));
+		if (!next.fullId) throw new Error("缺少历史结果引用");
+		const value = payloads.toolOutput(next.fullId);
+		await render(next, "completed");
+		expect(output()).toBeUndefined();
+		expect(document.querySelector('[role="status"]')?.textContent).toContain("正在读取工具结果");
+		await act(async () => pending.resolve(value));
+		expect(output()).toBe("y".repeat(70_000));
 	});
 
 	it("完成结果进入历史时，已展开的卡片不重新读取或清空正文", async () => {

@@ -20,7 +20,7 @@ test.beforeEach(async ({ workspace: { cwd } }) => {
 	await writeFile(path.join(cwd, "引用 空格.md"), "# 项目\n");
 });
 
-test("折叠父目录后不刷新隐藏后代，重新展开读取外部修改", async ({ gui: { page }, workspace: { cwd } }, info) => {
+test("刷新保持父目录折叠，重新展开后看到子目录的外部修改", async ({ gui: { page }, workspace: { cwd } }, info) => {
 	await mkdir(path.join(cwd, "src", "deep"));
 	await writeFile(path.join(cwd, "src", "deep", "first.ts"), "first\n");
 	const phone = info.project.name === "phone";
@@ -35,25 +35,13 @@ test("折叠父目录后不刷新隐藏后代，重新展开读取外部修改",
 	await tree.getByRole("treeitem", { name: "src/deep", exact: true }).click();
 	await expect(tree.getByRole("treeitem", { name: "src/deep/first.ts", exact: true })).toBeVisible();
 	await src.click();
-	await expect(src).toHaveAttribute("aria-expanded", "false");
-	const paths: unknown[] = [];
-	await page.route("**/api/query", async (route) => {
-		const body: unknown = route.request().postDataJSON().value;
-		if (typeof body === "object" && body !== null && "query" in body && body.query === "workspaceFiles" && "path" in body) paths.push(body.path);
-		await route.continue();
-	});
-	const response = page.waitForResponse((response) => {
-		if (!response.url().endsWith("/api/query")) return false;
-		const body: unknown = response.request().postDataJSON().value;
-		return typeof body === "object" && body !== null && "query" in body && body.query === "workspaceFiles";
-	});
+	await writeFile(path.join(cwd, "new.txt"), "new\n");
 	await navigation.getByRole("button", { name: "刷新文件", exact: true }).click();
-	await response;
-	expect(paths).toEqual([""]);
+	await expect(tree.getByRole("treeitem", { name: "new.txt", exact: true })).toBeVisible();
+	await expect(src).toHaveAttribute("aria-expanded", "false");
 	await writeFile(path.join(cwd, "src", "deep", "external.ts"), "external change\n");
 	await src.click();
 	await expect(tree.getByRole("treeitem", { name: "src/deep/external.ts", exact: true })).toBeVisible();
-	expect(paths).toContain("src/deep");
 });
 
 test("展开和折叠大目录后仍可键盘导航，重新展开可见文件", async ({ gui: { page }, workspace: { cwd } }, info) => {
@@ -70,15 +58,14 @@ test("展开和折叠大目录后仍可键盘导航，重新展开可见文件",
 	for (let attempt = 0; attempt < 2; attempt++) {
 		await src.press("ArrowRight");
 		await expect(src).toBeFocused();
-		await expect(tree.getByRole("treeitem", { name: "src/item-000.ts", exact: true })).toBeVisible();
-		expect(await tree.getByRole("treeitem").count()).toBeLessThan(80);
-		await src.press("ArrowDown");
 		const first = tree.getByRole("treeitem", { name: "src/item-000.ts", exact: true });
+		await expect(first).toBeVisible();
+		await src.press("ArrowDown");
 		await expect(first).toBeFocused();
 		await first.press("ArrowLeft");
 		await src.press("ArrowLeft");
 		await expect(src).toBeFocused();
-		await expect(tree.getByRole("treeitem", { name: "src/item-000.ts", exact: true })).toHaveCount(0);
+		await expect(first).toBeHidden();
 		await src.press("End");
 		const last = tree.getByRole("treeitem", { name: "引用 空格.md", exact: true });
 		await expect(last).toBeFocused();

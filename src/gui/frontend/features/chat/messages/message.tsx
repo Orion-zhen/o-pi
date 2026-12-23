@@ -13,7 +13,7 @@ type BashMessage = Extract<StandaloneMessage, { role: "bashExecution" }>;
 type BashProps = Pick<BashMessage, "command" | "output" | "fullOutputPath" | "fullOutputError"> & { truncated?: boolean; entryId?: string | undefined };
 
 export const BashExecution = memo(function BashExecution({ command, output, truncated, fullOutputPath, fullOutputError, entryId }: BashProps) {
-	return <article className="message bashExecution" data-entry-id={entryId} onContextMenu={copyMenu(command)}>
+	return <article className="message" data-entry-id={entryId} onContextMenu={copyMenu(command)}>
 		<header><strong>bashExecution</strong></header>
 		<CodeBlock label="命令" language="bash" text={command} />
 		<CodeBlock label="输出" text={stripAnsi(output)} />
@@ -25,7 +25,6 @@ export const BashExecution = memo(function BashExecution({ command, output, trun
 export const Message = memo(function Message({ value, entryId }: { value: StandaloneMessage; entryId: string | undefined }) {
 	const role = value.role;
 	if (value.role === "bashExecution") return <BashExecution {...value} entryId={entryId} />;
-	if (value.role === "custom" && !value.display) return null;
 	const onContextMenu = copyMenu(() => messageText(value, "copy"));
 	if (value.role === "custom" && value.view === "skill") {
 		return <article className="message skill-message" data-entry-id={entryId} onContextMenu={onContextMenu}>

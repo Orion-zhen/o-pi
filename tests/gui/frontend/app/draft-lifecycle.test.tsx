@@ -5,6 +5,8 @@ import type { GuiConnection } from "../../../../src/gui/shared/protocol/connecti
 import { connectGui, type ConnectionStatus } from "../../../../src/gui/frontend/connection/connection.ts";
 import type { SidebarView } from "../../../../src/gui/frontend/app/use-gui.ts";
 import { readGuiDefaults } from "../../../../src/host/config/preferences.ts";
+import { modelsConfigSchema } from "../../../../src/harness/models/config/schema.ts";
+import { registeredApis } from "../../../../src/harness/models/catalog/apis.ts";
 import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { click, named, requireButton } from "../forms/form-fixture.ts";
 import { expectSaveEnabled, input, renderSettingsRoot, source } from "../forms/settings-fixture.tsx";
@@ -14,7 +16,7 @@ vi.mock("../../../../src/gui/frontend/connection/connection.ts", async (original
 	...await original<typeof import("../../../../src/gui/frontend/connection/connection.ts")>(), connectGui: vi.fn(),
 }));
 vi.mock("../../../../src/gui/frontend/app/sidebar.tsx", () => ({
-	Sidebar: ({ gui }: { gui: SidebarView }) => <>
+	Sidebar: (gui: SidebarView) => <>
 		<button onClick={() => gui.setPanel({ kind: "settings" })}>设置</button>
 		<button aria-busy={gui.usageLoading} onClick={() => gui.openUsage(false)}>用量情况</button>
 		<button onClick={() => void gui.globalSend({ action: "openSession", id: "next" })}>打开会话</button>
@@ -62,6 +64,8 @@ async function openApp() {
 			case "subagentProfiles": return { warnings: [], files: [{
 				source: "pi" as const, file: "worker.md", content: "---\nname: worker\ndescription: 处理任务\ntools: read\n---\n", link: false,
 			}] };
+			case "modelServices": return { path: "models.json", content: null, schema: modelsConfigSchema, apis: registeredApis(), sdk: {} };
+			case "modelServiceProtocols": return {};
 			case "settingsFile": return "{}\n";
 			default: throw new Error(`未提供查询: ${request.query}`);
 		}
@@ -79,10 +83,14 @@ async function openApp() {
 
 async function openSettings(tab = "对话交互") {
 	const app = await openApp();
+	await showSettings(tab);
+	return app;
+}
+
+async function showSettings(tab: string) {
 	await click("设置");
 	await act(async () => vi.dynamicImportSettled());
 	await selectTab(tab);
-	return app;
 }
 
 async function selectTab(label: string) {
@@ -164,22 +172,39 @@ it("断连保留会话表单并锁定读写，重连等到同一会话允许修�
 	expect(query).not.toHaveBeenCalledWith({ query: "settingsFile" }, session.id);
 });
 
-it("导航等待保留会话源码，真实切换会话后只清除原会话的草稿", async () => {
+it("切换会话期间打开模型设置，等新会话就绪后再加载协议，断连时不退回内置目录", async () => {
+	const { receive, query, send } = await openApp();
+	await click("打开会话");
+	const action = send.mock.lastCall?.[0];
+	if (action?.action !== "openSession" || action.navigationId === undefined) throw new Error("未发起会话导航");
+	await showSettings("模型服务");
+	expect(named("添加服务")).toBeUndefined();
+	expect(query).not.toHaveBeenCalledWith({ query: "modelServiceProtocols" }, session.id);
+	await receive({ type: "selected", session: next }, { type: "snapshot", value: null });
+	expect(named("添加服务")).toBeUndefined();
+	expect(query).not.toHaveBeenCalledWith({ query: "modelServiceProtocols" }, next.id);
+	await receive({ type: "snapshot", value: nextSnapshot }, { type: "navigationComplete", id: action.navigationId });
+	expect(query).toHaveBeenCalledWith({ query: "modelServiceProtocols" }, next.id);
+	expect(named("添加服务")).toBeDefined();
+	query.mockClear();
+	await receive("disconnected");
+	expect(document.body.textContent).toContain("连接已断开，恢复后重新读取会话模型协议");
+	await receive("connected", { type: "selected", session: next });
+	expect(query).not.toHaveBeenCalledWith({ query: "modelServiceProtocols" }, next.id);
+	await receive({ type: "snapshot", value: nextSnapshot });
+	expect(query).toHaveBeenCalledWith({ query: "modelServiceProtocols" }, next.id);
+	expect(named("添加服务")).toBeDefined();
+});
+
+it("断线重连保留会话源码，切换会话后只清除原会话的草稿", async () => {
 	const { receive, send } = await openSettings();
 	await click("session.jsonc");
 	const content = '{"images":{"auto_resize":false}}\n';
 	await input(content, source("设置 JSONC"));
-	await click("打开会话");
-	expect(editor()).toBeNull();
-	expect(source("设置 JSONC").disabled).toBe(true);
-	expectSaveEnabled(false);
-	const action = send.mock.lastCall?.[0];
-	if (action?.action !== "openSession" || action.navigationId === undefined) throw new Error("未发起会话导航");
-	await receive({ type: "navigationComplete", id: action.navigationId });
-	expect(source("设置 JSONC").defaultValue).toBe(content);
 	expectSaveEnabled(true);
 	await receive("disconnected");
 	expect(source("设置 JSONC").disabled).toBe(true);
+	expectSaveEnabled(false);
 	await receive("connected", { type: "selected", session });
 	expect(source("设置 JSONC").disabled).toBe(true);
 	await receive({ type: "snapshot", value: snapshot });

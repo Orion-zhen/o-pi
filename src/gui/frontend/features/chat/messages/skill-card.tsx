@@ -27,7 +27,7 @@ export function SkillCard({ id, name, loadedBy, state, preview, fullId }: SkillC
 	const details = preview?.view === "skill" ? preview.details : undefined;
 	const status = state === "completed" && details?.deduplicated ? "已加载过" : states[state];
 	const error = state === "failed" ? preview?.error ?? "" : "";
-	return <section className="tool-activity skill-activity" data-state={state}>
+	return <section className="tool-activity skill-activity">
 		<Collapsible open={open} onOpenChange={setOpen}>
 			<CollapsibleTrigger className="activity-summary">
 				<BookOpen className="activity-icon" aria-hidden="true" />

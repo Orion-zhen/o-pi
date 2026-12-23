@@ -5,7 +5,7 @@ import { canUseResetCredit, expiryDistance } from "../../../../client/usage.ts";
 import { Button } from "@/ui/button.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
 import { useConfirmation } from "@/ui/use-confirmation.ts";
-import { dateTime, Empty, number } from "./shared.tsx";
+import { Empty, number, type ReportTime } from "./shared.tsx";
 
 export interface ResetCreditAction {
 	use(creditId: string): void;
@@ -13,9 +13,9 @@ export interface ResetCreditAction {
 	pendingId: string | undefined;
 }
 
-export function ResetCredits({ value, timeZone, generatedAt, action }: {
+export function ResetCredits({ value, time, generatedAt, action }: {
 	value: UsageResetCredits;
-	timeZone: string;
+	time: ReportTime;
 	generatedAt: string;
 	action: ResetCreditAction;
 }) {
@@ -30,8 +30,8 @@ export function ResetCredits({ value, timeZone, generatedAt, action }: {
 					const pending = id !== undefined && action.pendingId === id;
 					return <li key={id ?? index}>
 						{credit.status !== "available" && <span className="reset-credit-status">{credit.status}</span>}
-						<dl><dt>发放时间</dt><dd><time dateTime={credit.grantedAt}>{dateTime(credit.grantedAt, timeZone)}</time></dd></dl>
-						<dl><dt>到期时间</dt><dd>{credit.expiresAt === undefined ? "无到期时间" : <time dateTime={credit.expiresAt}>{dateTime(credit.expiresAt, timeZone)}</time>}</dd></dl>
+						<dl><dt>发放时间</dt><dd><time dateTime={credit.grantedAt}>{time.format(credit.grantedAt)}</time></dd></dl>
+						<dl><dt>到期时间</dt><dd>{credit.expiresAt === undefined ? "无到期时间" : <time dateTime={credit.expiresAt}>{time.format(credit.expiresAt)}</time>}</dd></dl>
 						<dl className="reset-credit-remaining"><dt>距到期</dt><dd>{expiryDistance(credit.expiresAt, generatedAt)}</dd></dl>
 						{id !== undefined && <Hint content={confirming ? "确定消耗这张重置卡" : "使用这张重置卡"} disabled={action.disabled}><Button
 							{...confirmation.props(id, () => action.use(id))}

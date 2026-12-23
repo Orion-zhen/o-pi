@@ -18,13 +18,17 @@ const render = (tool: Activity) => mount(createElement(ToolActivity, { tool }));
 describe("codemode 执行结果", () => {
 	it("运行中展示子调用进度；停止后保留已完成结果", async () => {
 		await render(tool);
-		const summaries = [...document.querySelectorAll(".nested-tool-call .activity-summary")].map((row) => row.textContent);
-		expect(summaries[0]).toContain("10 ms");
-		expect(summaries[1]).toContain("执行中");
-		expect(summaries[1]).toContain("a.ts");
+		const summaries = () => [...document.querySelectorAll(".codemode-body .activity-summary")].map(row => row.textContent);
+		const running = summaries();
+		expect(running[0]).toContain("10 ms");
+		expect(running[1]).toContain("执行中");
+		expect(running[1]).toContain("a.ts");
 		await render({ ...tool, state: "stopped" });
-		await clickButton(".codemode-activity .activity-summary");
-		expect([...document.querySelectorAll(".nested-tool-call .activity-state")].map((state) => state.textContent)).toEqual(["10 ms完成", "已停止"]);
+		await clickButton(".activity-summary");
+		const stopped = summaries();
+		expect(stopped[0]).toContain("完成");
+		expect(stopped[0]).toContain("10 ms");
+		expect(stopped[1]).toContain("已停止");
 	});
 
 	it("成功脚本默认收起，展开后可查看被脚本捕获的读取错误", async () => {
@@ -43,9 +47,9 @@ describe("codemode 执行结果", () => {
 			{ id: "code-1/1", name: "write", status: "ok", arguments: { path: "a.ts", content: "new" } },
 		] } });
 		await clickButton(".activity-summary");
-		await clickButton(".nested-tool-call .activity-summary");
+		await clickButton(".codemode-body .activity-summary");
 		expect(document.querySelector(".nested-call-details")?.textContent).toContain("历史记录未保存变更结果");
-		expect(document.querySelector(".diff-block")).toBeNull();
+		expect(document.querySelector('[aria-label="变更"]')).toBeNull();
 	});
 
 	it("脚本失败时自动展开并显示错误摘要", async () => {

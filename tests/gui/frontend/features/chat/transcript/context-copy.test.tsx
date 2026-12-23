@@ -56,7 +56,7 @@ it("消息内的图片留给原生菜单，文件链接复制工作区路径", a
 it("右键 Bash 标题复制命令，空输出不复制", async () => {
 	const copy = desktop();
 	await render(<BashExecution command="sleep 5" output="" />);
-	expect(rightClick('.bashExecution pre[aria-label="输出"]')).toBe(false);
-	rightClick(".bashExecution header");
+	expect(rightClick('pre[aria-label="输出"]')).toBe(false);
+	rightClick("article header");
 	expect(copy).toHaveBeenCalledExactlyOnceWith("sleep 5");
 });

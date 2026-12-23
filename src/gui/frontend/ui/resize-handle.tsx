@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Hint } from "./tooltip.tsx";
 
-export interface ResizeBounds { value: number; min: number; max: number; scale?: number }
+interface ResizeBounds { value: number; min: number; max: number; scale: number }
 
 export function measurePane(handle: HTMLElement, side: "left" | "right"): ResizeBounds {
 	const pane = side === "left" ? handle.previousElementSibling : handle.nextElementSibling;
@@ -17,7 +17,7 @@ export function ResizeHandle({ label, axis = "x", value, measure, change, classN
 }) {
 	const element = useRef<HTMLDivElement>(null);
 	const drag = useRef<{ start: number; bounds: ResizeBounds; original: number | undefined; latest: number | undefined }>(null);
-	const [bounds, setBounds] = useState<ResizeBounds>({ value: 0, min: 0, max: 0 });
+	const [bounds, setBounds] = useState({ value: 0, min: 0, max: 0 });
 	const [dragging, setDragging] = useState(false);
 	const updateBounds = useEffectEvent(() => { if (element.current) setBounds(measure(element.current)); });
 	useLayoutEffect(() => {
@@ -58,7 +58,7 @@ export function ResizeHandle({ label, axis = "x", value, measure, change, classN
 			if (!current) return;
 			const delta = (axis === "x" ? event.clientX : event.clientY) - current.start;
 			if (delta === 0 && current.latest === undefined) return;
-			current.latest = clamp(current.bounds.value + delta * (current.bounds.scale ?? 1), current.bounds);
+			current.latest = clamp(current.bounds.value + delta * current.bounds.scale, current.bounds);
 			change(current.latest, false);
 		}}
 		onPointerUp={(event) => { finish(true); event.currentTarget.releasePointerCapture(event.pointerId); }}
@@ -73,7 +73,7 @@ export function ResizeHandle({ label, axis = "x", value, measure, change, classN
 			if (event.key !== negative && event.key !== positive) return;
 			event.preventDefault();
 			const bounds = measure(event.currentTarget);
-			change(clamp(bounds.value + (event.key === negative ? -10 : 10) * (bounds.scale ?? 1), bounds), true);
+			change(clamp(bounds.value + (event.key === negative ? -10 : 10) * bounds.scale, bounds), true);
 		}}
 	/></Hint>;
 }

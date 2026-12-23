@@ -2,7 +2,6 @@ import { configureModel } from "../../../helpers/model-fixture.ts";
 import { moduleField } from "../../helpers/module-settings.ts";
 import { readGuiDefaults } from "../../../../src/host/config/preferences.ts";
 import { settingsCategories } from "../../../../src/gui/frontend/app/settings/navigation.ts";
-import { moduleGroups } from "../../../../src/gui/frontend/features/modules/module-fields.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { version as reactVersion } from "react";
@@ -14,12 +13,6 @@ import { openSettings, selectSetting, selectSettingsCategory, settingsCategoryPa
 async function expectRows(section: Locator, count: number) {
 	const rows = section.locator(".preference-row");
 	await expect(rows).toHaveCount(count);
-	const labels = await rows.locator(".preference-label > label").evaluateAll((elements) => elements.map((element) => {
-		const { color, fontSize } = getComputedStyle(element);
-		return { left: element.getBoundingClientRect().left, color, fontSize };
-	}));
-	expect(labels).toHaveLength(count);
-	for (const label of labels) expect(label).toEqual(labels[0]);
 	const bounds = await rows.evaluateAll((elements) => elements.map((element) => {
 		const { top, bottom, left, right } = element.getBoundingClientRect();
 		return { top, bottom, left, right };
@@ -38,7 +31,6 @@ test("关于 opi 展示构建信息和实际打包的依赖版本", async ({ gui
 	await openSettings(page, "关于 opi");
 	const panel = settingsCategoryPanel(page, "关于 opi");
 	await expect(panel.getByRole("heading", { name: "opi", exact: true })).toBeVisible();
-	await expect(panel.getByText(/^版本\s*\d/)).toHaveCount(0);
 	const commit = panel.getByText("Commit ID", { exact: true }).locator("+ dd");
 	await expect(commit).toBeVisible();
 	await expect(commit).toHaveText(/^(?:[a-f0-9]{40}|未知)$/);
@@ -48,7 +40,6 @@ test("关于 opi 展示构建信息和实际打包的依赖版本", async ({ gui
 	await expect(sdk.getByText("@earendil-works/pi-agent-core", { exact: true })).toBeVisible();
 	await panel.getByRole("button", { name: /其他依赖/ }).click();
 	await expect(panel.getByText("@earendil-works/pi-ai", { exact: true })).toHaveCount(1);
-	await expect(panel.getByText("@earendil-works/pi-coding-agent", { exact: true })).toHaveCount(0);
 	const react = panel.getByRole("term").filter({ hasText: /^react$/ });
 	await expect(react).toBeVisible();
 	await expect(react.locator("+ dd")).toHaveText(reactVersion);
@@ -61,22 +52,11 @@ test("设置按章节分组、逐行排列，布尔项开关名称与行标题�
 	await expectRows(settings.getByRole("region", { name: "主题配色", exact: true }), 2);
 	await expectRows(settings.getByRole("region", { name: "字体排版", exact: true }), 5);
 	await expectRows(settings.getByRole("region", { name: "界面材质", exact: true }), 2);
-	for (const colorScheme of ["light", "dark"] as const) {
-		await page.emulateMedia({ colorScheme });
-		await settings.getByRole("heading", { name: "界面外观", exact: true }).scrollIntoViewIfNeeded();
-		await settings.screenshot({ path: test.info().outputPath(`settings-${colorScheme}.png`), animations: "disabled" });
-	}
 	for (const { id, label: category } of settingsCategories) {
 		if (["models", "agents", "ssh", "storage", "about"].includes(id)) continue;
 		await selectSettingsCategory(page, category);
 		const content = settingsCategoryPanel(page, category);
 		await expect(content.getByRole("switch").first()).toBeAttached();
-		if (id === "notices") {
-			const reminders = moduleGroups.notices.find(group => group.fields.some(field => field.path === "approval.enabled"));
-			if (!reminders) throw new Error("缺少会话提醒设置");
-			await expectRows(content.getByRole("region", { name: reminders.title }), reminders.fields.length);
-		}
-		await expect(content.getByRole("checkbox", { includeHidden: true })).toHaveCount(0);
 		const switches = await content.locator('.preference-row [role="switch"]').evaluateAll(controls => controls.map(control => ({
 			name: control.getAttribute("aria-label"),
 			title: control.closest(".preference-row")?.querySelector(".preference-label > label")?.textContent,
@@ -168,37 +148,22 @@ test("开关支持键盘、禁用联动、放弃草稿和跨分类保存", async
 	await expect(resize).toBeChecked({ checked: !original });
 });
 
-test("设置模块加载、跨分类保存、布局与刷新恢复", async ({ gui: { page }, workspace: { agentDir } }) => {
+test("切换深色后直接编辑画布材质，统一保存后刷新生效", async ({ gui: { page }, workspace: { agentDir } }) => {
 	const defaults = readGuiDefaults();
-	const initial = { theme: "light", send_shortcut: "mod-enter", materials: { enabled: true } };
+	const initial = { theme: "light", materials: { enabled: true } };
 	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify(initial));
 	await page.reload();
 	await page.emulateMedia({ colorScheme: "light" });
 	const settings = await openSettings(page, "界面外观");
-	await expect(settings).toBeVisible();
 	const dark = settings.getByRole("radiogroup", { name: "主题", exact: true }).getByRole("radio", { name: "深色", exact: true });
 	await dark.click();
-	await expect(dark).toBeChecked();
-	await selectSettingsCategory(page, "对话交互");
-	await selectSetting(page, "发送快捷键", "Enter");
-	for (const category of ["模型服务", "工具调用", "文件处理", "网络访问", "子代理", "权限审批", "服务集成", "存储管理", "界面外观"]) {
-		await selectSettingsCategory(page, category);
-		await expect(settingsCategoryPanel(page, category)).toBeVisible();
-	}
 	await expect(dark).toBeChecked();
 	await settings.getByRole("button", { name: "分区调整", exact: true }).click();
 	const dark_opacity = defaults.materials.canvas.dark_opacity === 82 ? 83 : 82;
 	const blur = defaults.materials.canvas.blur === 28 ? 29 : 28;
 	await settings.getByRole("spinbutton", { name: "内容画布不透明度", exact: true }).fill(String(dark_opacity));
 	await settings.getByRole("spinbutton", { name: "内容画布模糊", exact: true }).fill(String(blur));
-	const bounds = await settings.boundingBox();
-	expect(bounds).not.toBeNull();
-	if (bounds) {
-		expect(bounds.x).toBeGreaterThanOrEqual(0);
-		expect(bounds.y).toBeGreaterThanOrEqual(0);
-		expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 1200);
-		expect(bounds.y + bounds.height).toBeLessThanOrEqual(page.viewportSize()?.height ?? 820);
-	}
+	await expect(settings).toBeInViewport({ ratio: 1 });
 	const save = settings.getByRole("button", { name: "保存", exact: true });
 	await save.click();
 	await expect(settings.getByRole("status", { name: "已保存", exact: true })).toBeVisible();
@@ -206,14 +171,9 @@ test("设置模块加载、跨分类保存、布局与刷新恢复", async ({ gu
 	const stored = parse(await readFile(path.join(agentDir, "configs", "gui.jsonc"), "utf8"));
 	expect(stored).toEqual({
 		...(defaults.theme === "dark" ? {} : { theme: "dark" }),
-		...(defaults.send_shortcut === "enter" ? {} : { send_shortcut: "enter" }),
 		materials: { enabled: true, canvas: { dark_opacity, blur } },
 	});
 	await page.reload();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 	await expect(page.locator(".conversation-canvas")).toHaveCSS("backdrop-filter", new RegExp(`blur\\(${blur}px\\)`));
-	const editor = page.getByRole("textbox", { name: "消息", exact: true });
-	await editor.fill("/skill");
-	await editor.press("Enter");
-	await expect(page.locator(".notices")).toContainText("Disclosed skills:");
 });

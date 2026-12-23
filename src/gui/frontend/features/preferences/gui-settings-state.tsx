@@ -46,7 +46,7 @@ export function GuiSettingsProvider({ document: latest, send, query, disabled, r
 		title: "GUI 设置", categories: draft?.categories ?? emptyCategories, blocked: disabled,
 		plan: draft === undefined ? { state: "clean" } : draft.document.state === "error" ? { state: "invalid" } : { state: "ready", save: async canContinue => {
 			const content = draft.kind === "form"
-				? preferenceSave(draft.base, draft.document, await query({ query: "guiConfig" }))
+				? preferenceSave(draft, await query({ query: "guiConfig" }))
 				: { original: draft.base.content, content: draft.document.content };
 			if (!canContinue()) throw new Error("连接已断开");
 			await send({ action: "saveGuiConfig", ...content });

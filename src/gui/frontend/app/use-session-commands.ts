@@ -4,7 +4,7 @@ import type { GuiConnection } from "../../shared/protocol/connection.ts";
 import type { BoundAction } from "@/connection/connection.ts";
 import type { ClientActionResult } from "../../../protocol/actions.ts";
 import type { Query } from "../../../protocol/queries.ts";
-import { isLoginAction, useAuthActions } from "@/features/auth/use-auth-actions.ts";
+import { loginMethod, useAuthActions } from "@/features/auth/use-auth-actions.ts";
 
 export function useSessionCommands({ send, query, connected }: Pick<GuiConnection, "send" | "query"> & { connected: boolean }, session: SessionState | null, closePanel: () => void) {
 	const auth = useAuthActions(closePanel);
@@ -15,7 +15,8 @@ export function useSessionCommands({ send, query, connected }: Pick<GuiConnectio
 		if (id === null) return null;
 		function dispatch<A extends BoundAction>(action: A): Promise<ClientActionResult<A>>;
 		function dispatch(action: BoundAction): Promise<ClientActionResult> {
-			if (isLoginAction(action)) return login(action, () => send(action, id));
+			const method = loginMethod(action);
+			if (method) return login(method, () => send(action, id));
 			if (action.action === "dialog" && action.value !== null) resume();
 			return send(action, id);
 		}

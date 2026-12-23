@@ -13,7 +13,7 @@ export function useAndroid(gui: ReturnType<typeof useGui>, closeSidebar: () => v
 			const { cwd, globalSend } = navigation;
 			closeSidebar();
 			panels.closePanel();
-			panels.dismissOverlay();
+			gui.inspector.dismissOverlay();
 			switch (command.kind) {
 				case "new": return await session.send({ action: "new" });
 				case "workspace": return await globalSend({ action: "workspace", path: command.path });
@@ -37,7 +37,7 @@ export function useAndroid(gui: ReturnType<typeof useGui>, closeSidebar: () => v
 		} catch (error) {
 			if (!signal.aborted || ids.length === 0) navigation.setError(error);
 		} finally {
-			for (const id of ids) androidRequest({ kind: "release", id }, bridge);
+			for (const id of ids) androidRequest(bridge, { kind: "release", id });
 		}
 	});
 	useEffect(() => {

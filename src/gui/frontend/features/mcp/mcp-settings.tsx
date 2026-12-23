@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { Copy, Import, Plus, Server } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import { validateMcpConfig } from "../../../../harness/tools/mcp/editor.ts";
 import { configPage, type EditorProps } from "@/forms/config-document.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
@@ -13,8 +12,8 @@ import { SourceEditor } from "@/forms/source-editor.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { SettingsExpandButton, SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { useSettingsDraft } from "@/forms/drafts.tsx";
-import { copyMcpServer, createMcpServer, mcpDraftIssues, mcpServerSummary, remoteMcpTransport, nextMcpName, setMcpField, type McpDraft, type McpServerDraft } from "./mcp-draft.ts";
-import { discardMcpEditor, mcpEditorContent, mcpForm, readMcpSource, savedMcpSource } from "./mcp-editor.ts";
+import { copyMcpServer, createMcpServer, mcpServerSummary, remoteMcpTransport, nextMcpName, setMcpField, type McpDraft, type McpServerDraft } from "./mcp-draft.ts";
+import { analyzeMcpEditor, discardMcpEditor, mcpForm, parsedMcpSource, readMcpSource, savedMcpSource } from "./mcp-editor.ts";
 import { McpServerForm } from "./mcp-server-form.tsx";
 import { McpImport } from "./mcp-import.tsx";
 import "./mcp-settings.css";
@@ -22,25 +21,19 @@ import "./mcp-settings.css";
 export const McpSettings = configPage("MCP 服务", { query: "mcpConfig" }, McpEditor);
 
 function McpEditor({ initial, settings: { send, disabled } }: EditorProps<"mcpConfig">) {
-	const [original, setOriginal] = useState(initial.content);
-	const saved = useMemo(() => savedMcpSource(original), [original]);
+	const [{ original, saved }, setBaseline] = useState(() => ({ original: initial.content, saved: savedMcpSource(initial.content) }));
 	const [state, setState] = useState(() => mcpForm(saved));
 	const [expanded, setExpanded] = useState<number>();
 	const [importing, setImporting] = useState(false);
-	const content = useMemo(() => mcpEditorContent(state, saved), [state, saved]);
+	const { content, write, servers, errors } = useMemo(() => analyzeMcpEditor(state, saved), [state, saved]);
 	const dirty = content !== saved.content;
-	const servers = state.mode === "form" ? mcpDraftIssues(state.draft.servers) : [];
-	const errors = state.mode === "form" ? validateMcpConfig(state.draft.root)
-		: state.parsed.state === "parsed" ? validateMcpConfig(state.parsed.value) : [state.parsed.message];
-	const invalid = errors.length > 0 || servers.some(({ issues }) => issues.length > 0);
 	const blocked = useSettingsDraft("mcp", {
 		title: "MCP 服务", blocked: disabled,
-		plan: !dirty ? { state: "clean" } : content === undefined || invalid ? { state: "invalid" } : { state: "ready", save: async () => {
-			await send({ action: "saveMcpConfig", original, content });
-			setOriginal(content);
-			setState(state.mode === "form"
-				? { ...state, source: content, baselineDraft: state.draft, sourceEdited: false }
-				: { ...state, sourceEdited: false });
+		plan: !dirty ? { state: "clean" } : !write ? { state: "invalid" } : { state: "ready", save: async () => {
+			await send({ action: "saveMcpConfig", original, content: write.content });
+			const next = parsedMcpSource(write);
+			setBaseline({ original: write.content, saved: next });
+			setState(state.mode === "form" ? { ...state, source: write, baselineDraft: state.draft, sourceEdited: false } : next);
 		} },
 		discard: () => { setState(discardMcpEditor(saved, state)); setImporting(false); },
 	});
@@ -78,7 +71,7 @@ function McpEditor({ initial, settings: { send, disabled } }: EditorProps<"mcpCo
 				const editable = !("raw" in server);
 				const open = expanded === server.id;
 				const name = server.name || "未命名服务";
-				return <Reveal key={server.id} className="mcp-server-entry"><Collapsible open={open} onOpenChange={(next) => setExpanded(next ? server.id : undefined)} asChild>
+				return <Reveal key={server.id}><Collapsible open={open} onOpenChange={(next) => setExpanded(next ? server.id : undefined)} asChild>
 					<article className="mcp-server" aria-label={`MCP 服务 ${name}`}>
 						<div className="mcp-server-heading">
 							<CollapsibleTrigger asChild><button type="button" className="mcp-server-summary" aria-label={`编辑 ${name}`}>

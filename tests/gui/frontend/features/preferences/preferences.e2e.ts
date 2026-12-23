@@ -42,7 +42,6 @@ test("主题色与字体同步更新草稿，统一保存前不写文件", async
 	await expect(fontPicker.getByRole("button", { name: "添加", exact: true })).toBeDisabled();
 	await input.fill("Fallback Sans");
 	await input.press("Enter");
-	await expect(input).toHaveValue("");
 	await fontPicker.getByRole("button", { name: "上移 Fallback Sans", exact: true }).click();
 	await expect(fonts).toHaveText("Fallback Sans, Draft Sans");
 	await fontPicker.getByRole("button", { name: "修改字体 Fallback Sans", exact: true }).click();

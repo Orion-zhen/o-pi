@@ -17,23 +17,17 @@ function visibleExpanded(expanded: Set<string>) {
 	return [...expanded].filter(check);
 }
 
-export type WorkspacePane = "sessions" | "files";
-
 interface WorkbenchState {
 	directories: Record<string, Remote<WorkspaceEntry[]>>;
 	git: Remote<WorkspaceGit | null>;
 	preview: { path: string; result: Remote<FilePreview> } | undefined;
 	expanded: Set<string>;
-	onlyChanges: boolean;
-	filesOpen: boolean;
-	pane: WorkspacePane;
 }
 
 /** 每个工作区独立持有展示状态和在途读取，不向后继工作区写入。 */
 export class WorkspaceState {
 	private state: WorkbenchState = {
 		directories: {}, git: { state: "loading" }, preview: undefined, expanded: new Set(),
-		onlyChanges: false, filesOpen: true, pane: "sessions",
 	};
 	private listeners = new Set<() => void>();
 	private pending = new Map<string, { dirty: boolean }>();

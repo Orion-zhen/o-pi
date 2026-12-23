@@ -103,8 +103,7 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await filePreview.getByRole("button", { name: "自动折行", exact: true }).click();
 		await expect(filePreview).toHaveAttribute("data-wrap", "false");
 		await filePreview.locator(".file-preview-body").evaluate((element) => { element.scrollTop = 100; });
-		const body = await filePreview.locator(".file-preview-body").elementHandle();
-		if (!body) throw new Error("缺少文件阅读视图");
+		await expect.poll(() => filePreview.locator(".file-preview-body").evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 		if (phone) await page.getByRole("button", { name: "收起会话信息" }).click();
 		await menu(page);
 		if (phone) await navigation(page).locator(".workbench-pane-tabs").getByRole("button", { name: "会话", exact: true }).click();
@@ -127,7 +126,6 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await startupEntered.promise;
 		await expect(page.locator(".composer")).toHaveCount(0);
 		await expect(filePreview).toHaveAttribute("data-wrap", "true");
-		expect(await body.evaluate((element) => element.isConnected)).toBe(false);
 		await expect(filePreview.locator(".file-preview-body")).toContainText("保持文件阅读位置");
 		await expect.poll(() => filePreview.locator(".file-preview-body").evaluate((element) => element.scrollTop)).toBe(0);
 		await menu(page);
@@ -256,8 +254,8 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await navigation(page).screenshot({ path: info.outputPath("session-unread.png") });
 		await picker(page);
 		await expect(workspaceButton.locator(".activity-border")).toHaveAttribute("data-activity", "idle");
-		await expect(aRow.getByRole("option").locator("svg[data-activity]")).toHaveCount(1);
 		await expect(aRow.getByRole("option")).toHaveAttribute("aria-selected", "true");
+		await expect(aRow.getByRole("option")).toHaveAttribute("aria-description", "有未读结果");
 		await page.keyboard.press("Escape");
 		await row("任务 A").getByRole("button", { name: "任务 A", exact: true }).click();
 		await expect(page.locator(".reply-answer")).toContainText("后台任务完成");
@@ -269,8 +267,8 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await row("任务 A2").getByRole("button", { name: "删除会话 任务 A2", exact: true }).click({ modifiers: ["ControlOrMeta"] });
 		await expect(row("任务 A2")).toHaveCount(0);
 		await picker(page);
-		await expect(aRow.locator(".workspace-option-status")).toHaveCount(0);
-		await expect(aRow.getByRole("option").locator("svg[data-activity]")).toHaveCount(1);
+		await expect(aRow.getByRole("option")).toHaveAttribute("aria-selected", "true");
+		await expect(aRow.getByRole("option")).not.toHaveAttribute("aria-description");
 		await page.keyboard.press("Escape");
 		await closeMenu();
 

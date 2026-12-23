@@ -1,4 +1,5 @@
 import type { HistoryEntry, ChatMessage } from "../../protocol/messages.ts";
+import { isHiddenCustom } from "./items.ts";
 
 export type EntryMessage = Exclude<ChatMessage, { role: "system" | "toolResult" }>;
 
@@ -20,7 +21,7 @@ export function messageText(message: EntryMessage, mode: "copy" | "preview"): st
 
 export function entryMessage(entry: HistoryEntry): EntryMessage | undefined {
 	const message = entry.messages.find((message) => message.role !== "system");
-	if (!message || message.role === "toolResult" || message.role === "custom" && !message.display) return undefined;
+	if (!message || message.role === "toolResult" || isHiddenCustom(message)) return undefined;
 	return message;
 }
 

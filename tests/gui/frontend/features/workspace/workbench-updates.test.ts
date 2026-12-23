@@ -1,33 +1,41 @@
-import { act, createElement } from "react";
+import { createElement } from "react";
 import { expect, it, vi } from "vitest";
 import type { Query, WorkspaceQuery } from "../../../../../src/protocol/queries.ts";
 import type { WorkspaceEntry } from "../../../../../src/protocol/workspace.ts";
-import { useWorkbench, type WorkbenchView } from "../../../../../src/gui/frontend/features/workspace/use-workbench.ts";
-import { useReactFixture } from "../../../helpers/react-fixture.ts";
+import { useWorkbench } from "../../../../../src/gui/frontend/features/workspace/use-workbench.ts";
+import { WorkspaceTree } from "../../../../../src/gui/frontend/features/workspace/workspace-tree.tsx";
+import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { button, click, useFormFixture } from "../../forms/form-fixture.ts";
 
-const render = useReactFixture();
+const render = useFormFixture();
 
-it("折叠父目录后刷新跳过隐藏的展开目录，重新展开时恢复读取", async () => {
+it("任务结束时不读取折叠目录，重新展开能看到深层新增文件", async () => {
 	const directory = (path: string): WorkspaceEntry => ({ path, name: path.split("/").at(-1) ?? path, kind: "directory" });
 	const directories: Record<string, WorkspaceEntry[]> = {
 		"": [directory("src")], src: [directory("src/deep")], "src/deep": [directory("src/deep/leaf")], "src/deep/leaf": [],
 	};
+	const reads = new Set<string>();
 	const query = vi.fn<Query<WorkspaceQuery>>().mockImplementation(async (request) => {
-		if (request.query === "workspaceFiles") return directories[request.path] ?? [];
+		if (request.query === "workspaceFiles") {
+			reads.add(request.path);
+			return directories[request.path] ?? [];
+		}
 		if (request.query === "workspaceGit") return null;
 		throw new Error(`未请求预览: ${request.query}`);
 	});
-	let view: WorkbenchView;
-	function View() { view = useWorkbench("/workspace", true, false, query as Query<WorkspaceQuery>); return null; }
-	await render(createElement(View));
-	const toggle = (path: string) => act(async () => view.toggleDirectory(directory(path)));
-	for (const path of ["src", "src/deep", "src/deep/leaf"]) await toggle(path);
-	await toggle("src");
-	query.mockClear();
-	await act(async () => view.refresh());
-	const paths = () => query.mock.calls.flatMap(([request]) => request.query === "workspaceFiles" ? [request.path] : []);
-	expect(paths()).toEqual([""]);
-	query.mockClear();
-	await toggle("src");
-	expect(paths()).toEqual(["src", "src/deep", "src/deep/leaf"]);
+	function View({ running }: { running: boolean }) {
+		const workbench = useWorkbench("/workspace", true, running, query as Query<WorkspaceQuery>);
+		return createElement(TooltipProvider, null, createElement(WorkspaceTree, {
+			cwd: "/workspace", workbench, openFile: vi.fn(), referenceFile: vi.fn(), setError: vi.fn(),
+		}));
+	}
+	await render(createElement(View, { running: true }));
+	for (const path of ["src", "src/deep", "src/deep/leaf", "src"]) await click(button(path));
+	const path = "src/deep/leaf/new.ts";
+	directories["src/deep/leaf"] = [{ path, name: "new.ts", kind: "file" }];
+	reads.clear();
+	await render(createElement(View, { running: false }));
+	expect(reads).toEqual(new Set([""]));
+	await click(button("src"));
+	expect(button(path)).not.toBeNull();
 });

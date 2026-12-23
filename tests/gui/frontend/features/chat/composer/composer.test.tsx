@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "../../../../../../src/gui/frontend/features/chat/composer/composer.tsx";
 import { QueuedMessages } from "../../../../../../src/gui/frontend/features/chat/composer/queued-messages.tsx";
 import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { ImagePreviewProvider } from "@/ui/media/image-preview.tsx";
 import { SessionViews } from "../../../../../../src/gui/frontend/features/sessions/session-views.ts";
 import { click, requireButton as button } from "../../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
@@ -31,12 +32,13 @@ async function composer(draft = "", shortcut?: GuiPreferences["send_shortcut"]) 
 	const send = vi.fn(async () => {});
 	const editor = createRef<HTMLTextAreaElement>();
 	const render = async (snapshot: ReturnType<typeof sessionSnapshot>) => {
-		const target = { id: snapshot.sessionId, cwd: snapshot.cwd, path: `${snapshot.sessionId}.jsonl` };
-		const current = views.open(target);
+		const current = views.open({ id: snapshot.sessionId, path: `${snapshot.sessionId}.jsonl` });
 		const gui = { workspaceMissing: false, views, editor, setPanel() {} };
-		await renderRoot(<TooltipProvider><Composer key={target.id} ref={null} style={{}} gui={gui} contextCount={0}
-			session={{ view: current, snapshot, send, query: query as Query }}
-			preferences={preferences} referenceVersion={0} onSubmit={() => {}} /></TooltipProvider>);
+		await renderRoot(<TooltipProvider><ImagePreviewProvider sessionId={current.id} fallbackFocus={editor}>
+			<Composer key={current.id} ref={null} style={{}} gui={gui} contextCount={0}
+				session={{ view: current, snapshot, send, query: query as Query }}
+				preferences={preferences} referenceVersion={0} onSubmit={() => {}} />
+		</ImagePreviewProvider></TooltipProvider>);
 		return current;
 	};
 	await render(initial);
@@ -94,18 +96,18 @@ describe("文件拖入", () => {
 	});
 	it("文本附件可移除和单独发送，发送失败后仍以附件恢复", async () => {
 		const content = "@missing.txt\n# 标题\n$x$\n<script>内容</script>";
-		const { view, views, send } = await drop([new File(["移除"], "remove.txt"), new File([content], "notes.md")]);
-		const remove = button("移除附件 remove.txt");
-		await act(async () => { remove.click(); views.writeDraft(view.id, ""); });
-		expect(view.draft.files).toHaveLength(1);
+		const { view, write, send } = await drop([new File(["移除"], "remove.txt"), new File([content], "notes.md")]);
+		await click(button("移除附件 remove.txt"));
+		await write("");
 		const submit = button("发送");
 		expect(submit.disabled).toBe(false);
 		send.mockRejectedValueOnce(new Error("发送失败"));
 		await click(submit);
 		expect(send).toHaveBeenCalledExactlyOnceWith({ action: "prompt", text: "", images: [], files: [{ name: "notes.md", text: content }], behavior: "steer" });
-		expect(view.draft.text).toBe("");
-		expect(view.draft.files).toMatchObject([{ name: "notes.md", text: content }]);
-		await click(submit);
+		expect(document.querySelector('[role="alert"]')?.textContent).toContain("发送失败");
+		expect(button("预览附件 notes.md").disabled).toBe(false);
+		await click(button("发送"));
+		expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ text: "", files: [{ name: "notes.md", text: content }] }));
 		expect(view.draft.files).toEqual([]);
 	});
 	it("发送期间继续编辑并拖入附件，失败后保留新输入并恢复旧附件", async () => {
@@ -280,6 +282,17 @@ describe("输入补全", () => {
 	});
 });
 
+it("取回纯图片消息不覆盖草稿，相同图片可单独移除再发送", async () => {
+	const { view, views, send } = await composer("草稿");
+	const queued = { data: "queued", mimeType: "image/png" as const };
+	const draft = { ...queued, data: "draft" };
+	await act(async () => views.writeDraft(view.id, "", "prepend", [draft]));
+	await act(async () => views.writeDraft(view.id, "", "prepend", [queued, queued]));
+	await click(button("移除附件 1"));
+	await click(button("发送"));
+	expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: "草稿", images: [queued, draft] }));
+});
+
 it("队列默认按可用空间折叠，用户展开后新增消息不再自动收起", async () => {
 	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
 	const clear = vi.fn();
@@ -335,14 +348,11 @@ it("暂停后输入新指令，发送新消息而非继续原任务", async () =
 });
 
 it.each(["", "保留这份草稿"])("压缩期间停止优先，结束后保留草稿 %j", async (draft) => {
-	const { render, initial, view, send } = await composer(draft);
+	const { render, initial, send } = await composer(draft);
 	await render({ ...initial, running: true, canChangeSession: false, compacting: { kind: "compaction", retry: null } });
 	await click(button("停止压缩"));
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "abort" });
 	await render(initial);
-	expect(view.draft.text).toBe(draft);
 	expect(document.querySelector("textarea")?.value).toBe(draft);
 	expect(button("发送").disabled).toBe(!draft);
-	await render({ ...initial, running: true, canChangeSession: false });
-	expect(button(draft ? "发送" : "停止").disabled).toBe(false);
 });

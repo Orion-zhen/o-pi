@@ -1,11 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import type { GuiControl } from "../../../../src/gui/shared/protocol/connection.ts";
 import { connectGui } from "../../../../src/gui/frontend/connection/connection.ts";
 import { NOTIFICATION_PERMISSION_CHANGED } from "../../../../src/gui/frontend/connection/notifications.ts";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-it("关注状态通过当前 WebSocket 按序发送，重连重新上报，关闭释放页面监听", async () => {
+it("关注状态通过当前 WebSocket 按序发送，重连重新上报，主动关闭后不重连", async () => {
 	vi.useFakeTimers();
 	const sockets: Socket[] = [];
 	class Socket {
@@ -21,7 +22,8 @@ it("关注状态通过当前 WebSocket 按序发送，重连重新上报，关�
 	}
 	const permission = { permission: "granted" };
 	const page = Object.assign(new EventTarget(), { isSecureContext: true, Notification: permission });
-	const document = Object.assign(new EventTarget(), { visibilityState: "visible", hasFocus: vi.fn(() => true) });
+	let focused = true;
+	const document = Object.assign(new EventTarget(), { visibilityState: "visible", hasFocus: () => focused });
 	vi.stubGlobal("window", page);
 	vi.stubGlobal("document", document);
 	vi.stubGlobal("Notification", permission);
@@ -39,9 +41,9 @@ it("关注状态通过当前 WebSocket 按序发送，重连重新上报，关�
 		expect(first.sent).toEqual([]);
 		first.open();
 		expect(first.sent).toEqual([{ kind: "attention", value: { focused: true, destination: "web:browser" } }]);
-		document.hasFocus.mockReturnValue(false);
+		focused = false;
 		page.dispatchEvent(new Event("blur"));
-		document.hasFocus.mockReturnValue(true);
+		focused = true;
 		page.dispatchEvent(new Event("focus"));
 		expect(first.sent.slice(1)).toEqual([
 			{ kind: "attention", value: { focused: false, destination: "web:browser" } },
@@ -67,14 +69,12 @@ it("关注状态通过当前 WebSocket 按序发送，重连重新上报，关�
 		second.open();
 		expect(second.sent).toEqual([{ kind: "attention", value: { focused: false, destination: "web:browser" } }]);
 		connection.close();
-		const reads = document.hasFocus.mock.calls.length;
 		document.visibilityState = "visible";
-		page.dispatchEvent(new Event("focus"));
 		document.dispatchEvent(new Event("visibilitychange"));
-		expect(document.hasFocus).toHaveBeenCalledTimes(reads);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(sockets).toHaveLength(2);
 		expect(second.sent).toHaveLength(1);
 		expect(fetch).not.toHaveBeenCalled();
-		expect(vi.getTimerCount()).toBe(0);
 	} finally { connection.close(); }
 });
 
@@ -107,21 +107,29 @@ function androidPage() {
 		const receive = (message: unknown) => bridge.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ channel, message }) }));
 		receive({ kind: "ready" });
 		receive({ kind: "delivery", value: { kind: "frame", id: 1, events: [
-			{ type: "client", id: "client", serverId: "engine" }, { type: "snapshot", value: { sessionId: "s1", running: false } },
+			{ type: "selected", session: { id: "s1", cwd: "/workspace", path: "/sessions/s1.jsonl" } },
+			{ type: "client", id: "client", serverId: "engine" },
+			{ type: "snapshot", value: { ...sessionSnapshot(), sessionId: "s1", cwd: "/workspace" } },
 		] } });
 		paint();
 		expect(status).toHaveBeenLastCalledWith("connected");
 		return { connection, status, receive, channel };
 	}
-	return { open, sent, network, closed };
+	return { open, sent, network, closed, document };
 }
 
-it("Android 页面直接接收首帧，离开时关闭自己的原生通道", () => {
-	const { open, sent, closed } = androidPage();
+it("Android 页面接收首帧并上报焦点，不注册浏览器通知目标", () => {
+	const { open, sent, closed, document } = androidPage();
 	const page = open();
+	document.visibilityState = "hidden";
+	document.dispatchEvent(new Event("visibilitychange"));
 	page.connection.close();
 	expect(closed).toEqual([page.channel]);
-	expect(sent.map(item => item.kind)).toEqual(["attention", "ack"]);
+	expect(sent).toEqual([
+		{ kind: "attention", value: { focused: true, destination: null } },
+		{ kind: "ack", id: 1 },
+		{ kind: "attention", value: { focused: false, destination: null } },
+	]);
 });
 
 it("Android 从本机引擎读取文件列表，不访问网络", async () => {

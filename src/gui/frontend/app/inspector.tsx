@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { fade, settle } from "@/ui/motion/transitions.ts";
-import type { useGui } from "./use-gui.ts";
+import type { useInspector } from "./use-inspector.ts";
 
-export function Inspector({ panels, docked, children }: {
-	panels: ReturnType<typeof useGui>["panels"]; docked: boolean; children: ReactNode;
+export function Inspector({ inspector, docked, children }: {
+	inspector: ReturnType<typeof useInspector>; docked: boolean; children: ReactNode;
 }) {
-	const { overlay, dismissOverlay, sessionPanelOpen: open } = panels;
+	const { overlay, dismissOverlay, open } = inspector;
 	const panel = useRef<HTMLElement>(null);
 	const trigger = useRef<HTMLElement | null>(null);
 	useLayoutEffect(() => {

@@ -17,9 +17,8 @@ export function StreamingText({ text, active }: { text: string; active: boolean 
 	// 历史消息不安装动画层，流式结束后保留渲染结构。
 	const [revealMounted, setRevealMounted] = useState(active);
 	if (active && !revealMounted) setRevealMounted(true);
-	const content = <MarkdownText text={text} reveal={revealMounted} />;
 	return <Streaming value={active}>
-		<div className="streaming-markdown">{revealMounted ? <TextReveal text={stripAnsi(text)} active={active}>{content}</TextReveal> : content}</div>
+		<div className="streaming-markdown"><MarkdownText text={text} reveal={revealMounted} /></div>
 	</Streaming>;
 }
 
@@ -86,9 +85,10 @@ const revealPlugins = [...htmlPlugins, rehypeTextReveal];
 export const MarkdownText = memo(function MarkdownText({ text, reveal = false }: { text: string; reveal?: boolean }) {
 	const streaming = useContext(Streaming);
 	const plugins = useMemo(() => streaming ? [...markdownPlugins, streamingMarkdown()] : markdownPlugins, [streaming]);
-	const source = stripAnsi(text);
-	return <MarkdownSource value={source}>
+	const source = useMemo(() => stripAnsi(text), [text]);
+	const content = <MarkdownSource value={source}>
 		<Markdown remarkPlugins={plugins} rehypePlugins={reveal ? revealPlugins : htmlPlugins}
 			components={markdownComponents} urlTransform={markdownUrl}>{source}</Markdown>
 	</MarkdownSource>;
+	return reveal ? <TextReveal text={source} active={streaming}>{content}</TextReveal> : content;
 });

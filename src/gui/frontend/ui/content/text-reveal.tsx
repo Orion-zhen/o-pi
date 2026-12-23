@@ -16,13 +16,12 @@ export function TextReveal({ text, active, children }: { text: string; active: b
 		return () => document.removeEventListener("visibilitychange", update);
 	}, [active, contentVisible]);
 	const enabled = active && contentVisible && visible;
-	const [frame, setFrame] = useState({ text, enabled, from: text.length, visible, resume: !visible });
-	if (text !== frame.text || enabled !== frame.enabled || visible !== frame.visible) {
+	const [frame, setFrame] = useState({ text, enabled, from: text.length, resume: !visible });
+	if (text !== frame.text || enabled !== frame.enabled) {
 		// 页面恢复后的首批更新来自宿主重同步，只重建基线，不补播后台文字。
-		const resumed = visible && !frame.visible;
-		const append = enabled && frame.enabled && !frame.resume && !resumed && text.startsWith(frame.text);
-		setFrame({ text, enabled, from: append ? frame.text.length : text.length, visible,
-			resume: !visible || (frame.resume || resumed) && text === frame.text });
+		const append = enabled && frame.enabled && !frame.resume && text.startsWith(frame.text);
+		const resume = !visible || (frame.resume && text === frame.text);
+		setFrame({ text, enabled, from: append ? frame.text.length : text.length, resume });
 	}
 	return <RevealFrame value={frame}>{children}</RevealFrame>;
 }

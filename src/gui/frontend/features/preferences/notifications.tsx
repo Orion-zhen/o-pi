@@ -6,8 +6,9 @@ import { Feedback } from "@/ui/feedback.tsx";
 import { SettingsSection } from "@/forms/settings-controls.tsx";
 
 export function NotificationSettings() {
-	if (window.opiAndroid) return <SettingsSection title="通知权限">
-		<Button onClick={() => androidRequest({ kind: "notifications" })}>系统通知设置</Button>
+	const bridge = window.opiAndroid;
+	if (bridge) return <SettingsSection title="通知权限">
+		<Button onClick={() => androidRequest(bridge, { kind: "notifications" })}>系统通知设置</Button>
 	</SettingsSection>;
 	return <BrowserNotifications />;
 }

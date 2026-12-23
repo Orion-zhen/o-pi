@@ -35,10 +35,12 @@ export function resetPreferences(document: ReadyGuiConfig, keys: readonly string
 	return formDraft(document, content);
 }
 
-export function preferenceSave(base: ReadyGuiConfig, draft: ReadyGuiDraft, latest: GuiConfigDocument) {
+export function preferenceSave({ base, document: draft, categories }: {
+	base: ReadyGuiConfig; document: ReadyGuiDraft; categories: readonly GuiSection[];
+}, latest: GuiConfigDocument) {
 	const conflict = { original: base.content, content: draft.content };
 	if (latest.state === "error") return conflict;
-	const keys = guiSections.filter((section) => sectionChanged(base.value, draft.value, section)).flatMap((section) => [...sectionKeys[section]]);
+	const keys = categories.flatMap<string>(section => sectionKeys[section]);
 	const originalValues = parse(base.content ?? "{}") as Record<string, unknown>;
 	// 只合并未编辑分区的外部修改。已编辑分区冲突时交给后端拒绝保存。
 	if (latest.content !== base.content) {

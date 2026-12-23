@@ -6,12 +6,15 @@ import { AnimatedBackground } from "./motion/animated-background.tsx";
 
 const Group = createContext<{ style: string; highlight?: { id: string; value: string } }>({ style: "" });
 
-export function ToggleGroup({ className, variant, size = "default", animated, children, ...props }: ComponentProps<typeof Primitive.Root> & {
+type Selection = { type: "single"; value: string } | { type: "multiple"; value: string[] };
+
+export function ToggleGroup({ className, variant, size = "default", animated, children, ...props }: ComponentProps<typeof Primitive.Root> & Selection & {
+	defaultValue?: never;
 	variant?: "outline"; size?: keyof typeof controlSize; animated?: boolean;
 }) {
 	const id = useId();
 	const style = cn(controlSize[size], variant === "outline" ? "border-input bg-(--surface)" : "bg-transparent");
-	const group = animated && props.type === "single" ? { style, highlight: { id, value: props.value ?? "" } } : { style };
+	const group = animated && props.type === "single" ? { style, highlight: { id, value: props.value } } : { style };
 	return <Primitive.Root className={cn("flex items-center justify-center gap-1", className)} {...props}>
 		<Group value={group}>{children}</Group>
 	</Primitive.Root>;

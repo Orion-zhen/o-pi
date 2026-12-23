@@ -60,17 +60,16 @@ describe("当前轮次中的稳定内容", () => {
 		expect(document.querySelector('[data-entry-id="checked"]')?.closest(".reply-body")
 			?.querySelector(".reply-metrics")?.textContent).toContain("速度 2.0 tok/s");
 		await clickButton(".activity-summary");
-		const summary = document.querySelector(".activity-summary");
-		const output = document.querySelector(".activity-body pre");
-		expect(output?.textContent).toContain("file content");
+		await clickButton(".tool-parameters .disclosure-trigger");
+		expect(document.querySelector(".activity-body pre")?.textContent).toContain("file content");
 		const messages = [...initial.messages, assistant([text("新说明"), { ...call, id: "next" }])];
 		await render({ ...initial, messages }, ["user", "checked", "result", "next-entry"]);
-		expect(document.querySelector('.reply-body [data-entry-id="checked"] .streaming-markdown > p')?.textContent).toBe("已检查组件");
+		expect(document.querySelector('[data-entry-id="checked"]')?.textContent).toBe("已检查组件");
 		const metrics = document.querySelector('[data-entry-id="checked"]')?.closest(".reply-body")?.querySelector(".reply-metrics");
 		expect(metrics?.textContent).toContain("速度 2.0 tok/s");
 		expect(metrics?.textContent).toContain("输出");
-		expect(document.querySelector(".activity-summary")).toBe(summary);
-		expect(summary?.getAttribute("aria-expanded")).toBe("true");
-		expect(document.querySelector(".activity-body pre")).toBe(output);
+		expect(document.querySelector(".activity-summary")?.getAttribute("aria-expanded")).toBe("true");
+		expect(document.querySelector(".tool-parameters button")?.getAttribute("aria-expanded")).toBe("true");
+		expect(document.querySelector(".activity-body pre")?.textContent).toContain("file content");
 	});
 });

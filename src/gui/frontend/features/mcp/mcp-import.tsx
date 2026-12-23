@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { mcpNameKey } from "../../../../harness/tools/mcp/editor.ts";
 import { Button } from "@/ui/button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { Switch } from "@/ui/switch.tsx";
 import { Input, Textarea } from "@/ui/input.tsx";
-import { importMcpServers, mcpDraftIssues, mcpServerSummary, type McpDraft, type McpServerDraft } from "./mcp-draft.ts";
+import { analyzeMcpDraft, importMcpServers, mcpServerSummary, type McpDraft, type McpServerDraft } from "./mcp-draft.ts";
 
 export function McpImport({ draft, disabled, apply, cancel }: {
 	draft: McpDraft; disabled: boolean; apply: (draft: McpDraft) => void; cancel: () => void;
@@ -13,9 +13,12 @@ export function McpImport({ draft, disabled, apply, cancel }: {
 	const [servers, setServers] = useState<McpServerDraft[]>();
 	const [replace, setReplace] = useState(new Set<number>());
 	const [error, setError] = useState("");
-	const entries = draft.servers.map(({ name, id }, index) => ({ name, id, index }));
-	const groups = Map.groupBy(entries, server => mcpNameKey(server.name));
-	const preview = servers && mcpDraftIssues(servers).map(({ server, issues }) => {
+	const groups = useMemo(() => {
+		const entries = draft.servers.map(({ id, name }, index) => ({ id, name, index }));
+		return Map.groupBy(entries, server => mcpNameKey(server.name));
+	}, [draft.servers]);
+	const imported = useMemo(() => servers && analyzeMcpDraft({ root: {}, servers }).servers, [servers]);
+	const preview = imported?.map(({ server, issues }) => {
 		const errors = issues.map(({ message }) => message);
 		const matches = groups.get(mcpNameKey(server.name));
 		const conflict = matches?.[0]?.name;

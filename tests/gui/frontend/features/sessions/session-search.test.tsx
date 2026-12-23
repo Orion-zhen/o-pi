@@ -1,45 +1,39 @@
 import { act } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { useSessionSearch } from "../../../../../src/gui/frontend/features/sessions/use-session-search.ts";
 import { SearchExcerptText } from "../../../../../src/gui/frontend/features/sessions/search-excerpt.tsx";
 import type { GlobalSend } from "../../../../../src/gui/frontend/connection/connection.ts";
 import type { GlobalQuery, Query } from "../../../../../src/protocol/queries.ts";
 import type { SessionSearchPage } from "../../../../../src/protocol/session-search.ts";
-import { click } from "../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 
-const render = useReactFixture();
-beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
+const render = useReactFixture(() => { vi.useRealTimers(); vi.resetAllMocks(); });
 const query = vi.fn<Query<GlobalQuery>>();
 const send = vi.fn<GlobalSend>();
 const report = vi.fn();
-beforeEach(() => { query.mockReset(); send.mockReset().mockResolvedValue(undefined); report.mockReset(); });
-function View({ cwd = "/project", connected = true }: { cwd?: string; connected?: boolean }) {
-	const search = useSessionSearch(cwd, connected, query as Query<GlobalQuery>, send, report);
-	return <>
-		<button onClick={() => search.setText("中文")}>中文</button>
-		<button onClick={() => search.setText("另一个")}>另一个</button>
-		<button onClick={() => search.setText("")}>清空</button>
-		<button onClick={() => search.invalidate(["/project"])}>当前工作区变化</button>
-		<button onClick={() => search.invalidate(["/other"])}>其他工作区变化</button>
-		<button onClick={() => search.invalidate(null)}>手动刷新</button>
-		<output data-state={search.result?.state ?? "idle"}>{search.text}|{search.result?.state === "error" ? search.result.message : ""}
-			{search.result?.hits.map((hit) => <span key={hit.path}><SearchExcerptText value={hit.excerpt} /></span>)}
-		</output>
-	</>;
+beforeEach(() => { vi.useFakeTimers(); send.mockResolvedValue(undefined); });
+
+let search: ReturnType<typeof useSessionSearch>;
+function View({ cwd = "/project", connected = true, revision = 0 }: { cwd?: string; connected?: boolean; revision?: number }) {
+	search = useSessionSearch(cwd, connected, query as Query<GlobalQuery>, send, report, revision);
+	return null;
 }
-const page = (done = false): SessionSearchPage => ({ hits: [], done, total: done ? 0 : 2, scanned: 0 });
-function firstSearchId() {
-	const request = query.mock.calls[0]?.[0];
-	if (request?.query !== "searchSessions") throw new Error("未发起搜索");
-	return request.id;
-}
-async function tick() { await act(async () => vi.advanceTimersByTimeAsync(250)); }
+const empty: SessionSearchPage = { hits: [], done: true, total: 0, scanned: 0 };
+const firstPage: SessionSearchPage = {
+	done: false, total: 2, scanned: 1,
+	hits: [{ path: "one", source: "user", excerpt: { text: "中文片段", ranges: [[0, 2]] } }],
+};
+const type = (text: string) => act(() => search.setText(text));
+const tick = () => act(() => vi.advanceTimersByTimeAsync(250));
 async function startSearch() {
 	await render(<View />);
-	await click("中文");
+	await type("中文");
 	await tick();
+}
+function searchRequest(index: number) {
+	const request = query.mock.calls[index]?.[0];
+	if (request?.query !== "searchSessions") throw new Error("未发起搜索");
+	return request;
 }
 
 it("正文摘要保留来源、词间空白和 Unicode 高亮，前文可独立裁剪", async () => {
@@ -55,85 +49,80 @@ it("正文摘要保留来源、词间空白和 Unicode 高亮，前文可独立�
 	expect([...document.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual([first, second]);
 });
 
-it("输入防抖，首批显示后才拉取下一批，清空立即恢复并取消在途查询", async () => {
-	const next = Promise.withResolvers<SessionSearchPage>();
-	query.mockResolvedValueOnce({ ...page(), scanned: 1, hits: [{ path: "one", source: "user", excerpt: { text: "中文片段", ranges: [[0, 2]] } }] })
-		.mockReturnValueOnce(next.promise);
-	await render(<View />);
-	await click("中文");
-	expect(query).not.toHaveBeenCalled();
+it("未选择工作区时保留输入，不显示搜索中或发起查询", async () => {
+	await render(<View cwd="" />);
+	await type("中文");
+	expect(search.text).toBe("中文");
+	expect(search.result).toBeUndefined();
 	await tick();
-	expect(query.mock.calls.map(([value]) => value.query)).toEqual(["searchSessions", "continueSessionSearch"]);
-	expect(document.querySelector("mark")?.textContent).toBe("中文");
-	expect(document.querySelector(".search-excerpt-prefix")).toBeNull();
-	expect(document.querySelector("output")?.dataset.state).toBe("searching");
-	await click("清空");
-	expect(document.querySelector("output")?.dataset.state).toBe("idle");
-	const id = firstSearchId();
-	expect(query.mock.calls[1]?.[0]).toMatchObject({ id });
-	expect(send).toHaveBeenCalledWith({ action: "cancelSessionSearch", id });
-	await act(async () => next.resolve({ ...page(true), scanned: 2, total: 2, hits: [{ path: "late", source: "user", excerpt: { text: "过时结果", ranges: [[0, 2]] } }] }));
-	expect(document.body.textContent).not.toContain("过时结果");
-	expect(send).toHaveBeenCalledTimes(1);
+	expect(query).not.toHaveBeenCalled();
 });
 
-it("首批结果返回前切换搜索立即取消旧任务，迟到结果不能覆盖新查询", async () => {
-	const first = Promise.withResolvers<SessionSearchPage>();
-	query.mockReturnValueOnce(first.promise).mockResolvedValueOnce(page(true));
-	await startSearch();
-	await click("另一个");
-	const id = firstSearchId();
-	expect(send).toHaveBeenCalledWith({ action: "cancelSessionSearch", id });
+it("连续输入只搜最后一项，首批结果可读，清空取消在途分页", async () => {
+	const next = Promise.withResolvers<SessionSearchPage>();
+	query.mockResolvedValueOnce(firstPage).mockReturnValueOnce(next.promise);
+	await render(<View />);
+	await type("中");
+	await type("中文");
+	expect(query).not.toHaveBeenCalled();
 	await tick();
-	expect(query.mock.calls[1]?.[0]).not.toMatchObject({ id });
-	expect(document.querySelector("output")?.dataset.state).toBe("done");
-	await act(async () => first.resolve(page()));
-	expect(send).toHaveBeenCalledTimes(1);
+	const request = searchRequest(0);
+	expect(request).toMatchObject({ text: "中文", cwd: "/project" });
+	const { id } = request;
+	expect(query).toHaveBeenLastCalledWith({ query: "continueSessionSearch", id });
+	expect(search.result).toMatchObject({ state: "searching", scanned: 1, total: 2, hits: firstPage.hits });
+	await type("");
+	expect(search.result).toBeUndefined();
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "cancelSessionSearch", id });
+	await act(async () => next.resolve({ ...empty, scanned: 2, total: 2 }));
+	expect(search.result).toBeUndefined();
+});
+
+it("首批返回前切换搜索，取消失败仍能继续，迟到结果不能覆盖新查询", async () => {
+	const first = Promise.withResolvers<SessionSearchPage>();
+	query.mockReturnValueOnce(first.promise).mockResolvedValueOnce(empty);
+	send.mockRejectedValueOnce(new Error("取消失败"));
+	await startSearch();
+	const { id } = searchRequest(0);
+	await type("另一个");
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "cancelSessionSearch", id });
+	expect(report).toHaveBeenCalledWith("取消失败");
+	await tick();
+	const next = searchRequest(1);
+	expect(next.text).toBe("另一个");
+	expect(next.id).not.toBe(id);
+	await act(async () => first.resolve(firstPage));
 	expect(query).toHaveBeenCalledTimes(2);
-	expect(document.querySelector("output")?.textContent).toBe("另一个|");
+	expect(search.text).toBe("另一个");
+	expect(search.result).toMatchObject({ state: "done", hits: [] });
 });
 
 it("正文失效通知重新搜索并清除旧结果，不依赖列表更新", async () => {
-	query.mockResolvedValueOnce({ ...page(true), hits: [{ path: "/history.jsonl", source: "user", excerpt: { text: "中文旧正文", ranges: [[0, 2]] } }] })
-		.mockResolvedValueOnce(page(true));
+	query.mockResolvedValueOnce({ ...firstPage, done: true, total: 1 }).mockResolvedValueOnce(empty);
 	await startSearch();
-	expect(document.body.textContent).toContain("中文旧正文");
-	await click("当前工作区变化"); await tick();
+	expect(search.result?.hits).toEqual(firstPage.hits);
+	await render(<View revision={1} />);
+	expect(search.result?.hits).toEqual([]);
+	await tick();
 	expect(query).toHaveBeenCalledTimes(2);
-	expect(document.body.textContent).not.toContain("中文旧正文");
-	expect(document.querySelector("output")?.dataset.state).toBe("done");
-});
-
-it("其他工作区持续变化不打断当前搜索，手动刷新仍重新查询", async () => {
-	query.mockResolvedValue(page(true));
-	await render(<View />);
-	await click("中文");
-	for (let index = 0; index < 5; index++) {
-		await click("其他工作区变化");
-		await act(async () => vi.advanceTimersByTimeAsync(100));
-	}
-	expect(query).toHaveBeenCalledTimes(1);
-	expect(document.querySelector("output")?.dataset.state).toBe("done");
-	await click("手动刷新"); await tick();
-	expect(query).toHaveBeenCalledTimes(2);
+	expect(search.result?.state).toBe("done");
 });
 
 it("工作区切换清空输入，不恢复上一个工作区的旧搜索", async () => {
-	query.mockResolvedValue(page(true));
+	query.mockResolvedValue(empty);
 	await startSearch();
 	await render(<View cwd="/other" />);
-	expect(document.querySelector("output")?.dataset.state).toBe("idle");
+	expect(search.result).toBeUndefined();
 	await render(<View />);
-	expect(document.querySelector("output")?.textContent).toBe("|");
+	expect(search.text).toBe("");
 });
 
 it("查询失败和断连显示错误，不被当作空结果，恢复后重新查询", async () => {
-	query.mockRejectedValueOnce(new Error("读取失败")).mockResolvedValueOnce(page(true));
+	query.mockRejectedValueOnce(new Error("读取失败")).mockResolvedValueOnce(empty);
 	await startSearch();
-	expect(document.querySelector("output")?.dataset.state).toBe("error");
-	expect(document.body.textContent).toContain("读取失败");
+	expect(search.result).toMatchObject({ state: "error", message: "读取失败" });
 	await render(<View connected={false} />);
-	expect(document.body.textContent).toContain("连接已断开");
+	expect(search.result).toMatchObject({ state: "error", message: expect.stringContaining("连接已断开") });
 	await render(<View />); await tick();
-	expect(document.querySelector("output")?.dataset.state).toBe("done");
+	expect(search.result?.state).toBe("done");
 });

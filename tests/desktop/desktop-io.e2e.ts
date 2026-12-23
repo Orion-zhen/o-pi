@@ -31,7 +31,7 @@ test("原生保存和外链通过限定桥接执行，渲染进程没有 Node �
 	const editor = page.getByRole("textbox", { name: "消息", exact: true });
 	await editor.fill("!printf desktop-export");
 	await editor.press("ControlOrMeta+Enter");
-	await expect(page.locator(".message.bashExecution").last()).toContainText("desktop-export");
+	await expect(page.getByLabel("输出", { exact: true }).last()).toContainText("desktop-export");
 	await page.getByRole("button", { name: "会话操作", exact: true }).click();
 	await page.getByRole("menuitem", { name: "导出 HTML", exact: true }).click();
 	await expect(async () => expect(await readFile(exported, "utf8")).toContain("session-data")).toPass();

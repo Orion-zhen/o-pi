@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { sessionEntryToContextMessages } from "../../../src/harness/context/messages.ts";
+import { parseSessionEntryLine } from "../../../src/harness/session/history/jsonl.ts";
 import { projectToolOutput } from "../../../src/host/history/tool-output.ts";
 import type { TextContent } from "@earendil-works/pi-ai";
 import { prepareTranscript } from "../../../src/client/chat/replies.ts";
@@ -128,6 +130,36 @@ describe("回复分组和状态", () => {
 		const completed = replies(source({ messages: [user, failed, assistant([text("重试完成")], "stop")] }));
 		expect(completed[0]).toMatchObject({ key: retrying[0]?.key, state: "completed", error: undefined });
 		expect(completed[0]?.items).toContainEqual(expect.objectContaining({ kind: "error", text: "暂时不可用" }));
+	});
+
+	it.each([undefined, false])("历史扩展和技能消息 display=%s 时不占行、不打断工具调用与结果的关联", (display) => {
+		function hidden(customType: string, details?: unknown) {
+			const entry = parseSessionEntryLine(JSON.stringify({
+				type: "custom_message", id: customType, parentId: null, timestamp: new Date(1).toISOString(),
+				customType, content: "隐藏内容", display, details,
+			}));
+			if (entry?.type !== "custom_message") throw new Error("缺少历史自定义消息");
+			return sessionEntryToContextMessages(entry);
+		}
+		const rows = transcriptRows(source({ messages: [
+			...hidden("setup"), user, ...hidden("internal"), assistant([call]),
+			...hidden(manualSkill.customType, manualSkill.details), result, assistant([text("完成")], "stop"),
+		] }));
+		expect(rows).toMatchObject([
+			{ kind: "message", messageIndex: 1, message: user },
+			{ kind: "reply", messageIndices: [2, 3, 4, 5, 6], items: [
+				{ kind: "tool", tool: { state: "completed" } }, { kind: "text", text: "完成" },
+			] },
+		]);
+	});
+
+	it("可见的普通扩展消息在回复外独立展示，在回复内保持原位置", () => {
+		const notice = { role: "custom" as const, customType: "notice", content: "已加载", display: true, timestamp: 1 };
+		const rows = transcriptRows(source({ messages: [notice, user, notice, assistant([text("完成")], "stop")] }));
+		expect(rows).toMatchObject([
+			{ kind: "message", message: notice }, { kind: "message", message: user },
+			{ kind: "reply", items: [{ kind: "message", message: notice }, { kind: "text", text: "完成" }] },
+		]);
 	});
 
 	it("连续手动加载分别显示，重复加载也不生成或修改模型回复", () => {

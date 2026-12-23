@@ -11,6 +11,7 @@ declare global {
 }
 
 type AndroidRequest =
+	| DirectoryRequest | FileRequest
 	| { kind: "ready" | "pause" | "attach" | "notifications" }
 	| { kind: "appearance"; dark: boolean; background: string }
 	| { kind: "pin"; path: string }
@@ -28,8 +29,8 @@ type DirectoryRequest = { kind: "directory" };
 type FileRequest = { kind: "resolve"; id: number; cwd: string };
 type PathResult = { kind: "path"; id?: number } & ({ path: string | null } | { error: string });
 
-export function androidRequest(request: AndroidRequest, bridge = window.opiAndroid) {
-	bridge?.postMessage(JSON.stringify(request));
+export function androidRequest(bridge: AndroidBridge, request: AndroidRequest) {
+	bridge.postMessage(JSON.stringify(request));
 }
 
 export function listenAndroid(bridge: AndroidBridge, run: (command: AndroidCommand) => void) {
@@ -38,9 +39,9 @@ export function listenAndroid(bridge: AndroidBridge, run: (command: AndroidComma
 		if (command.kind !== "path") run(command);
 	};
 	bridge.addEventListener("message", receive);
-	androidRequest({ kind: "ready" }, bridge);
+	androidRequest(bridge, { kind: "ready" });
 	return () => {
-		androidRequest({ kind: "pause" }, bridge);
+		androidRequest(bridge, { kind: "pause" });
 		bridge.removeEventListener("message", receive);
 	};
 }
@@ -61,7 +62,7 @@ export async function requestPath(bridge: AndroidBridge, request: DirectoryReque
 	bridge.addEventListener("message", receive);
 	signal?.addEventListener("abort", abort);
 	try {
-		bridge.postMessage(JSON.stringify(request));
+		androidRequest(bridge, request);
 		return await promise;
 	} finally {
 		bridge.removeEventListener("message", receive);
@@ -78,8 +79,9 @@ export async function incomingPath(bridge: AndroidBridge, id: number, cwd: strin
 export async function* incomingFiles(bridge: AndroidBridge, ids: number[], cwd: string, signal: AbortSignal) {
 	for (const id of ids) {
 		const response = await fetch(`/api/incoming/${id}`, { signal });
-		if (!response.ok || !response.body) throw new Error("无法读取分享的文件。");
-		const name = decodeURIComponent(response.headers.get("X-Name") ?? "附件");
+		const filename = response.headers.get("X-Name");
+		if (!response.ok || !response.body || filename === null) throw new Error("无法读取分享的文件。");
+		const name = decodeURIComponent(filename);
 		const reader = response.body.getReader();
 		const chunks: BlobPart[] = [];
 		let size = 0;
@@ -116,11 +118,11 @@ export function androidColors(document: GuiConfigDocument): GuiConfigDocument {
 		: parseGuiConfig({ path: document.path, defaults }, document.content);
 }
 
-export function syncAndroidBars(theme: "system" | "dark" | "light") {
+export function syncAndroidBars(bridge: AndroidBridge, theme: "system" | "dark" | "light") {
 	const media = matchMedia("(prefers-color-scheme: dark)");
 	const update = () => {
 		const dark = theme === "dark" || theme === "system" && media.matches;
-		androidRequest({ kind: "appearance", dark, background: GUI_BACKGROUNDS[dark ? "dark" : "light"] });
+		androidRequest(bridge, { kind: "appearance", dark, background: GUI_BACKGROUNDS[dark ? "dark" : "light"] });
 	};
 	update();
 	media.addEventListener("change", update);

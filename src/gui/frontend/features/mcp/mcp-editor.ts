@@ -2,13 +2,14 @@ import { isRecord } from "../../../../harness/platform/record.ts";
 import { DEFAULT_MCP_TIMEOUT_SECONDS, resolveExposureAlias } from "../../../../harness/tools/mcp/types.ts";
 import { configDraftText } from "@/forms/config-text.ts";
 import { equalConfigValues } from "../../../../harness/config/values.ts";
-import { mcpDefaultRegistration, parseMcpConfig, type McpConfig } from "../../../../harness/tools/mcp/editor.ts";
-import { createMcpDraft, mcpDraftSerializable, mcpDraftValue, remoteMcpTransport, type McpDraft } from "./mcp-draft.ts";
+import { mcpDefaultRegistration, parseMcpConfig, validateMcpConfig, type McpConfig } from "../../../../harness/tools/mcp/editor.ts";
+import { analyzeMcpDraft, createMcpDraft, remoteMcpTransport, type McpDraft } from "./mcp-draft.ts";
 
+type McpDocument = { content: string; value: McpConfig };
 type ParsedMcp = { state: "parsed"; value: McpConfig } | { state: "invalid"; message: string };
-export type McpEditor = { sourceEdited: boolean } & (
+type McpEditor = { sourceEdited: boolean } & (
 	| { mode: "source"; content: string; parsed: ParsedMcp }
-	| { mode: "form"; draft: McpDraft; baselineDraft: McpDraft; source: string }
+	| { mode: "form"; draft: McpDraft; baselineDraft: McpDraft; source: McpDocument }
 );
 
 type McpSource = Extract<McpEditor, { mode: "source" }>;
@@ -18,10 +19,13 @@ export function savedMcpSource(original: string | null): McpSource {
 	return { ...readMcpSource(formText), content };
 }
 
+export function parsedMcpSource({ content, value }: McpDocument, sourceEdited = false): McpSource {
+	return { mode: "source", content, parsed: { state: "parsed", value }, sourceEdited };
+}
+
 export function readMcpSource(content: string, sourceEdited = false): McpSource {
 	try {
-		const value = parseMcpConfig(content);
-		return { mode: "source", content, parsed: { state: "parsed", value }, sourceEdited };
+		return parsedMcpSource({ content, value: parseMcpConfig(content) }, sourceEdited);
 	} catch (error) {
 		// 损坏配置保留原文，交给 JSON 编辑器修复。
 		return { mode: "source", content, parsed: { state: "invalid", message: error instanceof Error ? error.message : String(error) }, sourceEdited };
@@ -31,12 +35,12 @@ export function readMcpSource(content: string, sourceEdited = false): McpSource 
 export function mcpForm(source: McpSource, previous?: McpDraft): McpEditor {
 	if (source.parsed.state === "invalid") return source;
 	const draft = createMcpDraft(source.parsed.value, previous);
-	return { mode: "form", draft, baselineDraft: draft, source: source.content, sourceEdited: source.sourceEdited };
+	return { mode: "form", draft, baselineDraft: draft, source: { content: source.content, value: source.parsed.value }, sourceEdited: source.sourceEdited };
 }
 
 export function discardMcpEditor(saved: McpSource, editor: McpEditor): McpEditor {
 	if (editor.mode === "source") return saved;
-	if (saved.content === editor.source) return { ...editor, draft: editor.baselineDraft, sourceEdited: false };
+	if (saved.content === editor.source.content) return { ...editor, draft: editor.baselineDraft, sourceEdited: false };
 	return mcpForm(saved, editor.baselineDraft);
 }
 
@@ -65,13 +69,18 @@ function comparableConfig({ mcpServers, ...root }: McpConfig): unknown {
 }
 
 /** 手写过源码时以该原文为基准，否则表单改回保存值后恢复文件原文。 */
-export function mcpEditorContent(editor: McpEditor, saved: McpSource): string | undefined {
-	if (editor.mode === "source") return editor.content;
-	if (!mcpDraftSerializable(editor.draft)) return undefined;
+export function analyzeMcpEditor(editor: McpEditor, saved: McpSource) {
+	if (editor.mode === "source") {
+		const { content, parsed } = editor;
+		const errors = parsed.state === "parsed" ? validateMcpConfig(parsed.value) : [parsed.message];
+		const write = parsed.state === "parsed" && !errors.length ? { content, value: parsed.value } : undefined;
+		return { content, write, errors, servers: [] };
+	}
+	const { servers, value, errors, valid } = analyzeMcpDraft(editor.draft);
+	if (!value) return { content: undefined, write: undefined, errors, servers };
 	const baseline = !editor.sourceEdited && saved.parsed.state === "parsed"
-		? { content: saved.content, value: saved.parsed.value }
-		: { content: editor.source, value: mcpDraftValue(editor.baselineDraft) };
-	const value = mcpDraftValue(editor.draft);
-	if (equalConfigValues(comparableConfig(baseline.value), comparableConfig(value))) return baseline.content;
-	return `${JSON.stringify(value, null, 2)}\n`;
+		? { content: saved.content, value: saved.parsed.value } : editor.source;
+	const source = equalConfigValues(comparableConfig(baseline.value), comparableConfig(value))
+		? baseline : { content: `${JSON.stringify(value, null, 2)}\n`, value };
+	return { content: source.content, write: valid ? source : undefined, errors, servers };
 }

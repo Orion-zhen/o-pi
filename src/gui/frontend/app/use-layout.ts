@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 
-export type LayoutDimension = "left" | "right" | "conversation" | "files";
+type LayoutDimension = "left" | "right" | "conversation" | "files";
 type LayoutValues = Partial<Record<LayoutDimension, number>>;
 const dimensions: LayoutDimension[] = ["left", "right", "conversation", "files"];
 const storageKey = (dimension: LayoutDimension) => `opi.gui.layout.v1.${dimension}`;

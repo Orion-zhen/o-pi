@@ -4,8 +4,8 @@ import { copyMenu, hasTextSelection } from "@/ui/copy-menu.ts";
 import { androidRequest } from "@/connection/android.ts";
 
 export function nativeFileEvents(cwd: string, path: string, file: boolean, report: (message: string) => void): HTMLAttributes<HTMLElement> {
-	const desktop = window.opi;
-	if (!desktop && !window.opiAndroid) return {};
+	const { opi: desktop, opiAndroid: android } = window;
+	if (!desktop && !android) return {};
 	if (isRemoteLocation(cwd)) return { onContextMenu: copyMenu(path) };
 	return {
 		draggable: !!desktop && file,
@@ -13,8 +13,7 @@ export function nativeFileEvents(cwd: string, path: string, file: boolean, repor
 			if (hasTextSelection()) return;
 			event.preventDefault(); event.stopPropagation();
 			if (desktop) void desktop.fileMenu(cwd, path).catch((error: unknown) => report(String(error)));
-			else if (file) androidRequest({ kind: "menu", cwd, path });
-			else androidRequest({ kind: "pin", path: `${cwd}/${path}` });
+			else if (android) androidRequest(android, file ? { kind: "menu", cwd, path } : { kind: "pin", path: `${cwd}/${path}` });
 		},
 		onDragStart(event) {
 			event.preventDefault();

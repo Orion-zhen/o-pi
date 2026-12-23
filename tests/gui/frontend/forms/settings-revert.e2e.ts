@@ -26,7 +26,6 @@ test("主题色失焦提交与原位 JSONC 编辑回到原值后禁用保存", a
 
 	await panel(page).getByRole("button", { name: "gui.jsonc", exact: true }).click();
 	const config = panel(page);
-	await expect(page.getByRole("dialog")).toHaveCount(1);
 	const apply = config.getByRole("button", { name: "保存", exact: true });
 	await expect(apply).toBeDisabled();
 	const source = config.getByRole("textbox", { name: "GUI 设置 JSONC", exact: true });

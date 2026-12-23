@@ -6,6 +6,8 @@ import { motion } from "motion/react";
 import { settle } from "@/ui/motion/transitions.ts";
 import type { SidebarView } from "./use-gui.ts";
 import { SidebarWorkbench } from "./sidebar-workbench.tsx";
+import { useSessionHistory } from "@/features/sessions/session-history.tsx";
+import { useFilePane } from "@/features/workspace/use-workbench.ts";
 import { SidebarTools } from "./sidebar-tools.tsx";
 import { useSectionEntrance } from "@/ui/motion/startup-entrance.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -14,10 +16,12 @@ import { WorkspacePicker } from "@/features/workspace/workspace-picker.tsx";
 import { SheetClose, SheetContent, SheetTitle } from "@/ui/sheet.tsx";
 import { Hint } from "@/ui/tooltip.tsx";
 
-export const Sidebar = memo(function Sidebar({ gui, collapsed, toggle, close, drawer, inert }: {
-	gui: SidebarView; collapsed: boolean; toggle: () => void; close: () => void; drawer: boolean; inert: boolean;
+export const Sidebar = memo(function Sidebar({ collapsed, toggle, close, drawer, inert, ...gui }: SidebarView & {
+	collapsed: boolean; toggle: () => void; close: () => void; drawer: boolean; inert: boolean;
 }) {
 	const { animation, interaction } = useSectionEntrance("left");
+	const history = useSessionHistory(gui);
+	const files = useFilePane(gui.cwd);
 	const content = (compact: boolean, mobile: boolean, props?: typeof animation) => <>
 		<motion.div className="sidebar-brand" data-focus-fallback {...props}>
 			{mobile ? <WorkspacePicker gui={gui} close={close} /> : <span className="brand" aria-hidden={compact}>
@@ -30,7 +34,7 @@ export const Sidebar = memo(function Sidebar({ gui, collapsed, toggle, close, dr
 			<div className="sidebar-expanded" inert={compact} aria-hidden={compact}>
 				<div className="sidebar-workbench">
 					{!mobile && <div className="workbench-workspace"><WorkspacePicker gui={gui} close={close} /></div>}
-					<SidebarWorkbench key={gui.cwd} gui={gui} close={close} />
+					<SidebarWorkbench key={gui.cwd} gui={gui} close={close} history={history} files={files} />
 				</div>
 			</div>
 			{!mobile && <div className="sidebar-compact sidebar-scroll" inert={!compact} aria-hidden={!compact}>

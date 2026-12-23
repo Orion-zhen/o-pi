@@ -29,8 +29,8 @@ function withoutDefaults(config: ConfigObject, defaults: ConfigObject, path = ""
 	return result;
 }
 
-export type ServiceView = ReturnType<typeof serviceViews>["services"][number]["view"];
-export type ConfiguredModel = ServiceView["models"][number];
+export type ServiceView = ReturnType<typeof serviceViews>["services"][number];
+export type ConfiguredModel = ServiceView["view"]["models"][number];
 
 /** 解析模型表单的协议和默认值，不改写源文档。 */
 function modelSettingsView(providerId: string, provider: DraftProvider, model: DraftDefinition, sdk: SdkProtocols | undefined) {
@@ -53,7 +53,7 @@ function modelSettingsView(providerId: string, provider: DraftProvider, model: D
 	return { ...entry, type: "chat" as const, configured: model, defaults, compat, thinking };
 }
 
-export function providerSettingsView(id: string, provider: DraftProvider, sdk: SdkProtocols | undefined) {
+function providerSettingsView(id: string, provider: DraftProvider, sdk: SdkProtocols | undefined) {
 	const compat = serviceCompatSettings(id, provider, provider.api ?? sdk?.chat);
 	const models = (provider.models ?? []).map((model, index) => ({ ...modelSettingsView(id, provider, model, sdk), index }));
 	return { compat, models };
@@ -64,16 +64,16 @@ function protocolSource(config: DraftProvider, active: SessionProtocols[string] 
 	return active && !active.gateway ? active : builtin;
 }
 
-export function serviceViews(providers: Record<string, DraftProvider>, issues: ConfigIssue[], builtins: ModelServicesDocument["sdk"], protocols?: SessionProtocols) {
+export function serviceViews(providers: Record<string, DraftProvider>, issues: ConfigIssue[], builtins: ModelServicesDocument["sdk"], protocols: SessionProtocols | undefined) {
 	const remaining = new Map(issues.map(issue => [issue.path, issue]));
 	const services = Object.entries(providers).map(([id, config]) => {
-		const sdk = protocolSource(config, protocols?.[id], builtins[id]);
+		const sdk = protocols && protocolSource(config, protocols[id], builtins[id]);
 		const view = providerSettingsView(id, config, sdk);
 		const models = view.models.map(model => {
 			const path = `${providerPath(id)}/models/${model.index}/contextWindow`;
 			const issue = remaining.get(path);
 			remaining.delete(path);
-			const api = model.api ? undefined : "必填";
+			const api = protocols && !model.api ? "必填" : undefined;
 			const contextWindow = issue && (model.type === "classifier" && model.configured.contextWindow === undefined ? "必填" : issue.message);
 			const error = [api && `API 协议：${api}`, contextWindow && `上下文 Token：${contextWindow}`].filter(Boolean).join("\n");
 			return { ...model, errors: { api, contextWindow }, error };

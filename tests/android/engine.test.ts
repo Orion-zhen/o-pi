@@ -55,7 +55,6 @@ process.on("message", async message => {
 	child.on("message", (message: EngineMessage | { system: Record<string, unknown> }) => {
 		if ("system" in message) { system.push(message.system); return; }
 		if (message.kind !== "delivery") return replies.set(message.id, message);
-		if (message.value.kind !== "frame") return;
 		for (const item of message.value.events) {
 			const event = receiver.accept(item);
 			if (event.type === "selected") sessionId = event.session?.id ?? null;

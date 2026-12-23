@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import type { CatalogQuery, Query } from "../../../../../protocol/queries.ts";
 import { connectionKey } from "../../../../../harness/models/discovery/service-connection.ts";
-import type { ConfiguredModel } from "./settings-view.ts";
+import type { ServiceView } from "./settings-view.ts";
 import type { DraftProvider } from "./model-settings.ts";
 import type { ModelServiceCatalog, ModelServiceConnection } from "../../../../../protocol/config/model-services.ts";
 
@@ -12,14 +12,13 @@ export interface CatalogSession {
 export type ServiceConnectionState = ModelServiceConnection | { status: "unchecked" | "checking" | "unsaved" | "check-failed" };
 type CatalogState = Omit<ModelServiceCatalog, "connection"> & { connection: ServiceConnectionState };
 
-export function useServiceCatalog({ id, session, savedConfig, config, models, disabled }: {
-	id: string;
+export function useServiceCatalog({ service, session, savedConfig, disabled }: {
+	service: ServiceView;
 	session: CatalogSession | null;
 	savedConfig: DraftProvider | undefined;
-	config: DraftProvider;
-	models: ConfiguredModel[];
 	disabled: boolean;
 }) {
+	const { id, config, view } = service;
 	const query = session?.query;
 	const saved = useMemo(() => ({ content: JSON.stringify(savedConfig), key: connectionKey(savedConfig) }), [savedConfig]);
 	const key = useMemo(() => connectionKey(config), [config]);
@@ -32,7 +31,7 @@ export function useServiceCatalog({ id, session, savedConfig, config, models, di
 	const reloadRequired = state?.scope.revision === revision && state.reloadRequired;
 	const connection: ServiceConnectionState = current?.connection ?? { status: session && draft ? "unsaved" : "unchecked" };
 	const candidates = current?.candidates ?? [];
-	const canRetry = !disabled && session?.snapshot.canSubmit === true && connection.status !== "checking";
+	const canRetry = !disabled && !view.missing && session?.snapshot.canSubmit === true && connection.status !== "checking";
 
 	async function retry() {
 		if (!query || !canRetry) return;
@@ -40,7 +39,7 @@ export function useServiceCatalog({ id, session, savedConfig, config, models, di
 		setState(pending);
 		let result: CatalogState;
 		try {
-			const preview = draft && { ...config, models: models.filter(model => model.api).map(model => model.configured) };
+			const preview = draft && { ...config, models: view.models.filter(model => model.api).map(model => model.configured) };
 			result = await query({ query: "modelServiceCatalog", provider: id, ...(preview && { draft: preview }) });
 		} catch {
 			result = { connection: { status: "check-failed" }, candidates: [], reloadRequired };

@@ -25,7 +25,7 @@ export class FileList {
 	}
 
 	get cwd() { return this.scope.cwd; }
-	get changes() { return this.scope.read().onlyChanges; }
+	changes = false;
 
 	cancel() {
 		this.scope.cancel();
@@ -39,7 +39,8 @@ export class FileList {
 	}
 
 	toggleChanges() {
-		this.scope.update({ onlyChanges: !this.changes });
+		this.changes = !this.changes;
+		this.changed();
 		this.refresh();
 	}
 
@@ -75,11 +76,11 @@ export class FileList {
 
 	rows(query: string | undefined, current: string | undefined) {
 		const { theme } = this.ui;
-		const { git, directories, expanded, onlyChanges } = this.scope.read();
+		const { git, directories, expanded } = this.scope.read();
 		const index = indexWorkspaceGit(git.state === "ready" ? git.value : null);
 		const rows: PanelRow[] = [];
 		let empty = theme.muted("无匹配项");
-		if (onlyChanges) {
+		if (this.changes) {
 			if (git.state === "loading") empty = theme.muted("正在读取…");
 			else if (git.state === "error") empty = theme.danger(line(git.message));
 			else if (!git.value) empty = theme.muted("当前工作区不是 Git 仓库");

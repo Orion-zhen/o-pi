@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { useRowActionMenu } from "@/ui/row-action-menu.tsx";
 import { Fade } from "@/ui/motion/animated.tsx";
 import { fade, listDepth, listDeparture } from "@/ui/motion/transitions.ts";
@@ -24,7 +24,7 @@ import { ActivityBorder } from "./activity-border.tsx";
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric" });
 export type SessionRowAction = Extract<GlobalAction, { action: "renameSession" | "autoTitleSession" | "deleteSession" }>;
 
-export const HistorySessionRow = memo(function HistorySessionRow({ item, entry, lists, openDisabled, actionsDisabled, error, run, open, animated, match }: {
+export function HistorySessionRow({ item, entry, lists, openDisabled, actionsDisabled, error, run, open, animated, match }: {
 	item: SessionRow; openDisabled: boolean; actionsDisabled: boolean; error: string; run: (action: SessionRowAction) => void;
 	open: (item: SessionRow) => void; animated: boolean;
 	entry: Pick<ComponentProps<"button">, "tabIndex" | "onFocus" | "onKeyDown">;
@@ -82,4 +82,4 @@ export const HistorySessionRow = memo(function HistorySessionRow({ item, entry, 
 		</Button></Hint>}
 		{controls}
 	</Fade><Feedback compact message={error} tone="error" /></>;
-});
+}

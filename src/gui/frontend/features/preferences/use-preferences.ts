@@ -46,7 +46,7 @@ export function usePreferences(value: GuiAppearance | undefined, reportError: (m
 		const previous = root.dataset.theme;
 		const origin = theme === "system" && (previous === "dark" || previous === "light") ? systemThemeOrigin : undefined;
 		if (!origin) root.dataset.theme = theme;
-		if (window.opiAndroid) return syncAndroidBars(theme);
+		if (window.opiAndroid) return syncAndroidBars(window.opiAndroid, theme);
 		if (!window.opi) return;
 		const cancel = new AbortController();
 		const apply = () => { if (!cancel.signal.aborted) root.dataset.theme = theme; };

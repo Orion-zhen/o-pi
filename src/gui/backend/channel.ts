@@ -1,9 +1,22 @@
-import { diffList } from "../shared/protocol/list-patch.ts";
+import type { SessionInfo } from "../../harness/session/history/types.ts";
+import type { AppClient } from "../../host/client.ts";
 import type { HostConnection } from "../../protocol/connection.ts";
 import type { HostEvent } from "../../protocol/events.ts";
-import type { SessionSnapshot, WorkspaceInfo } from "../../protocol/session-snapshot.ts";
-import type { SessionInfo } from "../../harness/session/history/types.ts";
-import { diffSnapshot, type GuiDelivery, type GuiFrameEvent, type GuiHandshake, type GuiWireEvent } from "../shared/protocol/sync.ts";
+import type { WorkspaceInfo } from "../../protocol/session-snapshot.ts";
+import type { GuiControl } from "../shared/protocol/connection.ts";
+import { diffList } from "../shared/protocol/list-patch.ts";
+import { syncSnapshot, type GuiDelivery, type GuiFrameEvent, type GuiHandshake, type GuiWireEvent, type LiveSnapshot } from "../shared/protocol/sync.ts";
+
+export function connectGuiPage(client: AppClient, send: (delivery: GuiDelivery) => void, serverId: string) {
+	const { acknowledge, attend, close } = connectGuiClient(client, send, serverId);
+	function control(message: GuiControl) {
+		if (message.kind === "ack") return acknowledge(message.id);
+		if (message.kind === "attention") return attend(message.value);
+		const { kind, ...state } = message;
+		void client.dispatch({ action: kind, ...state }, null).catch(error => client.reportError(error));
+	}
+	return { control, close };
+}
 
 export function connectGuiClient(client: HostConnection, send: (delivery: GuiDelivery) => void, serverId?: string) {
 	const channel = new GuiChannel(send);
@@ -14,13 +27,12 @@ export function connectGuiClient(client: HostConnection, send: (delivery: GuiDel
 
 /** 有界发送窗口允许连续推送。窗口满时保留最新状态，不积压 token 事件。 */
 class GuiChannel {
-	private current: Extract<HostEvent, { type: "snapshot" | "offlineHistory" }> = { type: "snapshot", value: null };
-	private sent: SessionSnapshot | null = null;
-	private sessions: SessionInfo[] | undefined;
-	private workspaces: WorkspaceInfo[] | undefined;
-	private dirty = false;
+	private update: LiveSnapshot | { type: "snapshot"; value: null } | Extract<HostEvent, { type: "offlineHistory" }> | undefined;
+	private sent: LiveSnapshot | undefined;
 	// 本批混入替换后，发送时检查正文前缀。
 	private appendOnly = true;
+	private sessions: SessionInfo[] | undefined;
+	private workspaces: WorkspaceInfo[] | undefined;
 	private pending: Exclude<GuiFrameEvent, { type: "snapshot" | "offlineHistory" }>[] = [];
 	private sequence = 0;
 	private acknowledged = 0;
@@ -29,19 +41,26 @@ class GuiChannel {
 
 	constructor(private send: (delivery: GuiDelivery) => void) {}
 
+	private get live() {
+		if (!this.update) return this.sent;
+		return "base" in this.update ? this.update : undefined;
+	}
+
 	accept(event: HostEvent | GuiHandshake): void {
 		if (this.closed) return;
 		// 提醒不进入绘制流控窗口，后台页面可能暂停确认快照。
 		if (event.type === "notification") { this.send({ kind: "notification", value: event.value }); return; }
-		if (event.type === "snapshot" || event.type === "offlineHistory") {
-			if (this.current.type !== "snapshot" || event.type !== "snapshot" || this.current.value?.streamingMessage !== event.value?.streamingMessage) this.appendOnly = false;
-			this.current = event;
-			this.dirty = true;
+		if (event.type === "offlineHistory") {
+			this.update = event;
+		} else if (event.type === "snapshot") {
+			const base = event.value;
+			this.appendOnly &&= this.live?.streamingMessage === base?.streamingMessage;
+			this.update = base ? { base, streamingMessage: base.streamingMessage } : { type: "snapshot", value: null };
 		} else if (event.type === "stream") {
-			if (this.current.type !== "snapshot" || this.current.value?.sessionId !== event.sessionId) return;
+			const base = this.live?.base;
+			if (base?.sessionId !== event.sessionId) return;
 			this.appendOnly &&= event.appendOnly;
-			this.current = { type: "snapshot", value: { ...this.current.value, streamingMessage: event.value } };
-			this.dirty = true;
+			this.update = { base, streamingMessage: event.value };
 		} else {
 			if (event.type === "historyInvalidated") {
 				const previous = this.pending.find((item) => item.type === "historyInvalidated");
@@ -62,7 +81,7 @@ class GuiChannel {
 	}
 
 	private schedule(): void {
-		if (this.closed || this.sequence - this.acknowledged >= 4 || this.scheduled || (!this.dirty && !this.pending.length)) return;
+		if (this.closed || this.sequence - this.acknowledged >= 4 || this.scheduled || (!this.update && !this.pending.length)) return;
 		this.scheduled = true;
 		queueMicrotask(() => {
 			this.scheduled = false;
@@ -87,11 +106,10 @@ class GuiChannel {
 				return [event];
 			});
 			this.pending = [];
-			if (this.dirty) {
-				const live = this.current.type === "snapshot" ? this.current.value : null;
-				events.push(this.sent && live && this.sent.sessionId === live.sessionId ? diffSnapshot(this.sent, live, this.appendOnly) : this.current);
-				this.sent = live;
-				this.dirty = false;
+			if (this.update) {
+				events.push("base" in this.update ? syncSnapshot(this.sent, this.update, this.appendOnly) : this.update);
+				this.sent = this.live;
+				this.update = undefined;
 				this.appendOnly = true;
 			}
 			if (events.length) this.send({ kind: "frame", id: ++this.sequence, events });
@@ -101,8 +119,7 @@ class GuiChannel {
 	close(): void {
 		this.closed = true;
 		this.pending = [];
-		this.sent = null;
-		this.current = { type: "snapshot", value: null };
+		this.sent = this.update = undefined;
 		this.sessions = this.workspaces = undefined;
 	}
 }

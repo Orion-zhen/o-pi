@@ -80,7 +80,8 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, navigating
 			</>;
 			case "notices": return <>{module("notices", "消息通知")}{!window.opi && <NotificationSettings />}</>;
 			case "desktop": return <GuiSettings title="桌面应用" section="desktop" />;
-			case "models": return <ModelServicesSettings globalQuery={globalQuery} send={dispatch} disabled={!connected} session={active} />;
+			case "models": return <ModelServicesSettings globalQuery={globalQuery} send={dispatch} disabled={!connected}
+				session={navigating || session?.state === "loading" ? "loading" : ready} />;
 			case "model": return module("model", "模型偏好");
 			case "tools": return <>{module("tools", "工具选择")}{module("shellTools", "终端执行")}</>;
 			case "files": return <>{module("fileTools", "文件访问")}{module("lsp", "代码智能")}

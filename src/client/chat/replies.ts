@@ -4,7 +4,7 @@ import { replyMetrics } from "./reply-metrics.ts";
 import { getAssistantPerformance } from "../../harness/observability/message-performance/types.ts";
 import { isRecord } from "../../harness/platform/record.ts";
 import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
-import { idleTranscript, isReplyBoundary, type TranscriptItem, type TranscriptSource } from "./items.ts";
+import { idleTranscript, isHiddenCustom, isReplyBoundary, type TranscriptItem, type TranscriptSource } from "./items.ts";
 import type { ChatMessage, ToolState } from "../../protocol/messages.ts";
 
 type ReplyState = "paused" | "running" | "completed" | "continued" | "stopped" | "failed" | "incomplete";
@@ -82,15 +82,15 @@ function transcriptReplies(history: ChatMessage[], source: LiveTranscript, model
 	messages.forEach((message, index) => {
 		if (message.role === "system") return;
 		const messageIndex = index + offset;
+		if (isHiddenCustom(message)) {
+			current?.messageIndices.push(messageIndex);
+			return;
+		}
 		const key = `message:${messageIndex}:${message.timestamp}`;
-		if (isReplyBoundary(message)) {
+		if (isReplyBoundary(message) || message.role === "custom" && !current) {
 			flush(message);
 			rows.push({ key, kind: "message", messageIndex, message });
 			if (message.role === "user") begin(`user:${messageIndex}:${message.timestamp}`);
-			return;
-		}
-		if (message.role === "custom" && !current) {
-			if (message.display !== false) rows.push({ key, kind: "message", messageIndex, message });
 			return;
 		}
 		const reply = current ?? begin(`history:${messageIndex}:${message.timestamp}`);
@@ -121,7 +121,7 @@ function transcriptReplies(history: ChatMessage[], source: LiveTranscript, model
 				});
 			});
 			if (message.errorMessage) reply.items.push({ key: `${key}:error`, messageIndex, kind: "error", text: message.errorMessage });
-		} else if (message.display !== false) reply.items.push({ key, kind: "message", messageIndex, message });
+		} else reply.items.push({ key, kind: "message", messageIndex, message });
 	});
 	flush();
 	return rows;

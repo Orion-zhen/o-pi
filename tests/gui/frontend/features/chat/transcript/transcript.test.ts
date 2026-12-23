@@ -33,24 +33,24 @@ describe("聊天消息展示", () => {
 	it("命令从生成参数到执行完成，已展开的日志持续更新并显示耗时", async () => {
 		const message = assistant([shell]);
 		await render(createElement(Transcript, { source: source({ streamingMessage: assistant([shell], "pending"), streaming: true }) }));
-		const summary = document.querySelector(".activity-summary");
-		expect(summary?.textContent).toContain("生成参数");
+		const summary = () => document.querySelector(".activity-summary");
+		expect(summary()?.textContent).toContain("生成参数");
 		await clickButton(".activity-summary");
 		await render(createElement(Transcript, { source: source({ messages: [message], streaming: true }) }));
-		expect(summary?.textContent).toContain("等待执行");
+		expect(summary()?.textContent).toContain("等待执行");
 		const progress = { content: [{ type: "text", text: "[running 0.1s]\n\nRunning tests" }] };
 		await render(createElement(Transcript, { source: source({ messages: [message], streaming: true,
 			liveTools: [{ toolCallId: shell.id, output: { preview: projectToolOutput(shell.name, progress, false) } }] }) }));
-		expect(summary?.textContent).toContain("执行中");
-		expect(summary?.querySelector(".animate-spin")).not.toBeNull();
+		expect(summary()?.textContent).toContain("执行中");
+		expect(summary()?.getAttribute("aria-expanded")).toBe("true");
 		expect(document.querySelector(".activity-body")?.textContent).toContain("Running tests");
 		const output = { ...result, toolName: shell.name, toolCallId: shell.id, durationMs: 250,
 			content: [{ type: "text" as const, text: "[exit=0 duration=0.25s output=complete]\nTests passed" }], details: { status: "exited", exit_code: 0 } };
 		await render(createElement(Transcript, { source: source({ messages: [message, output], streaming: true }) }));
 		expect(document.querySelectorAll(".activity-summary")).toHaveLength(1);
-		expect(summary?.textContent).toContain("完成");
-		expect(summary?.querySelector(".animate-spin")).toBeNull();
-		expect(summary?.textContent).toContain("250 ms");
+		expect(summary()?.textContent).toContain("完成");
+		expect(summary()?.getAttribute("aria-expanded")).toBe("true");
+		expect(summary()?.textContent).toContain("250 ms");
 		expect(document.querySelector(".activity-body")?.textContent).toContain("Tests passed");
 	});
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Toolbar } from "radix-ui";
 import { AnimatePresence, motion } from "motion/react";
 import { settle } from "@/ui/motion/transitions.ts";
@@ -22,7 +22,6 @@ import {
 	RefreshCw,
 } from "lucide-react";
 import { AuthBanner } from "@/features/auth/auth-banner.tsx";
-import { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
 import { Dialog } from "./dialog.tsx";
 import { Panel } from "./panels.tsx";
 import { SettingsDialog } from "./settings/dialog.tsx";
@@ -47,47 +46,22 @@ import { ImagePreviewProvider } from "@/ui/media/image-preview.tsx";
 
 export function App() {
 	const gui = useGui();
-	const { session, navigation, editor, panels, connection, config, auth } = gui;
+	const { session, navigation, editor, panels, inspector, connection, config, auth } = gui;
 	const { status } = connection;
-	const { panel, sessionPanelOpen } = panels;
+	const { panel } = panels;
+	const { open: sessionPanelOpen, overlay } = inspector;
 	const { columns, collapsed, drawer, setDrawer, toggle, close, measure } = gui.workspaceLayout;
 	const docked = columns === "wide";
-	const [location, setLocation] = useState<{ sessionId: string; entryId: string }>();
-	const content = useConversation(gui, location);
-	const { snapshot: history, located, entryId: target } = content;
+	const { content, sessionId, transcript, locate, clearLocation, obscured } = useConversation(gui);
 	const ready = content.state === "ready" ? content : null;
 	const snapshot = ready?.snapshot;
 	const offline = content.state === "offline" ? content.snapshot : null;
 	const dialog = session?.dialogs[0];
-	const dialogCount = session?.dialogs.length ?? 0;
 	useAndroid(gui, close);
-	const transcript = useTranscriptScroll(history?.sessionId, content.view);
-	useEffect(() => setLocation(undefined), [session?.target.id ?? null]);
-	const sessionId = history?.sessionId;
-	const locate = useCallback((entryId: string) => {
-		panels.dismissOverlay();
-		if (sessionId) setLocation({ sessionId, entryId });
-	}, [sessionId, panels.dismissOverlay]);
-	const preview = located?.preview;
-	const completedAt = navigation.activity.find((item) => item.sessionId === sessionId)?.completedAt ?? 0;
-	useEffect(() => {
-		if (!sessionId || snapshot?.running || preview || dialogCount || panels.overlay || drawer || panel) return;
-		const check = () => {
-			if (document.visibilityState === "visible" && document.hasFocus() && transcript.atLatest()) gui.markRead(sessionId, completedAt);
-		};
-		const frame = requestAnimationFrame(check);
-		const controller = new AbortController();
-		const { signal } = controller;
-		transcript.scroll.current?.addEventListener("scroll", check, { signal });
-		window.addEventListener("focus", check, { signal });
-		document.addEventListener("visibilitychange", check, { signal });
-		return () => { cancelAnimationFrame(frame); controller.abort(); };
-	}, [sessionId, snapshot?.running, preview, dialogCount, completedAt, gui.markRead, transcript.showLatest, panels.overlay, drawer, panel]);
-	useLayoutEffect(() => { transcript.restorePosition(); if (target) transcript.toEntry(target); }, [location, sessionId]);
 	const panelContent = useRef<HTMLDivElement>(null);
 	const main = useRef<HTMLElement>(null);
 	const showWelcome = ready !== null && !ready.located.preview && ready.located.contextCount === 0;
-	const startup = useStartupMotion(showWelcome, Boolean(history));
+	const startup = useStartupMotion(showWelcome, !!content.snapshot);
 	const [entrances] = useState(() => new Set<StartupRegion>());
 	const restoreFocus = () => (panelContent.current ?? (isTouchInput() ? null : editor.input.current) ?? main.current)?.focus({ preventScroll: true });
 	const restorePanelFocus = () => {
@@ -108,16 +82,16 @@ export function App() {
 			<Sheet open={drawer} onOpenChange={setDrawer}>
 				<div className="app" onKeyDown={navigateRegion} data-columns={columns} ref={measure} style={navigation.layout.style}>
 					{columns && <RegionBoundary scope="sidebar"><Sidebar
-						gui={navigation}
+						{...navigation}
 						collapsed={collapsed}
-						toggle={toggle} close={close} drawer={columns === "single"} inert={panels.overlay}
+						toggle={toggle} close={close} drawer={columns === "single"} inert={overlay}
 					/></RegionBoundary>}
-					{columns && columns !== "single" && !collapsed && <ResizeHandle label="调整左侧栏宽度" className="sidebar-resize" inert={panels.overlay}
+					{columns && columns !== "single" && !collapsed && <ResizeHandle label="调整左侧栏宽度" className="sidebar-resize" inert={overlay}
 						value={navigation.layout.values.left} change={(value, persist) => navigation.layout.set("left", value, persist)}
 						measure={handle => measurePane(handle, "left")} />}
-					<AnimatePresence>{panels.overlay && <Fade className="inspector-shade" aria-hidden onClick={panels.dismissOverlay} />}</AnimatePresence>
+					<AnimatePresence>{overlay && <Fade className="inspector-shade" aria-hidden onClick={inspector.dismissOverlay} />}</AnimatePresence>
 					<motion.div className="chat-workspace" layout="position" layoutDependency={columns} transition={settle}>
-					<main className="main-panel" data-focus-region ref={main} tabIndex={-1} {...startup.interaction} inert={panels.overlay} aria-hidden={panels.overlay}>
+					<main className="main-panel" data-focus-region ref={main} tabIndex={-1} {...startup.interaction} inert={overlay} aria-hidden={overlay}>
 						<RegionBoundary scope="toolbar"><header className="topbar" data-focus-fallback>
 							<AnimatePresence initial={false}>{columns === "single" && <Fade className="flex">
 								<SheetTrigger asChild><IconButton className="mobile-menu" label="菜单"><PanelLeft /></IconButton></SheetTrigger>
@@ -140,7 +114,7 @@ export function App() {
 									aria-expanded={sessionPanelOpen}
 									disabled={!navigation.canSubmit && !offline}
 									onClick={() => {
-										panels.setSessionPanelOpen(!sessionPanelOpen);
+										inspector.setOpen(!sessionPanelOpen);
 										if (sessionPanelOpen) restoreFocus();
 									}}
 								><PanelRight /></ToolbarIconButton>
@@ -154,11 +128,11 @@ export function App() {
 						{auth.auth && session && <Reveal key="auth"><AuthBanner auth={auth.auth} url={auth.authUrl} deviceCode={auth.deviceCode} send={session.send} error={auth.error} onError={auth.setError} /></Reveal>}
 						</AnimatePresence>
 						<div className="transcript-shell">
-						<TranscriptViewport transcript={transcript} sessionId={sessionId ?? null} onLatest={() => { if (!preview) setLocation(undefined); }}>
+						<TranscriptViewport transcript={transcript} sessionId={sessionId ?? null} onLatest={() => { if (!content.located?.preview) clearLocation(); }}>
 							<RegionBoundary scope="messages">
 								{content.state === "placeholder" ? <ConversationPlaceholder content={content} setError={navigation.setError} />
-									: <SessionConversation key={content.snapshot.sessionId} session={content} navigation={navigation} editor={editor} config={config} panels={panels} showWelcome={showWelcome} startup={startup}
-										clearLocation={() => setLocation(undefined)} transcript={transcript} />}
+									: <SessionConversation key={content.snapshot.sessionId} session={content} navigation={navigation} editor={editor} config={config} panels={panels} inspector={inspector} showWelcome={showWelcome} startup={startup}
+										clearLocation={clearLocation} transcript={transcript} />}
 							</RegionBoundary>
 						</TranscriptViewport>
 						<div className="conversation-resize-track" aria-label="对话宽度调整">
@@ -179,13 +153,13 @@ export function App() {
 							session={ready} contextCount={ready.located.contextCount} preferences={config.document?.state === "ready" ? config.document.value : undefined} onSubmit={transcript.followLatest} referenceVersion={editor.referenceVersion} /></RegionBoundary>}
 						</div>
 						<Notifications items={gui.notifications.items} dismiss={gui.notifications.dismiss}
-							suspended={Boolean(panel) || Boolean(dialog) || drawer || panels.overlay} />
+							suspended={obscured} />
 					</main>
 					{docked && sessionPanelOpen && <ResizeHandle label="调整右侧栏宽度" className="info-resize"
 						value={navigation.layout.values.right} change={(value, persist) => navigation.layout.set("right", value, persist)}
 						measure={handle => measurePane(handle, "right")} />}
-					{columns && <Inspector panels={panels} docked={docked}>
-						{session && <RegionBoundary scope="session-sidebar" key={sessionId}><SessionInspector session={session} panels={panels} workspace={navigation} locate={locate} /></RegionBoundary>}
+					{columns && <Inspector inspector={inspector} docked={docked}>
+						{session && <RegionBoundary scope="session-sidebar" key={sessionId}><SessionInspector session={session} inspector={inspector} workspace={navigation} locate={locate} /></RegionBoundary>}
 					</Inspector>}
 					</motion.div>
 				</div>

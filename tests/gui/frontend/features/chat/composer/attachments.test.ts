@@ -29,9 +29,10 @@ it("原生文件选择器可将 PDF 和无法解码的二进制文件作为路�
 		controller.enqueue(bytes.slice(FILE_HEADER_SIZE));
 		controller.close();
 	} });
-	vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(stream))
-		.mockResolvedValueOnce(new Response(body, { headers: { "X-Name": "b.txt" } }))
-		.mockResolvedValueOnce(new Response("\0")));
+	const incoming = (body: BodyInit, name: string) => new Response(body, { headers: { "X-Name": encodeURIComponent(name) } });
+	vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(incoming(stream, "a.pdf"))
+		.mockResolvedValueOnce(incoming(body, "中文 文本.txt"))
+		.mockResolvedValueOnce(incoming("\0", "c.bin")));
 	const bridge = Object.assign(new EventTarget(), {
 		postMessage(data: string) {
 			const { id } = JSON.parse(data);
@@ -42,7 +43,7 @@ it("原生文件选择器可将 PDF 和无法解码的二进制文件作为路�
 	const result = await prepareAttachments(incomingFiles(bridge, [1, 2, 3], "/folder", signal), signal);
 	expect(cancel).toHaveBeenCalledOnce();
 	expect(result.references).toEqual(["/folder/1", "/folder/3"]);
-	expect(result.files).toMatchObject([{ name: "b.txt", text }]);
+	expect(result.files).toMatchObject([{ name: "中文 文本.txt", text }]);
 });
 
 it("上传 PDF 时提示改用后端文件路径", async () => {

@@ -61,7 +61,7 @@ export function ReplyContent({ reply, entryIds }: { reply: TranscriptReply; entr
 		{showProcess && <CollapsibleTrigger className="disclosure-trigger reply-process-trigger"
 			aria-controls={sections.flatMap((section, index) => section.kind === "text" && section.answer ? [] : [`${id}-${index}`]).join(" ")}>
 			<ChevronRight className="disclosure-chevron" aria-hidden="true" />
-			{pruned && <span className="reply-pruned-label">已裁剪</span>}
+			{pruned && <span>已裁剪</span>}
 			<ReplyStatusLabel active={running}>{reply.retrying ? "正在重试" : "本轮过程"}</ReplyStatusLabel>
 			{counts && <span className="reply-counts">{counts}</span>}
 		</CollapsibleTrigger>}
@@ -73,7 +73,7 @@ export function ReplyContent({ reply, entryIds }: { reply: TranscriptReply; entr
 			const last = !continues(sections[index + 1]);
 			// 分类只改变可见性与样式，正文块始终保留原来的父节点和 key。
 			return <CollapseBody key={key} id={`${id}-${index}`} open={answer || activityOnly || open}
-				className={`reply-section ${answer ? "reply-answer" : "reply-process-section"}`}
+				className={answer ? "reply-section reply-answer" : "reply-section"}
 				data-tail={index === sections.length - 1 && (running || answer)}>
 				{section.kind === "text" && <ReplyBody {...section} first={first} last={last} />}
 				{section.kind === "activity" && <Activity id={key} items={section.items}
@@ -125,8 +125,8 @@ const Activity = memo(function Activity({ id, items, tracking, animateInitial }:
 	// 历史组首次展开才挂载工具。实时新增的组仍在到达时播放入场动画。
 	return <Disclosure className="reply-process reply-activity" lazy={!animateInitial}
 		data-entry-ids={items.map(item => item.entryId).filter(Boolean).join(" ")} open={open} onOpenChange={setOpen} summary={<>
-		<ReplyStatusLabel className={`pruned-text${pruned ? " pruned-text-active" : ""}`} active={tracking}>思考与工具</ReplyStatusLabel>
-		<span className={`reply-counts pruned-text${pruned ? " pruned-text-active" : ""}`}>{counts}</span>
+		<ReplyStatusLabel className={pruned ? "pruned-text-active" : ""} active={tracking}>思考与工具</ReplyStatusLabel>
+		<span className={pruned ? "reply-counts pruned-text-active" : "reply-counts"}>{counts}</span>
 	</>}><div className="reply-process-content"><AnimatePresence initial={animateInitial}>
 		{items.map((item) => <ActivityRow key={item.key} item={item} />)}
 	</AnimatePresence></div></Disclosure>;

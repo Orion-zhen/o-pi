@@ -15,12 +15,9 @@ describe("回复末尾活动标记", () => {
 		["重试间隙", source({ messages: [user, assistant([], "error")], retrying: true })],
 	])("%s 时在回复末尾显示活动标记", async (_, snapshot) => {
 		await mount(createElement(Transcript, { source: snapshot }));
-		const reply = document.querySelector(".assistant-reply");
-		const indicator = reply?.querySelector('[role="status"]');
-		expect(indicator).not.toBeNull();
-		expect(reply?.lastElementChild).toBe(indicator);
-		expect(indicator?.getAttribute("aria-label")).toBe("正在处理");
+		const indicator = document.querySelector('.assistant-reply [role="status"][aria-label="正在处理"]');
 		expect(indicator?.textContent).toBe("正在处理");
+		expect(document.querySelector(".assistant-reply")?.textContent).toMatch(/正在处理$/);
 	});
 
 	it("分支总结重试时保留尝试次数，区分等待和请求中", async () => {
@@ -51,10 +48,11 @@ describe("整轮处理过程折叠", () => {
 		] });
 		const messages = snapshot.messages.map(m => m.role === "toolResult" ? { ...m, pruned: true } : m);
 		await mount(createElement(Transcript, { source: { ...snapshot, messages } }));
-		expect(document.querySelector(".reply-pruned-label")?.textContent).toBe("已裁剪");
+		expect(document.querySelector(".reply-process-trigger")?.textContent).toContain("已裁剪");
 		expect(document.querySelectorAll(".reply-activity .pruned-text-active")).toHaveLength(2);
 		await mount(createElement(Transcript, { source: snapshot }));
-		expect(document.querySelector(".reply-pruned-label, .pruned-text-active")).toBeNull();
+		expect(document.querySelector(".reply-process-trigger")?.textContent).not.toContain("已裁剪");
+		expect(document.querySelector(".pruned-text-active")).toBeNull();
 	});
 
 	it("完成后收起过程正文与活动，最终报告保持展开", async () => {
@@ -72,8 +70,8 @@ describe("整轮处理过程折叠", () => {
 			.toEqual(["检查完成", "没有发现问题"]);
 		await clickButton(".reply-process-trigger");
 		expect(document.querySelector(".reply-process-trigger")?.getAttribute("aria-expanded")).toBe("true");
-		expect([...document.querySelectorAll(".reply-process-section article")].map(article => article.textContent))
-			.toEqual(["先检查组件", "接下来检查样式"]);
+		expect([...document.querySelectorAll(".assistant-reply article")].map(article => article.textContent))
+			.toEqual(["先检查组件", "接下来检查样式", "检查完成", "没有发现问题"]);
 		expect([...document.querySelectorAll(".reply-activity .reply-counts")].map(counts => counts.textContent))
 			.toEqual(["3 段思考 · 2 次工具调用", "1 段思考 · 1 次工具调用"]);
 		expect(document.querySelector('.reply-activity > [aria-expanded="true"]')).toBeNull();
@@ -90,12 +88,14 @@ describe("整轮处理过程折叠", () => {
 		const activities = () => [...document.querySelectorAll(".reply-activity > button")].map(button => button.getAttribute("aria-expanded"));
 		await stream([thinking]);
 		expect(activities()).toEqual(["true"]);
+		expect(document.querySelector(".activity-thinking .thinking-content")?.textContent).toBe(thinking.thinking);
 		await stream(progress);
 		expect(activities()).toEqual(["false"]);
 		expect(document.querySelector(".reply-answer article")?.textContent).toBe("我先检查");
 		await stream(request.content);
 		expect(activities()).toEqual(["false", "true"]);
-		expect(document.querySelector(".reply-process-section article")?.textContent).toBe("我先检查");
+		expect(document.querySelector(".assistant-reply article")?.textContent).toBe("我先检查");
+		expect(document.querySelector(".reply-answer")).toBeNull();
 		const report = "检查完成。\n\n**结论**：没有发现问题。";
 		await stream([text("检查完成。")], messages);
 		await stream([text(report)], messages);
@@ -107,10 +107,8 @@ describe("整轮处理过程折叠", () => {
 	it("上一轮完成后手动加载，再开始下一轮，技能卡片保持在两轮之间", async () => {
 		const snapshot = source({ messages: [user, assistant([text("上一轮完成")], "stop"), manualSkill,
 			{ ...user, content: "下一轮任务", timestamp: 300 }], streamingMessage: assistant([text("下一轮回复")], "pending"), streaming: true });
-		await mount(createElement(Transcript, {
-			source: snapshot, entryIds: ["user-1", "reply-1", "skill-1", "user-2", "reply-2"],
-		}));
-		expect([...document.querySelectorAll(".reply-answer article, .transcript-row > .skill-message")].map(node => node.getAttribute("data-entry-id")))
-			.toEqual(["reply-1", "skill-1", "reply-2"]);
+		await mount(createElement(Transcript, { source: snapshot }));
+		expect([...document.querySelectorAll(".reply-answer article, .transcript-row > .skill-message .activity-target")].map(node => node.textContent))
+			.toEqual(["上一轮完成", manualSkill.details.name, "下一轮回复"]);
 	});
 });

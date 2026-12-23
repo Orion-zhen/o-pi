@@ -1,11 +1,11 @@
 import { isRecord } from "../../../../harness/platform/record.ts";
-import { mcpDuplicateKeys, mcpNameKey, parseMcpConfig, validateMcpServer, type McpConfig, type McpIssue, type McpObject } from "../../../../harness/tools/mcp/editor.ts";
+import { mcpNameKey, parseMcpConfig, validateMcpConfig, validateMcpServer, type McpConfig, type McpIssue, type McpObject } from "../../../../harness/tools/mcp/editor.ts";
 
 const mcpMapFields = ["env", "headers", "toolExposure"] as const;
 export type McpMapField = typeof mcpMapFields[number];
 export const mcpAuthModes = ["auto", "bearer", "headers", "provider"] as const;
 export type McpAuthMode = typeof mcpAuthModes[number];
-export type McpArgument = { id: number; value: unknown };
+type McpArgument = { id: number; value: unknown };
 export type McpPair = McpArgument & { key: string };
 export type McpServerDraft = EditableMcpServer | { id: number; name: string; raw: unknown };
 export interface EditableMcpServer {
@@ -61,39 +61,45 @@ export function createMcpDraft({ mcpServers, ...root }: McpConfig, previous?: Mc
 	return { root, servers };
 }
 
-function mcpServerValue(server: McpServerDraft): unknown {
-	if ("raw" in server) return server.raw;
-	const config = { ...server.config };
-	if (server.args) config.args = server.args.map(({ value }) => value);
+function mcpServerValue(server: McpServerDraft) {
+	const duplicates: McpIssue[] = [];
+	if ("raw" in server) return { value: server.raw, duplicates };
+	const value = { ...server.config };
+	if (server.args) value.args = server.args.map(({ value }) => value);
 	for (const field of mcpMapFields) {
 		const pairs = server.maps[field];
-		if (pairs) config[field] = Object.fromEntries(pairs.map(({ key, value }) => [key, value]));
+		if (!pairs) continue;
+		const map: McpObject = Object.create(null);
+		let duplicate = false;
+		for (const { key, value } of pairs) {
+			duplicate ||= Object.hasOwn(map, key);
+			map[key] = value;
+		}
+		if (duplicate) duplicates.push({ field, message: "名称不能重复。" });
+		value[field] = map;
 	}
-	return config;
+	return { value, duplicates };
 }
 
-export function mcpDraftIssues(servers: readonly McpServerDraft[]): { server: McpServerDraft; issues: McpIssue[] }[] {
-	const names = Map.groupBy(servers, (server) => mcpNameKey(server.name));
-	return servers.map((server) => {
-		const issues = validateMcpServer(server.name, mcpServerValue(server));
-		const conflict = names.get(mcpNameKey(server.name))?.find((other) => other !== server);
+/** 只有同名服务或重复键会在转换为 JSON 时丢行。其他校验错误允许切换到源码修复。 */
+export function analyzeMcpDraft(draft: McpDraft) {
+	const names = Map.groupBy(draft.servers, server => mcpNameKey(server.name));
+	const mcpServers: McpObject = Object.create(null);
+	const errors = validateMcpConfig(draft.root);
+	let serializable = true;
+	const servers = draft.servers.map(server => {
+		const { value, duplicates } = mcpServerValue(server);
+		if (duplicates.length || Object.hasOwn(mcpServers, server.name)) serializable = false;
+		mcpServers[server.name] = value;
+		const issues = validateMcpServer(server.name, value);
+		const conflict = names.get(mcpNameKey(server.name))?.find(other => other !== server);
 		if (conflict) issues.push({ field: "name", message: `与 ${conflict.name} 名称冲突，- 与 _ 视为相同。` });
-		if (!("raw" in server)) for (const field of mcpMapFields) {
-			if (mcpDuplicateKeys((server.maps[field] ?? []).map(({ key }) => key))) issues.push({ field, message: "名称不能重复。" });
-		}
+		issues.push(...duplicates);
 		return { server, issues };
 	});
-}
-
-/** 重复键属于编辑中间态，不能静默转换成 JSON 对象。 */
-export function mcpDraftSerializable(draft: McpDraft): boolean {
-	return !mcpDuplicateKeys(draft.servers.map(({ name }) => name))
-		&& draft.servers.every((server) => "raw" in server || Object.values(server.maps).every((rows) => !mcpDuplicateKeys(rows.map(({ key }) => key))));
-}
-
-export function mcpDraftValue(draft: McpDraft): McpConfig {
-	const mcpServers = Object.fromEntries(draft.servers.map((server) => [server.name, mcpServerValue(server)]));
-	return { ...draft.root, mcpServers };
+	const value = serializable ? { ...draft.root, mcpServers } : undefined;
+	const valid = !errors.length && servers.every(({ issues }) => !issues.length);
+	return { value, servers, errors, valid };
 }
 
 export function nextMcpName(draft: McpDraft, base = "new-server"): string {

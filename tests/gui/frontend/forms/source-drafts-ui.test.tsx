@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { button, click } from "./form-fixture.ts";
-import { expectSaveEnabled, expectSourceBlocked, input, renderSettings, source } from "./settings-fixture.tsx";
+import { button, click, named } from "./form-fixture.ts";
+import { expectSaveEnabled, expectSourceBlocked, input, renderSettings, saveConfig, source } from "./settings-fixture.tsx";
 import { mcpForm, renderModule } from "./config-fixture.tsx";
 import { renderServices } from "../features/models/services/model-services-fixture.tsx";
 import type { ConfigCommand } from "../../../../src/gui/frontend/connection/connection.ts";
@@ -39,7 +39,7 @@ it("搜索分组遗漏引擎时仍能在表单恢复默认，源码中再次遗�
 	await input(original);
 	expectSaveEnabled(false);
 	await click("表单");
-	expect(document.querySelector('[aria-label="重置搜索引擎分组"]')).toBeTruthy();
+	expect(button("重置搜索引擎分组")?.disabled).toBe(false);
 });
 
 it.each([
@@ -51,12 +51,62 @@ it.each([
 	expect(source().defaultValue).toBe(sourceText);
 	await click("表单");
 	expectSaveEnabled(false);
+	expect(document.querySelector('[role="alert"]')).toBeNull();
 	await click(`${kind}.json`);
 	await input(content);
 	await click("保存");
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: kind === "mcp" ? "saveMcpConfig" : "saveModelServices", original, content });
 	await input("");
 	expectSourceBlocked();
+});
+
+it.each(["[]", '{"mcpServers":true}'])("MCP 文件结构损坏时保留原文 %s，只能在源码中修复", async original => {
+	await renderFile("mcp", original);
+	expect(source().defaultValue).toBe(original);
+	expectSourceBlocked();
+});
+
+it("MCP 修复损坏的源码后再编辑表单，第二次保存以修复后的原文为基准", async () => {
+	const send = await renderFile("mcp", "{");
+	expectSourceBlocked();
+	const content = '{ "mcpServers": { "local": { "command": "node" } } }\n';
+	await input(content);
+	expect(await saveConfig(send, "saveMcpConfig")).toEqual({ original: "{", content });
+	await click("表单");
+	await click(button("local"));
+	const saved = await saveConfig(send, "saveMcpConfig", 1);
+	expect(saved.original).toBe(content);
+	expect(JSON.parse(saved.content)).toEqual({ mcpServers: { local: { command: "node", enabled: false } } });
+	await click("mcp.json");
+	expect(source().defaultValue).toBe(saved.content);
+});
+
+it("MCP 未填命令可以切换源码修复，重复的环境变量不能切换或保存", async () => {
+	const send = await renderFile("mcp", "{}");
+	await click("添加服务");
+	expectSaveEnabled(false);
+	await click("mcp.json");
+	expect(JSON.parse(source().defaultValue)).toEqual({ mcpServers: { "new-server": { command: "" } } });
+	const content = '{ "mcpServers": { "local": { "command": "node" } } }';
+	await input(content);
+	await click("表单");
+	await click(button("编辑 local"));
+	await click("添加环境变量");
+	expectSaveEnabled(false);
+	expect(named("mcp.json")?.disabled).toBe(false);
+	await click("添加环境变量");
+	expectSaveEnabled(false);
+	expect(named("mcp.json")?.disabled).toBe(true);
+	await click(button("复制服务 local"));
+	expect(document.querySelector('[aria-label="MCP 服务 local-copy"] [aria-label="环境变量名称 2"]')).not.toBeNull();
+	await click(button("删除服务 local-copy"));
+	await click(button("确认删除服务 local-copy"));
+	await click(button("编辑 local"));
+	await click(button("删除环境变量 2"));
+	await click(button("删除环境变量 1"));
+	expectSaveEnabled(true);
+	await click("保存");
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "saveMcpConfig", original: "{}", content });
 });
 
 it.each([
@@ -83,7 +133,4 @@ it.each([
 	await click("放弃");
 	expect(source().defaultValue).toBe(content);
 	expectSaveEnabled(false);
-	await click("表单");
-	await click(sourceButton);
-	expect(source().defaultValue).toBe(content);
 });

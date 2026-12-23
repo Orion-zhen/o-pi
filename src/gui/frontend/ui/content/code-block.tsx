@@ -12,10 +12,10 @@ export const CodeBlock = memo(function CodeBlock({ text, label, language = "text
 	highlight?: boolean;
 }) {
 	return (
-		<div className={`code-block${diff ? " diff-block" : ""}`} onContextMenu={copyMenu(text)}>
+		<div className="code-block" onContextMenu={copyMenu(text)}>
 			<CodeToolbar text={text} label={label} />
 			{!highlight ? <pre tabIndex={0} aria-label={label}><code>{text.replace(/\n$/, "")}</code></pre> : <SyntaxHighlighter language={diff ? "diff" : language} useInlineStyles={false}
-				showLineNumbers={startLine !== undefined} startingLineNumber={startLine ?? 1}
+				showLineNumbers={startLine !== undefined} startingLineNumber={startLine}
 				wrapLines={diff} lineProps={{ className: "diff-line" }}
 				lineNumberStyle={{ color: "var(--muted-foreground)", opacity: 0.6, userSelect: "none" }}
 				tabIndex={0} aria-label={label}>

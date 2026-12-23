@@ -2,7 +2,7 @@ import {
 	newAgentDocument, parseAgentDocument, updateAgentDocument, validNewProfileFile, type AgentDocument, type AgentFile, type AgentProfile,
 } from "../../../../harness/context/resources/agent-profile.ts";
 
-type Form = { mode: "form"; base: AgentDocument; text: string; fields: AgentProfile };
+type Form = { mode: "form"; base: AgentDocument; text: string; fields: AgentProfile; error: string };
 type Source = (AgentDocument & { mode: "source" }) | { mode: "error"; text: string; error: string };
 type Editor = Form | Source;
 
@@ -12,22 +12,22 @@ export type ProfileDraft = { id: number; editor: Editor } & (
 );
 
 export function formEditor(base: AgentDocument): Form {
-	return { mode: "form", text: base.text, fields: base.fields, base };
+	return { mode: "form", text: base.text, fields: base.fields, base, error: "" };
 }
 
-function editorError(text: string, error: unknown): Source {
+function editorError(error: unknown) {
 	if (!(error instanceof Error)) throw error;
-	return { mode: "error", text, error: error.message };
+	return error.message;
 }
 
 export function sourceEditor(text: string): Source {
 	try { return { mode: "source", ...parseAgentDocument(text) }; }
-	catch (error) { return editorError(text, error); }
+	catch (error) { return { mode: "error", text, error: editorError(error) }; }
 }
 
-export function editForm(editor: Form, fields: AgentProfile): Editor {
-	try { return { ...editor, fields, text: updateAgentDocument(editor.base, fields) }; }
-	catch (error) { return editorError(editor.text, error); }
+export function editForm(editor: Form, fields: AgentProfile): Form {
+	try { return { ...editor, fields, text: updateAgentDocument(editor.base, fields), error: "" }; }
+	catch (error) { return { ...editor, error: `修改未生效：${editorError(error)}` }; }
 }
 
 export function profileDraft(id: number, original: AgentFile | null): ProfileDraft {

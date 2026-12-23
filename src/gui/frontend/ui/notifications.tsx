@@ -12,7 +12,7 @@ import { IconButton } from "./icon-button.tsx";
 const peek = 8;
 
 interface NotificationOptions { session?: { id: string; open(): void } }
-export interface Notification extends NotificationOptions { id: number; message: string; tone: FeedbackTone }
+interface Notification extends NotificationOptions { id: number; message: string; tone: FeedbackTone }
 export const NotificationErrorContext = createContext<(error: unknown) => void>((error) => { throw error; });
 
 export function useNotifications() {
@@ -27,7 +27,7 @@ export function useNotifications() {
 	}, []);
 	const reportError = useCallback((error: unknown) => notify(error instanceof Error ? error.message : String(error), "error"), [notify]);
 	const dismiss = useCallback((id: number) => setItems((items) => items.filter((item) => item.id !== id)), []);
-	const dismissSessions = useCallback((ids: string[]) => setItems((items) => items.filter((item) => !item.session || !ids.includes(item.session.id))), []);
+	const dismissSessions = useCallback((ids: ReadonlySet<string>) => setItems((items) => items.filter((item) => !item.session || !ids.has(item.session.id))), []);
 	return { items, notify, reportError, dismiss, dismissSessions };
 }
 

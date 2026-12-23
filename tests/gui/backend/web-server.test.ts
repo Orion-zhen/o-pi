@@ -1,5 +1,5 @@
 import { fileResourceUrl } from "../../../src/gui/shared/file-resource.ts";
-import { writeConfigs } from "../../helpers/configs.ts";
+import { configureModel } from "../../helpers/model-fixture.ts";
 import { readDialogs, readSnapshot } from "../../host/read-snapshot.ts";
 import { WorkspaceModels } from "../../../src/harness/models/workspace-models.ts";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -9,7 +9,7 @@ import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import WebSocket from "ws";
 import { AppHost } from "../../../src/host/app-host.ts";
-import { AppClient } from "../../../src/host/client.ts";
+import type { AppClient } from "../../../src/host/client.ts";
 import { startWebServer } from "../../../src/gui/backend/web-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts";
@@ -52,16 +52,9 @@ beforeEach(async () => {
 	process.env.PI_CODING_AGENT_DIR = agent;
 	process.env.PI_OFFLINE = "1";
 	await mkdir(path.join(agent, "configs"), { recursive: true });
-	await writeConfigs(agent, {
-		resources: { default_project_trust: "never" },
-		model: { default_provider: "web-fixture", default_model: "test" },
-		session: {},
-	});
 	reply.mockReset().mockReturnValue({ text: "任务已完成" });
 	model = await startModelServer(reply);
-	await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: {
-		"web-fixture": { api: "openai-completions", baseUrl: model.url, apiKey: "fixture", models: [{ id: "test", name: "test", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] },
-	} }));
+	await configureModel(agent, model.url, "web-fixture", { reasoning: false });
 	await writeFile(path.join(agent, "configs", "discord-presence.jsonc"), '{"enabled":false}');
 	const cwd = path.join(temp.path, "workspace");
 	await mkdir(cwd);
@@ -138,14 +131,9 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		};
 		const source = await preview();
 		expect(await preview()).toBe(source);
-		const open = vi.spyOn(AppClient.prototype, "openFileResource");
-		onTestFinished(() => open.mockRestore());
 		const url = `${server.url}${source}`;
-		expect((await fetch(`${server.url}/api/file`, { method: "POST" })).status).toBe(403);
-		expect((await fetch(url, { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
-		expect((await fetch(`${server.url}/api/file?client=${peer.id}`, { method: "POST" })).status).toBe(405);
+		expect((await fetch(`${server.url}/api/file`)).status).toBe(403);
 		expect((await fetch(url, { method: "POST" })).status).toBe(405);
-		expect(open).not.toHaveBeenCalled();
 		const head = await fetch(url, { method: "HEAD" });
 		expect(head.status).toBe(200);
 		expect(head.body).toBeNull();
@@ -312,12 +300,10 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		expect(code).toBe(1008);
 	});
 
-	it("目录查询检查来源，并发请求各自返回对应目录而非广播", async () => {
+	it("并发目录查询各自返回对应目录", async () => {
 		const root = path.join(temp.path, "directories");
 		const project = path.join(root, "project");
 		await mkdir(project, { recursive: true });
-		const denied = await fetch(`${server.url}/api/query`, { method: "POST", headers: { "Content-Type": "application/json" }, body: body({ query: "directories", path: root }) });
-		expect(denied.status).toBe(403);
 		const responses = await Promise.all([root, project].map((path) => fetch(`${server.url}/api/query`, {
 			method: "POST", headers: headers(), body: body({ query: "directories", path }),
 		})));

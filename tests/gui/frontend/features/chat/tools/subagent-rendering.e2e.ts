@@ -48,7 +48,7 @@ test("运行中检查真实 diff，关闭不取消，刷新父会话后仍可回
 	await expect(page.getByRole("dialog", { name: "上下文详情" })).toContainText("上下文容量128,000");
 	await page.keyboard.press("Escape");
 	await edit.locator(".activity-summary").click();
-	await expect(edit.locator(".diff-block")).toContainText("value = 42");
+	await expect(edit.getByLabel("变更", { exact: true })).toContainText("value = 42");
 	await reader.getByRole("button", { name: "返回主会话" }).click();
 	await expect(card).toBeFocused();
 	await expect(card.locator(".subagent-model")).toHaveText("subagent-test/test:high");
@@ -66,5 +66,5 @@ test("运行中检查真实 diff，关闭不取消，刷新父会话后仍可回
 	await expect(usage).toHaveAccessibleName("上下文占用 25.0%");
 	await reader.locator(".reply-activity > .disclosure-trigger").click();
 	await edit.locator(".activity-summary").click();
-	await expect(edit.locator(".diff-block")).toContainText("value = 42");
+	await expect(edit.getByLabel("变更", { exact: true })).toContainText("value = 42");
 });

@@ -10,21 +10,11 @@ describe("会话视图记忆", () => {
 	const file = { id: 2, name: "notes.txt", text: "附件", size: 6 };
 	it.each(["", "已有草稿\n继续编辑"])("队列回填合并最新草稿并保留附件和发送模式：%j", (text) => {
 		const { views, view } = session();
-		views.update(view, (draft) => ({ ...draft, text, images: [image], files: [file], behavior: "followUp" }));
-		views.open({ id: "b", path: "/b.jsonl" });
+		views.update(view, () => ({ text, images: [image], files: [file], behavior: "followUp" }));
+		const other = views.open({ id: "b", path: "/b.jsonl" });
 		views.writeDraft("a", "引导消息\n\n跟进消息", "prepend");
 		expect(view.draft).toEqual({ text: `引导消息\n\n跟进消息${text ? `\n\n${text}` : ""}`, images: [image], files: [file], behavior: "followUp" });
-		expect(views.get("b")?.draft.text).toBe("");
-	});
-
-	it("取回纯图片消息时保留原草稿并为每张图片分配独立 ID", () => {
-		const { views, view } = session();
-		const queued = { data: "queued", mimeType: "image/png" as const };
-		views.update(view, () => ({ text: "草稿", images: [{ ...queued, id: 100, data: "draft" }] }));
-		views.writeDraft(view.id, "", "prepend", [queued, queued]);
-		expect(view.draft.text).toBe("草稿");
-		expect(view.draft.images.map(item => item.data)).toEqual(["queued", "queued", "draft"]);
-		expect(new Set(view.draft.images.map(item => item.id)).size).toBe(3);
+		expect(other.draft.text).toBe("");
 	});
 
 	it("编辑器只收到本会话草稿变更，关闭订阅后不再通知", () => {
@@ -41,7 +31,7 @@ describe("会话视图记忆", () => {
 	});
 	it("重置会话只转移最新草稿和附件，不继承旧视图状态", () => {
 		const { views, view: old } = session("old");
-		views.update(old, (draft) => ({ ...draft, text: "尚未同步的草稿", images: [image], files: [file] }));
+		views.update(old, () => ({ text: "尚未同步的草稿", images: [image], files: [file] }));
 		old.disclosures.set("skill", true);
 		old.position = { top: 120, follow: false };
 		const fresh = views.open({ id: "fresh", path: "/fresh.jsonl" }, old.id);
@@ -52,12 +42,11 @@ describe("会话视图记忆", () => {
 	});
 	it("切换后复用草稿、附件、折叠状态和阅读位置", () => {
 		const { views, view: a } = session();
-		views.update(a, (draft) => ({ ...draft, text: "草稿 A", images: [image], files: [file] }));
+		views.update(a, () => ({ text: "草稿 A", images: [image], files: [file] }));
 		a.disclosures.set("reply-a", true);
 		a.position = { top: 120, follow: false };
 		views.open({ id: "b", path: "/b.jsonl" });
 		const again = views.open({ id: "a", path: "/a.jsonl" });
-		expect(again).toBe(a);
 		expect(again.draft).toMatchObject({ text: "草稿 A", images: [image], files: [file] });
 		expect(again.disclosures.get("reply-a")).toBe(true);
 		expect(again.position).toEqual({ top: 120, follow: false });
@@ -65,15 +54,16 @@ describe("会话视图记忆", () => {
 	it("会话删除后，迟到的发送失败不再恢复草稿", () => {
 		const { views, view } = session();
 		views.remove({ type: "sessionsDeleted", ids: ["a"], paths: [view.path] });
-		views.update(view, (draft) => ({ ...draft, text: "失败后恢复草稿" }));
+		views.update(view, () => ({ text: "失败后恢复草稿" }));
 		expect(view.draft.text).toBe("");
 		expect(views.get(view.id)).toBeUndefined();
 	});
 	it("后端重启后仍能按实际删除路径清理，未删除的会话保持原记录", () => {
 		const { views } = session();
 		const b = views.open({ id: "b", path: "/b.jsonl" });
-		expect(views.remove({ type: "sessionsDeleted", ids: [], paths: ["/a.jsonl"] })).toEqual(["a"]);
+		views.writeDraft(b.id, "保留草稿");
+		expect(views.remove({ type: "sessionsDeleted", ids: [], paths: ["/a.jsonl"] }).ids).toEqual(new Set(["a"]));
 		expect(views.get("a")).toBeUndefined();
-		expect(views.get("b")).toBe(b);
+		expect(views.get(b.id)?.draft.text).toBe("保留草稿");
 	});
 });

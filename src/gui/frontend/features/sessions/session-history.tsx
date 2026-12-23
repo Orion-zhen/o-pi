@@ -1,4 +1,7 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
+import { useWindowRefresh } from "@/connection/use-window-refresh.ts";
+import { sessionList } from "../../../../client/session-list.ts";
+import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import { AnimatePresence, motion } from "motion/react";
 import { listDepth, settle } from "@/ui/motion/transitions.ts";
@@ -7,8 +10,8 @@ import { useStartupLists } from "@/ui/motion/startup-entrance.tsx";
 import { RefreshCw } from "lucide-react";
 import type { SessionInfo } from "../../../../harness/session/history/types.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
-import type { SessionRow } from "./use-session-activity.ts";
-import type { SessionSearchResults } from "./use-session-search.ts";
+import type { SessionReadState, SessionRow } from "./use-session-activity.ts";
+import { useSessionSearch } from "./use-session-search.ts";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Feedback } from "@/ui/feedback.tsx";
 import { HistorySessionRow, type SessionRowAction } from "./history-session-row.tsx";
@@ -16,25 +19,44 @@ import { ListScroll } from "@/ui/list-scroll.tsx";
 import { useNavigableRows } from "@/ui/use-navigable-rows.ts";
 import "./sessions.css";
 
-interface HistoryGui {
-	cwd: string;
-	sessionRows: SessionRow[];
-	sessions: SessionInfo[] | undefined;
-	sessionsLoading: boolean;
-	refreshSessions: () => Promise<void>;
-	send: GlobalSend;
-	connected: boolean;
+const sessionKey = (row: SessionRow) => row.key;
+
+export function useSessionHistory({ cwd, sessions, activity, selectedId, historyRevision, connected, globalSend: send, globalQuery, setError }: {
+	cwd: string; sessions: SessionInfo[] | undefined; activity: SessionReadState[]; selectedId: string | null; historyRevision: number;
+	connected: boolean; globalSend: GlobalSend; globalQuery: Query<GlobalQuery>; setError: (message: string) => void;
+}) {
+	const [refreshState, setRefreshState] = useState<"idle" | "pending" | "failed">("idle");
+	const refresh = useCallback(async (force = false) => {
+		setRefreshState("pending");
+		try {
+			await send({ action: "sessions", ...(force && { force }) });
+			setRefreshState("idle");
+		} catch (error) {
+			setRefreshState("failed");
+			setError(String(error));
+		}
+	}, [send, setError]);
+	useWindowRefresh(connected, refresh);
+	const search = useSessionSearch(cwd, connected, globalQuery, send, setError, historyRevision);
+	const items = useMemo(() => sessionList(sessions ?? [], activity, selectedId).filter(row => row.cwd === cwd), [sessions, activity, selectedId, cwd]);
+	return {
+		text: search.text, setText: search.setText,
+		list: { items, loaded: sessions !== undefined, refreshState, refresh, connected, send, search: search.result },
+	};
 }
 
-export const SessionHistory = memo(function SessionHistory({ close, search, ...gui }: HistoryGui & {
-	close: () => void; search?: SessionSearchResults | undefined;
-}) {
-	const items = useMemo(() => gui.sessionRows.filter(row => row.cwd === gui.cwd), [gui.sessionRows, gui.cwd]);
+export type SessionHistoryView = ReturnType<typeof useSessionHistory>;
+
+type HistoryProps = SessionHistoryView["list"] & { close: () => void };
+
+export const SessionHistory = memo(function SessionHistory({ refreshState, refresh, ...rows }: HistoryProps) {
+	const { loaded, connected, search } = rows;
+	const refreshing = refreshState === "pending";
 	return <section className="session-history" aria-label="历史会话">
 		<div className="history-heading">
 			<h2>会话</h2>
-			<IconButton label="刷新会话" disabled={gui.sessionsLoading || !gui.connected} onClick={() => void gui.refreshSessions()}>
-				<RefreshCw className={gui.sessionsLoading ? "animate-spin" : undefined} />
+			<IconButton label="刷新会话" disabled={refreshing || !connected} onClick={() => void refresh(true)}>
+				<RefreshCw className={refreshing ? "animate-spin" : undefined} />
 			</IconButton>
 		</div>
 		<Feedback message={search?.state === "searching" ? `正在搜索${search.total ? ` ${search.scanned}/${search.total}` : ""}…` : ""} />
@@ -42,32 +64,30 @@ export const SessionHistory = memo(function SessionHistory({ close, search, ...g
 		<ListScroll className="history-scroll">
 			<AnimatePresence initial={false} mode="wait">
 				<Fade key={search ? "search" : "sessions"}>
-					<Feedback message={!gui.sessions ? "正在读取历史会话…" : ""} />
-					<SessionRows items={items} gui={gui} close={close} search={search} />
+					<Feedback message={connected && !loaded && refreshState !== "failed" ? "正在读取历史会话…" : ""} />
+					<SessionRows {...rows} />
 				</Fade>
 			</AnimatePresence>
 		</ListScroll>
 	</section>;
 });
 
-function SessionRows({ items, gui, close, search }: {
-	items: SessionRow[]; gui: HistoryGui; close: () => void; search: SessionSearchResults | undefined;
-}) {
+function SessionRows({ items, loaded, send, connected, close, search }: Omit<HistoryProps, "refreshState" | "refresh">) {
 	const { run: open, pending: switching, error } = useOperation(async (item: SessionRow) => {
-		if (!item.selected) await gui.send({ action: "openSession", ...item.target });
+		if (!item.selected) await send({ action: "openSession", ...item.target });
 	}, close);
 	const [operations, setOperations] = useState(() => new Map<string, "pending" | { error: string }>());
 	const run = async (action: SessionRowAction) => {
 		if (operations.get(action.path) === "pending") return;
 		setOperations(current => new Map(current).set(action.path, "pending"));
-		try { await gui.send(action); }
+		try { await send(action); }
 		catch (error) {
 			setOperations(current => new Map(current).set(action.path, { error: error instanceof Error ? error.message : String(error) }));
 			return;
 		}
 		setOperations(current => { const next = new Map(current); next.delete(action.path); return next; });
 	};
-	const disabled = switching || !gui.connected;
+	const disabled = switching || !connected;
 	const canOpen = (item: SessionRow) => !disabled && (operations.get(item.key) !== "pending" || item.activity?.state === "waiting");
 	const matches = useMemo(() => new Map(search?.hits.map((hit) => [hit.path, hit])), [search?.hits]);
 	const searching = search !== undefined;
@@ -81,8 +101,8 @@ function SessionRows({ items, gui, close, search }: {
 		return [...titles, ...content];
 	}, [items, searching, matches]);
 	const visibleKeys = useMemo(() => new Set(visible.map((item) => item.key)), [visible]);
-	const list = useNavigableRows(visible, item => item.key, search ? 64 : 44, 20, canOpen);
-	const { lists, ...interaction } = useStartupLists("sessions", !search && gui.sessions !== undefined, list.rows.map((row) => row.key), list.root);
+	const list = useNavigableRows(visible, sessionKey, search ? 64 : 44, 20, canOpen);
+	const { lists, ...interaction } = useStartupLists("sessions", !search && loaded, list.rows.map((row) => row.key), list.root);
 	const rows = list.rows.map(({ item, index }) => {
 		const operation = operations.get(item.key);
 		// Motion 复用行节点时不会补调新增的 ref，普通布局也需登记测量节点。
@@ -99,6 +119,6 @@ function SessionRows({ items, gui, close, search }: {
 	});
 	return <><Feedback compact message={error} tone="error" /><div ref={list.containerRef} style={list.style} className="workspace-session-list" {...interaction}>
 		<AnimatePresence initial={Boolean(lists)} custom={visibleKeys}>{rows}</AnimatePresence>
-		{!visible.length && gui.sessions && (!search || search.state === "done") && <p className="history-hint">{search ? "没有匹配的会话" : "暂无历史会话"}</p>}
+		{!visible.length && loaded && (!search || search.state === "done") && <p className="history-hint">{search ? "没有匹配的会话" : "暂无历史会话"}</p>}
 	</div></>;
 }

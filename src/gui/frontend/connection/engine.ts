@@ -1,5 +1,5 @@
 import type { EngineMessage } from "../../shared/protocol/connection.ts";
-import type { GuiDelivery } from "../../shared/protocol/sync.ts";
+import type { GuiFrame } from "../../shared/protocol/sync.ts";
 import { interruptedRequest, unconfirmedAction } from "./request.ts";
 
 interface EngineBridge extends Pick<MessagePort, "addEventListener" | "removeEventListener"> {
@@ -13,7 +13,7 @@ declare global {
 type Reply = EngineMessage | { kind: "ready" } | { kind: "disconnected"; message: string };
 let nextChannel = 0;
 
-export function connectEngine(bridge: EngineBridge, receive: (delivery: GuiDelivery) => void, ready: () => void, disconnected: (message: string) => void) {
+export function connectEngine(bridge: EngineBridge, receiveFrame: (frame: GuiFrame) => void, ready: () => void, disconnected: (message: string) => void) {
 	// 同一 WebView 重连时，旧连接发往页面的消息可能仍在队列里。
 	const channel = ++nextChannel;
 	const requests = new Map<number, { kind: "action" | "query"; resolve(value: unknown): void; reject(error: Error): void }>();
@@ -39,7 +39,7 @@ export function connectEngine(bridge: EngineBridge, receive: (delivery: GuiDeliv
 				stop();
 				return disconnected(reason);
 			}
-			case "delivery": return receive(message.value);
+			case "delivery": return receiveFrame(message.value);
 			case "result": case "error": {
 				const request = requests.get(message.id);
 				requests.delete(message.id);

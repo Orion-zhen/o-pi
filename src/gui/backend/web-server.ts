@@ -10,7 +10,7 @@ import type { AppClient } from "../../host/client.ts";
 import { handleGuiRequest } from "./request.ts";
 import { controlSchema } from "../shared/protocol/connection.ts";
 import { WEB_SERVER_RESTARTED } from "../shared/protocol/sync.ts";
-import { connectGuiClient } from "./channel.ts";
+import { connectGuiPage } from "./channel.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { fileResourceResponse, isFileMethod } from "./workspace/file-resource.ts";
 import { assetEncodings, hashedAsset, readAsset } from "./web-assets.ts";
@@ -123,7 +123,7 @@ export async function startWebServer(
 			if (previous !== null && previous !== serverId) return ws.close(WEB_SERVER_RESTARTED);
 			const client = gui.createClient(url.searchParams.get("session") ?? undefined);
 			clients.set(client.id, client);
-			const connection = connectGuiClient(client, (delivery) => {
+			const connection = connectGuiPage(client, (delivery) => {
 				if (ws.readyState !== ws.OPEN) return;
 				if (ws.bufferedAmount > MAX_BUFFERED_AMOUNT) return ws.close(1013, "Client too slow");
 				ws.send(JSON.stringify(delivery));
@@ -132,10 +132,7 @@ export async function startWebServer(
 				try {
 					const value: unknown = JSON.parse(data.toString());
 					if (!validateControl(value)) throw new Error("Invalid control message");
-					if (value.kind === "ack") return connection.acknowledge(value.id);
-					if (value.kind === "attention") return connection.attend(value.value);
-					const { kind, ...state } = value;
-					void client.dispatch({ action: kind, ...state }, null).catch(error => client.reportError(error));
+					connection.control(value);
 				} catch { ws.close(1008, "Invalid control message"); }
 			});
 			ws.on("error", () => ws.terminate());

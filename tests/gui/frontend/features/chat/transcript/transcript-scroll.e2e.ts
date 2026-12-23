@@ -106,9 +106,9 @@ test("追加新轮次时保持置底，展开过程后暂停跟随", async ({ pa
 			contextEntryIds: entries.map((entry) => entry.id), streamingMessage } });
 		await expect(reader.locator(".reply-answer").last()).toContainText("追加的新轮次");
 		await expect.poll(distance).toBeLessThan(3);
-		const process = reader.locator(".assistant-reply").last().locator(".reply-process");
-		await process.locator(":scope > .disclosure-trigger").click();
-		await expect(process).toHaveAttribute("data-state", "open");
+		const process = reader.getByRole("button", { name: /^思考与工具/ }).last();
+		await process.click();
+		await expect(process).toHaveAttribute("aria-expanded", "true");
 		await page.waitForTimeout(350);
 		const top = await reader.evaluate((element) => element.scrollTop);
 		channel.accept({ type: "stream", sessionId: snapshot.sessionId, appendOnly: false,
@@ -123,18 +123,20 @@ test("追加新轮次时保持置底，展开过程后暂停跟随", async ({ pa
 });
 
 test("命令输出和视口变化仍保持置底", async ({ page }) => {
-	const snapshot = scrollSnapshot(20);
+	const entries = scrollSnapshot(20).entries.slice(0, -1);
+	const snapshot = { ...sessionSnapshot(), entries, leafId: entries.at(-1)?.id ?? null, contextEntryIds: entries.map(entry => entry.id) };
 	const channel = await replayTranscript(page, snapshot);
 	try {
 		const reader = page.locator(".transcript");
 		const distance = () => reader.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
-		await expect(reader.locator(".reply-answer").last()).toContainText("新内容");
+		await expect(reader.locator(".reply-answer").last()).toContainText("回复-19");
 		await reader.evaluate((element) => { element.scrollTop = 0; });
 		await page.getByRole("button", { name: "回到最新", exact: true }).click();
 		await expect.poll(distance).toBeLessThan(3);
 		for (const lines of [5, 50]) {
-			channel.accept({ type: "snapshot", value: { ...snapshot, bashCommand: "echo 命令输出", bashOutput: "命令输出\n".repeat(lines) } });
-			await expect(reader.locator(".message.bashExecution")).toContainText("命令输出");
+			const bashOutput = Array.from({ length: lines }, (_, index) => `${index + 1}\n`).join("");
+			channel.accept({ type: "snapshot", value: { ...snapshot, running: true, canChangeSession: false, bashCommand: "seq 50", bashOutput } });
+			await expect(reader.getByLabel("输出", { exact: true })).toHaveText(bashOutput);
 			await expect.poll(distance).toBeLessThan(3);
 		}
 		const viewport = page.viewportSize();

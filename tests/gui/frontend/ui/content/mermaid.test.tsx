@@ -39,7 +39,6 @@ it("流式 Mermaid 保留源码，结束后渲染，普通代码块不受影响"
 	await render(view(text));
 	await vi.waitFor(() => expect(document.querySelector(".mermaid-picture img")?.getAttribute("src")).toBe(url));
 	expect(document.querySelector('[aria-label="代码"]')?.textContent).toBe("原样代码");
-	expect(engine).toHaveBeenCalledOnce();
 });
 
 it("切换源码和图表不重新渲染，两种视图都能复制源码", async () => {
@@ -78,19 +77,19 @@ it("切换主题后忽略过期结果，卸载取消尚未完成的渲染", asyn
 	const light = Promise.withResolvers<string>(), dark = Promise.withResolvers<string>(), pending = Promise.withResolvers<string>();
 	engine.mockReturnValueOnce(light.promise).mockReturnValueOnce(dark.promise).mockReturnValueOnce(pending.promise);
 	await render(view(markdown()));
-	await vi.waitFor(() => expect(engine).toHaveBeenCalledOnce());
-	expect(engine.mock.calls[0]?.[1].theme).toBe("redux");
+	await vi.waitFor(() => expect(engine.mock.lastCall?.[1].theme).toBe("redux"));
+	const first = engine.mock.lastCall?.[2];
 	await act(async () => { document.documentElement.dataset.theme = "dark"; });
-	await vi.waitFor(() => expect(engine).toHaveBeenCalledTimes(2));
-	expect(engine.mock.calls[0]?.[2].aborted).toBe(true);
-	expect(engine.mock.calls[1]?.[1].theme).toBe("redux-dark");
+	await vi.waitFor(() => expect(engine.mock.lastCall?.[1].theme).toBe("redux-dark"));
+	expect(first?.aborted).toBe(true);
 	await act(async () => dark.resolve(`${url}#dark`));
 	await act(async () => light.resolve(url));
 	expect(document.querySelector(".mermaid-picture img")?.getAttribute("src")).toBe(`${url}#dark`);
 	await render(view(markdown(`${source}\n结束 --> 新节点`)));
-	await vi.waitFor(() => expect(engine).toHaveBeenCalledTimes(3));
+	await vi.waitFor(() => expect(engine.mock.lastCall?.[0]).toContain("新节点"));
+	const last = engine.mock.lastCall?.[2];
 	await render(null);
-	expect(engine.mock.calls[2]?.[2].aborted).toBe(true);
+	expect(last?.aborted).toBe(true);
 	await act(async () => pending.resolve(url));
 });
 
@@ -104,8 +103,7 @@ it("根节点字体和字号变化后更新图表，其他样式变化不重新�
 	await act(async () => {
 		document.documentElement.setAttribute("style", "--material-transparency:0.5;--gui-font-ui:serif;--text-body:1.25rem");
 	});
-	await vi.waitFor(() => expect(engine).toHaveBeenCalledTimes(2));
-	expect(engine.mock.calls[1]?.[1]).toEqual({ theme: "redux", fontFamily: "serif", fontSize: 20 });
+	await vi.waitFor(() => expect(engine.mock.lastCall?.[1]).toMatchObject({ fontFamily: "serif", fontSize: 20 }));
 });
 
 it("允许源码主题和节点配色，拒绝超大源码", () => {

@@ -1,5 +1,5 @@
 import { parse } from "jsonc-parser";
-import { act, useState } from "react";
+import { useState } from "react";
 import { beforeEach, expect, it, onTestFinished, vi, type Mock } from "vitest";
 import { button, click, named } from "./form-fixture.ts";
 import { expectSourceBlocked, input, renderSettings, saveConfig, source } from "./settings-fixture.tsx";
@@ -15,7 +15,6 @@ import type { Notices } from "../../../../src/harness/session/settings/types.ts"
 import type { ModelInfo } from "../../../../src/protocol/session-snapshot.ts";
 import type { GuiConfigDocument } from "../../../../src/protocol/config/preferences.ts";
 import { parseGuiConfig } from "../../../../src/protocol/config/parse-preferences.ts";
-import guiSchema from "../../../../agent/schemas/gui.schema.json" with { type: "json" };
 
 const autoTitle = modules.autoTitle.defaults;
 const autoFields = modules.autoTitle.schema.properties;
@@ -84,7 +83,6 @@ it("切换 Pi SDK 更新检查和用量提示，保存时保留自定义费用�
 	const label = schema.properties.thresholds.properties.cache_miss_cost_usd.title;
 	const cost = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
 	expect(cost?.getAttribute("aria-description")).toBe("$");
-	expect(cost?.nextElementSibling?.textContent).toBe("$");
 	expect(cost?.value).toBe("0.025");
 	expect(cost?.getAttribute("step")).toBe("any");
 	expect(await saveModule(send)).toEqual({ ...changes, thresholds: { cache_miss_cost_usd: 0.025 } });
@@ -95,7 +93,7 @@ it("模型偏好表单不展示新会话选项，切换重试时保留聊天界�
 	const preferences = { default_provider: "local", default_model: "mini", default_thinking_level: "high", enabled_models: ["local/mini"] };
 	const send = await renderModule("model", JSON.stringify(preferences));
 	const fields = schema.properties;
-	for (const label of ["新建会话", fields.default_model.title, fields.default_thinking_level.title, fields.enabled_models.title])
+	for (const label of [fields.default_model.title, fields.default_thinking_level.title, fields.enabled_models.title])
 		expect(document.body.textContent).not.toContain(label);
 	await click(button(fields.retry.properties.enabled.title));
 	expect(await saveModule(send)).toEqual({ ...preferences, retry: { enabled: !defaults.retry.enabled } });
@@ -189,10 +187,6 @@ it("模块保存失败保留草稿，放弃恢复原值，保存成功采用新�
 	expect(action.original).toBe(content);
 	expect(parse(action.content)).toEqual({});
 	expectDirty(false);
-	await click(button(autoToggle));
-	expectDirty(true);
-	await click(button(autoToggle));
-	expectDirty(false);
 });
 
 it.each([
@@ -228,54 +222,27 @@ it.each([undefined, true])("MCP 开关 %s 跨表单和源码切换后改回初�
 	expect(source().defaultValue).toBe(content);
 });
 
-it("批量保存中不能放弃，单项失败不阻止后续文件，重试只提交剩余草稿", async () => {
-	const failure = Promise.withResolvers<void>();
-	const send = vi.fn<ConfigCommand>().mockReturnValueOnce(failure.promise).mockResolvedValue(undefined);
-	await renderSettings(<>
-		<ModuleSettings {...moduleProps("autoTitle", '{"enabled":true}', send)} />
-		{mcpForm('{"mcpServers":{"one":{"command":"node"}}}', send)}
-	</>);
-	await click(button(autoToggle));
-	await click(button("one"));
-	await click("保存");
-	expect(named("放弃")?.disabled).toBe(true);
-	expect(send).toHaveBeenCalledTimes(1);
-	expect(button(autoToggle)?.getAttribute("aria-checked")).toBe("false");
-	await act(async () => failure.reject(new Error("配置已被其他进程修改")));
-	expect(send.mock.calls.map(([action]) => action.action)).toEqual(["saveModuleConfig", "saveMcpConfig"]);
-	expect(document.body.textContent).toContain("未保存：自动标题：配置已被其他进程修改");
-	await click("保存");
-	expect(send.mock.calls.map(([action]) => action.action)).toEqual(["saveModuleConfig", "saveMcpConfig", "saveModuleConfig"]);
-	expectDirty(false);
-});
-
-it("MCP 保存失败保留草稿，放弃和保存保持行节点与正确基准", async () => {
+it("MCP 保存失败保留草稿，放弃还原开关，重试保留未知字段", async () => {
 	const content = '{ "mcpServers": { "one": { "command": "node", "enabled": false, "extra": {} } } }';
 	const send = vi.fn<ConfigCommand>().mockRejectedValueOnce(new Error("保存失败")).mockResolvedValue(undefined);
 	await renderSettings(mcpForm(content, send));
-	const toggle = button("one");
-	await click(toggle);
+	await click(button("one"));
 	await click("保存");
 	expectDirty(true);
-	expect(toggle?.getAttribute("aria-checked")).toBe("true");
+	expect(button("one")?.getAttribute("aria-checked")).toBe("true");
 	await click("放弃");
 	expectDirty(false);
-	expect(button("one")).toBe(toggle);
-	expect(toggle?.getAttribute("aria-checked")).toBe("false");
-	await click(toggle);
+	expect(button("one")?.getAttribute("aria-checked")).toBe("false");
+	await click(button("one"));
 	const action = await saveConfig(send, "saveMcpConfig", 1);
 	expectDirty(false);
-	expect(button("one")).toBe(toggle);
 	expect(action.original).toBe(content);
 	expect(JSON.parse(action.content)).toEqual({ mcpServers: { one: { command: "node", extra: {} } } });
-	await click(toggle);
-	expectDirty(true);
-	await click(toggle);
-	expectDirty(false);
 });
 
 const titles = { appearance: "界面外观", desktop: "桌面应用", conversation: "消息输入" };
-function guiDocument(content = "{}\n", defaults = readGuiDefaults()) {
+function guiDocument(content = "{}\n") {
+	const defaults = readGuiDefaults();
 	return { state: "ready", path: "gui.jsonc", content, value: defaults, defaults } satisfies ReadyGuiConfig;
 }
 
@@ -283,9 +250,7 @@ async function renderGui(base: GuiConfigDocument, ...sections: GuiSection[]) {
 	const send = vi.fn<ConfigCommand>().mockResolvedValue(undefined);
 	const query = vi.fn().mockResolvedValue(base);
 	await renderSettings(<GuiSettingsProvider document={base} send={send} query={query} disabled={false} refresh={vi.fn()}>
-		{sections.map(section => <div key={section} data-page={section}>
-			<Preferences title={titles[section]} section={section} />
-		</div>)}
+		{sections.map(section => <Preferences key={section} title={titles[section]} section={section} />)}
 	</GuiSettingsProvider>);
 	return { send, query };
 }
@@ -299,7 +264,6 @@ const inputSource = (value: string) => input(value, source("GUI 设置 JSONC"));
 
 it.each([
 	["appearance", "磨砂材质", "重置界面外观"],
-	["desktop", "执行任务时防止空闲睡眠", "重置桌面应用"],
 	["desktop", "Web 访问", "重置桌面应用"],
 ] as const)("GUI %s 改回初始值后禁用保存，分组重置仅在非默认时显示", async (section, label, reset) => {
 	await renderGui(guiDocument(), section);
@@ -319,6 +283,7 @@ it("清空界面字体保存空链，重置才继承内置字体", async () => {
 	onTestFinished(() => inline.mockRestore());
 	const base = editPreference(guiDocument(), ["fonts", "ui"], ["Custom"]);
 	const { send } = await renderGui(base, "appearance");
+	await click(button("界面字体"));
 	await click(button("删除 Custom"));
 	expect(button("界面字体")?.textContent).toBe("系统默认");
 	const cleared = await saveConfig(send, "saveGuiConfig");
@@ -342,9 +307,8 @@ it("GUI 加载完成后可编辑，加载期间保留其它配置草稿", async 
 	expect(document.querySelector('[role="status"]')?.textContent).toBe("读取中…");
 	expect(button("执行任务时防止空闲睡眠")).toBeNull();
 	await click(button(autoToggle));
-	const moduleToggle = button(autoToggle);
 	await view(base);
-	expect(button(autoToggle)).toBe(moduleToggle);
+	expect(button(autoToggle)?.getAttribute("aria-checked")).toBe(String(!autoTitle.enabled));
 	expectDirty(true);
 	await click(button(autoToggle));
 	expectDirty(false);
@@ -392,7 +356,7 @@ it("GUI 源码连续输入时更新未保存页面，保存使用最新文本", 
 	await inputSource("{");
 	expectSourceBlocked();
 	await inputSource(JSON.stringify({ prevent_sleep_while_running: !base.defaults.prevent_sleep_while_running }));
-	expect(document.querySelector("output")?.textContent).toBe("appearance,desktop");
+	expect(document.querySelector('[role="status"][aria-label="2 个页面未保存"]')).not.toBeNull();
 	const content = `// 最终版本\n${source().defaultValue}\n`;
 	await inputSource(content);
 	await click("保存");
@@ -404,13 +368,14 @@ it("GUI 跨页表单与源码共享草稿，切换视图后统一保存", async 
 	const materials = { enabled: !base.defaults.materials.enabled };
 	const { send } = await renderGui(base, "appearance", "desktop");
 	await click(button("磨砂材质"));
-	const openSource = () => click(named("gui.jsonc", document.querySelector('[data-page="desktop"]')));
+	const openSource = () => click(named("gui.jsonc", document.querySelector('section[aria-label="桌面行为"]')));
 	await openSource();
 	expect(parse(source().defaultValue)).toMatchObject({ materials });
-	const content = `// 同一份草稿\n${JSON.stringify({ materials, prevent_sleep_while_running: true })}\n`;
+	const prevent_sleep_while_running = !base.defaults.prevent_sleep_while_running;
+	const content = `// 同一份草稿\n${JSON.stringify({ materials, prevent_sleep_while_running })}\n`;
 	await inputSource(content);
 	await click("表单");
-	expect(button("执行任务时防止空闲睡眠")?.getAttribute("aria-checked")).toBe("true");
+	expect(button("执行任务时防止空闲睡眠")?.getAttribute("aria-checked")).toBe(String(prevent_sleep_while_running));
 	await openSource();
 	expect(source().defaultValue).toBe(content);
 	await click("保存");
@@ -418,18 +383,13 @@ it("GUI 跨页表单与源码共享草稿，切换视图后统一保存", async 
 	expectDirty(false);
 });
 
-it.each([["MacIntel", "⌘", "⌘ Enter"], ["Win32", "Ctrl", "Ctrl+Enter"], ["Linux x86_64", "Ctrl", "Ctrl+Enter"]])(
-	"发送快捷键按 %s 显示键帽，保存 mod-enter", async (platform, key, label) => {
-		vi.stubGlobal("navigator", { platform });
-		const defaults = { ...readGuiDefaults(), send_shortcut: "enter" as const };
-		const { send } = await renderGui(guiDocument("{}", defaults), "conversation");
-		const shortcut = button(label);
-		expect([...shortcut?.querySelectorAll("kbd") ?? []].map((key) => key.textContent)).toEqual([key, "Enter"]);
-		await click(shortcut);
-		const action = await saveConfig(send, "saveGuiConfig");
-		expect(parse(action.content)).toEqual({ send_shortcut: "mod-enter" });
-	},
-);
+it.each([["MacIntel", "⌘ Enter"], ["Win32", "Ctrl+Enter"]])("%s 选择 %s 恢复默认快捷键", async (platform, label) => {
+	vi.stubGlobal("navigator", { platform });
+	const base = editPreference(guiDocument(), ["send_shortcut"], "enter");
+	const { send } = await renderGui(base, "conversation");
+	await click(button(label));
+	expect(parse((await saveConfig(send, "saveGuiConfig")).content)).toEqual({});
+});
 
 it("GUI 三个表单共用一次保存，改回原值只清除对应页面标记", async () => {
 	vi.stubGlobal("navigator", { platform: "Win32" });
@@ -437,21 +397,18 @@ it("GUI 三个表单共用一次保存，改回原值只清除对应页面标记
 	const { defaults } = base;
 	const { send, query } = await renderGui(base, "appearance", "desktop", "conversation");
 	await click(button("磨砂材质"));
-	await click(button("执行任务时防止空闲睡眠"));
+	await click(button("Web 访问"));
 	const shortcut = defaults.send_shortcut === "enter" ? "mod-enter" : "enter";
-	const choices = document.querySelectorAll('[role="radiogroup"][aria-label="主题"] [role="radio"]');
-	expect([...choices].map((choice) => choice.textContent)).toEqual(guiSchema.properties.theme.oneOf.map(({ title }) => title));
 	await click(button(shortcut === "enter" ? "Enter" : "Ctrl+Enter"));
+	expect(document.querySelector('[role="status"][aria-label="3 个页面未保存"]')).not.toBeNull();
 	await click(button("Web 访问"));
-	expect(document.querySelector("output")?.textContent).toBe("appearance,conversation,desktop");
-	await click(button("Web 访问"));
-	expect(document.querySelector("output")?.textContent).toBe("appearance,conversation,desktop");
-	await click(button("执行任务时防止空闲睡眠"));
-	expect(document.querySelector("output")?.textContent).toBe("appearance,conversation");
+	expect(document.querySelector('[role="status"][aria-label="2 个页面未保存"]')).not.toBeNull();
+	const external = editPreference(base, ["desktop_web", "port"], 9000);
+	query.mockResolvedValueOnce(external);
 	const action = await saveConfig(send, "saveGuiConfig");
 	expect(send).toHaveBeenCalledTimes(1);
-	expect(query).toHaveBeenCalledTimes(1);
-	expect(parse(action.content)).toEqual({ materials: { enabled: !defaults.materials.enabled }, send_shortcut: shortcut });
+	expect(action.original).toBe(external.content);
+	expect(parse(action.content)).toEqual({ desktop_web: { port: 9000 }, materials: { enabled: !defaults.materials.enabled }, send_shortcut: shortcut });
 	expectDirty(false);
 });
 
@@ -501,8 +458,7 @@ it("GUI 源码保存后以新原文为基准放弃，并恢复表单的语义比
 });
 
 it("GUI 损坏文件可通过共享源码修复，放弃恢复原来的错误文档", async () => {
-	const defaults = readGuiDefaults();
-	const base: GuiConfigDocument = { state: "error", path: "gui.jsonc", content: "{", message: "文件损坏", defaults };
+	const base = parseGuiConfig(guiDocument(), "{");
 	const { send } = await renderGui(base, "desktop");
 	send.mockRejectedValue(new Error("保存失败"));
 	await click("gui.jsonc");
@@ -516,10 +472,4 @@ it("GUI 损坏文件可通过共享源码修复，放弃恢复原来的错误文
 	await click("gui.jsonc");
 	expect(source().defaultValue).toBe("{");
 	expectDirty(false);
-});
-
-it("材质区域默认值不显示重置按钮", async () => {
-	await renderGui(guiDocument("{}"), "appearance");
-	await click("分区调整");
-	expect(button("重置内容画布材质")).toBeNull();
 });

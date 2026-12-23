@@ -74,17 +74,13 @@ export function connectGui(onStatus: (status: ConnectionStatus, failure?: string
 			close() { closed = true; cancelFrame(); unsubscribe(); },
 		};
 	}
-	const receive = (delivery: GuiDelivery) => {
-		if (closed) return;
-		if (delivery.kind === "notification") onEvent({ type: "notification", value: delivery.value });
-		else receiveFrame(delivery);
-	};
+	const engine = window.opiEngine;
 	const reportAttention = () => control({ kind: "attention", value: {
 		focused: document.visibilityState === "visible" && document.hasFocus(),
-		destination: notificationDestination(),
+		destination: engine ? null : notificationDestination(),
 	} });
 	onStatus("connecting");
-	const transport = window.opiEngine ? connectEngine(window.opiEngine, receive, reportAttention, message => {
+	const transport = engine ? connectEngine(engine, receiveFrame, reportAttention, message => {
 		cancelFrame();
 		onStatus("disconnected", message);
 	}) : connectWeb();
@@ -95,7 +91,8 @@ export function connectGui(onStatus: (status: ConnectionStatus, failure?: string
 		if (!transport.open || !clientId) throw new Error("连接尚未恢复，请稍后再试。");
 		return transport.post(kind, { value, sessionId });
 	}
-	const attentionEvents = ["focus", "blur", NOTIFICATION_PERMISSION_CHANGED] as const;
+	const attentionEvents = ["focus", "blur"];
+	if (!engine) attentionEvents.push(NOTIFICATION_PERMISSION_CHANGED);
 	for (const event of attentionEvents) window.addEventListener(event, reportAttention);
 	document.addEventListener("visibilitychange", reportAttention);
 	function send<A extends ClientAction>(value: A, sessionId: string | null): Promise<ClientActionResult<A>>;
@@ -133,7 +130,12 @@ export function connectGui(onStatus: (status: ConnectionStatus, failure?: string
 			if (pageServerId) url.searchParams.set("server", pageServerId);
 			socket = new WebSocket(url);
 			socket.onopen = () => { attempts = 0; reportAttention(); };
-			socket.onmessage = (message: MessageEvent<string>) => receive(JSON.parse(message.data) as GuiDelivery);
+			socket.onmessage = (message: MessageEvent<string>) => {
+				if (closed) return;
+				const delivery = JSON.parse(message.data) as GuiDelivery;
+				if (delivery.kind === "notification") onEvent({ type: "notification", value: delivery.value });
+				else receiveFrame(delivery);
+			};
 			socket.onclose = (event) => {
 				cancelFrame();
 				clientId = "";

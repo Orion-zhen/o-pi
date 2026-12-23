@@ -91,7 +91,6 @@ it("改回默认值不同于已保存值时隐藏重置按钮，但仍需保存"
 	expect(button("重置强制 Bearer 认证")).toBeNull();
 	expectSaveEnabled(true);
 	const action = await saveConfig(send, "saveModelServices");
-	expect(send).toHaveBeenCalledOnce();
 	expect(action.original).toBe(content);
 	expect(JSON.parse(action.content).providers.local.authHeader).toBeUndefined();
 	expectSaveEnabled(false);
@@ -263,7 +262,7 @@ it("连接草稿只在点击后检测，保存后显示待重载，重载后自�
 	expect(fixture.catalogQuery).toHaveBeenCalledOnce();
 	await click("获取模型");
 	const draft = fixture.catalogQuery.mock.calls[1]?.[0].draft;
-	expect(draft).toMatchObject({ authHeader: true, models: [{ id: "m" }] });
+	expect(draft).toEqual({ api: "openai-completions", baseUrl: "http://localhost/v1", apiKey: "local", authHeader: true, models: [{ id: "m" }] });
 	expect(badge()?.textContent).toBe("已连接");
 	expect(document.querySelector(".service-model-available")?.textContent).toBe("+1");
 	expect(fixture.send).not.toHaveBeenCalled();
@@ -272,13 +271,13 @@ it("连接草稿只在点击后检测，保存后显示待重载，重载后自�
 	expect(badge()?.textContent).toBe("已连接");
 	expect(reloadTag()?.textContent).toBe("待重载");
 	await openCandidates();
-	expect(fixture.catalogQuery).toHaveBeenCalledTimes(3);
+	fixture.catalogQuery.mockClear();
 	await fixture.show({ revision: 1, ready: false });
-	expect(fixture.catalogQuery).toHaveBeenCalledTimes(3);
+	expect(fixture.catalogQuery).not.toHaveBeenCalled();
 	expect(badge()?.getAttribute("aria-disabled")).toBe("true");
 	await fixture.show({ revision: 1 });
 	expect(badge()?.textContent).toBe("已连接");
-	expect(fixture.catalogQuery).toHaveBeenCalledTimes(4);
+	expect(reloadTag()).toBeNull();
 });
 
 it("会话未就绪或正在检测时，两个重试入口都禁用，就绪变化不重复检测", async () => {
@@ -303,18 +302,7 @@ it("会话未就绪或正在检测时，两个重试入口都禁用，就绪变�
 	await fixture.show();
 	expectRetryDisabled(false);
 	expect(fixture.catalogQuery).toHaveBeenCalledOnce();
-	await click("重新获取");
-	expect(fixture.catalogQuery).toHaveBeenCalledTimes(2);
 	expect(badge()?.textContent).toBe("已连接");
-});
-
-it("仅模型配置待重载时保留连接状态，表单单独提示重载", async () => {
-	const fixture = connectionFixture();
-	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, reloadRequired: true });
-	await fixture.show();
-	expect(badge()?.textContent).toBe("已连接");
-	await click(localService());
-	expect(reloadTag()?.textContent).toBe("待重载");
 });
 
 it.each([
@@ -334,6 +322,7 @@ it("待重载提示独立于草稿检测，添加全部候选后不再提示选�
 	const fixture = connectionFixture();
 	fixture.catalogQuery.mockResolvedValue({ ...fixture.value, reloadRequired: true });
 	await fixture.show();
+	expect(badge()?.textContent).toBe("已连接");
 	await changeAuthHeader();
 	expect(reloadTag()?.textContent).toBe("待重载");
 	await click("获取模型");

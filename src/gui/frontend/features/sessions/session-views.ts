@@ -10,7 +10,7 @@ export type TextAttachment = Readonly<PromptInput["files"][number] & { id: numbe
 let attachmentId = 0;
 export function nextAttachmentId() { return attachmentId++; }
 
-export interface Draft {
+interface Draft {
 	readonly text: string;
 	readonly images: readonly ImageAttachment[];
 	readonly files: readonly TextAttachment[];
@@ -62,7 +62,7 @@ export class SessionViews {
 		record.draft = { ...record.draft, ...change(record.draft) };
 		for (const listener of record.listeners) listener();
 	}
-	remove(event: Extract<ClientEvent, { type: "sessionsDeleted" }>): string[] {
+	remove(event: Extract<ClientEvent, { type: "sessionsDeleted" }>) {
 		const ids = new Set(event.ids);
 		const paths = new Set(event.paths);
 		for (const record of this.records.values()) {
@@ -71,6 +71,6 @@ export class SessionViews {
 				this.records.delete(record.id);
 			}
 		}
-		return [...ids];
+		return { ids, paths };
 	}
 }
