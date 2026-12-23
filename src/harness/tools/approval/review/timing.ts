@@ -1,3 +1,4 @@
+import { approvalText } from "../presentation.ts";
 import type { ReviewOpinion, ReviewState } from "./dialog-types.ts";
 
 export type ReviewPlan = "unavailable" | { delay: number; run(signal: AbortSignal): Promise<ReviewOpinion> };
@@ -32,7 +33,10 @@ export class DialogTiming {
 				this.timer = setTimeout(() => apply(opinion), plan.delay);
 			}
 			update({ kind: "ready", ...opinion, start, end });
-		}, () => { if (!signal.aborted) update({ kind: "unavailable", retryable: true }); });
+		}, (error: unknown) => {
+			if (signal.aborted) return;
+			update({ kind: "unavailable", retryable: true, error: approvalText(error instanceof Error ? error.message : String(error)) });
+		});
 		update({ kind: "running" });
 	}
 

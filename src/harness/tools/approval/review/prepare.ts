@@ -1,7 +1,7 @@
 import type { GateContext } from "../../../session/tools/context.ts";
-import { clampThinkingLevel, type AssistantMessage, type Tool } from "@earendil-works/pi-ai";
-
+import type { AssistantMessage, Tool } from "@earendil-works/pi-ai";
 import { compile, obj, oneOf, str } from "@earendil-works/pi-schema";
+import { backgroundRequestOptions } from "../../../models/requests/stream.ts";
 import { approvalText, hasSensitiveEnvironment } from "../presentation.ts";
 import type { ReviewOpinion } from "./dialog-types.ts";
 import type { ModelUsage } from "../../../observability/stats/background-usage.ts";
@@ -18,13 +18,16 @@ const submit: Tool = {
 };
 
 function parseReview(response: AssistantMessage): ReviewOpinion {
+	if (response.stopReason !== "toolUse" && response.stopReason !== "stop") {
+		throw new Error(response.errorMessage || `审批请求未完成（${response.stopReason}）`);
+	}
 	const calls = response.content.filter(p => p.type === "toolCall");
 	const call = calls[0];
-	if ((response.stopReason === "toolUse" || response.stopReason === "stop") && calls.length === 1 && call?.name === submit.name && validator.check(call.arguments)) {
+	if (calls.length === 1 && call?.name === submit.name && validator.check(call.arguments)) {
 		const reason = approvalText(call.arguments.reason);
 		if (reason.trim()) return { decision: call.arguments.decision, reason };
 	}
-	throw new Error("Invalid AI approval response.");
+	throw new Error("审批模型必须调用一次 submit_review，并提供有效的决定和理由。");
 }
 
 export function prepareReview(ctx: GateContext, config: ApprovalGateConfig["ai_review"], id: string, request: ApprovalRequest,
@@ -35,10 +38,9 @@ export function prepareReview(ctx: GateContext, config: ApprovalGateConfig["ai_r
 		delay: config.auto_apply_seconds * 1000,
 		async run(signal) {
 			const model = ctx.modelRegistry.resolveModel(config.model, ctx.model);
-			const reasoning = clampThinkingLevel(model, config.thinking_level);
 			const content = reviewContext(ctx.sessionManager.getBranch(), id, config, request, decision);
 			const result = await ctx.modelRegistry.stream(model, { systemPrompt: reviewPrompt, tools: [submit], messages: [{ role: "user", content, timestamp: Date.now() }] },
-				{ signal, maxRetries: 0, ...(reasoning === "off" ? {} : { reasoning }) }).result();
+				backgroundRequestOptions(model, ctx.sessionManager.getSessionId(), config.thinking_level, signal)).result();
 			signal.throwIfAborted();
 			recordUsage(result);
 			return parseReview(result);

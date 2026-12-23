@@ -10,14 +10,14 @@ import { Fade } from "@/ui/motion/animated.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
 import { useTextOverflow } from "@/ui/use-text-overflow.ts";
 
-function ReviewReason({ reason }: { reason: string }) {
+function ReviewReason({ reason, label = "完整 AI 意见" }: { reason: string; label?: string }) {
 	const { ref, overflow } = useTextOverflow(reason);
 	return <>
 		<div ref={ref} className="line-clamp-2">{reason}</div>
-		{overflow && <Popover><PopoverTrigger asChild><IconButton label="完整 AI 意见" size="icon-xs" className="group">
+		{overflow && <Popover><PopoverTrigger asChild><IconButton label={label} size="icon-xs" className="group">
 				<Plus aria-hidden="true" className="transition-transform group-aria-expanded:rotate-45" />
 			</IconButton></PopoverTrigger>
-			<PopoverContent side="top" align="end" aria-label="完整 AI 意见" className="review-reason-detail" tabIndex={0}>{reason}</PopoverContent>
+			<PopoverContent side="top" align="end" aria-label={label} className="review-reason-detail" tabIndex={0}>{reason}</PopoverContent>
 		</Popover>}
 	</>;
 }
@@ -30,7 +30,7 @@ export function ApprovalStatus({ review, deadline, respond, pending }: ResponseC
 				{review.kind === "ready" ? <ReviewReason reason={review.reason} />
 					: review.kind === "running" ? <span className="animate-pulse">正在生成审批意见</span>
 					: review.retryable ? <>
-						<span>审批意见生成失败</span>
+						<ReviewReason reason={`审批意见生成失败：${review.error}`} label="完整错误信息" />
 						<IconButton label="重新生成审批意见" size="icon-xs" disabled={pending} onClick={() => respond(RETRY_APPROVAL_REVIEW)}>
 							<RotateCw aria-hidden="true" />
 						</IconButton>

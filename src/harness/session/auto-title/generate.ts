@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { clampThinkingLevel, contentText, type Api, type Model } from "@earendil-works/pi-ai";
+import { contentText } from "@earendil-works/pi-ai";
+import { backgroundRequestOptions } from "../../models/requests/stream.ts";
 import type { GateContext } from "../tools/context.ts";
 import type { ModelUsage } from "../../observability/stats/background-usage.ts";
 import type { AutoTitleConfig } from "./config.ts";
@@ -7,7 +8,7 @@ import type { AutoTitleConfig } from "./config.ts";
 export async function generateTitle(
 	config: AutoTitleConfig,
 	messages: readonly AgentMessage[],
-	ctx: { model: Model<Api> | undefined; modelRegistry: GateContext["modelRegistry"] },
+	ctx: Pick<GateContext, "model" | "modelRegistry" | "sessionManager">,
 	signal: AbortSignal,
 	recordUsage: (message: ModelUsage) => void,
 ): Promise<string> {
@@ -22,19 +23,13 @@ export async function generateTitle(
 	const model = ctx.modelRegistry.resolveModel(config.model, ctx.model);
 	signal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
 	signal.throwIfAborted();
-	const reasoning = clampThinkingLevel(model, config.thinking_level);
 	const response = await ctx.modelRegistry.stream(
 		model,
 		{
 			systemPrompt: config.system_prompt,
 			messages: [{ role: "user", content: `<transcript>\n${transcript.reverse().join("\n\n")}\n</transcript>`, timestamp: Date.now() }],
 		},
-		{
-			signal,
-			...(reasoning === "off" ? {} : { reasoning }),
-			maxTokens: 1024,
-			maxRetries: 0,
-		},
+		{ ...backgroundRequestOptions(model, ctx.sessionManager.getSessionId(), config.thinking_level, signal), maxTokens: 1024 },
 	).result();
 	signal.throwIfAborted();
 	recordUsage(response);
