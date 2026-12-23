@@ -12,6 +12,7 @@ import { sessionList } from "../../../client/session-list.ts";
 import { useSessionSearch } from "@/features/sessions/use-session-search.ts";
 import { useHostState } from "./use-host-state.ts";
 import { useConnection } from "@/connection/use-connection.ts";
+import { directoryPicker } from "@/connection/directory.ts";
 import { useGuiConfig } from "@/features/preferences/use-gui-config.ts";
 import { inspectorTab, usePanels } from "./use-panels.ts";
 import { isTouchInput } from "@/ui/input-mode.ts";
@@ -115,7 +116,8 @@ export function useGui() {
 	}), [cwd, sessionRows, host.sessions, sessionsLoading, refreshSessions, globalSend, connected]);
 	const navigation = useMemo(() => ({
 		cwd, workspaceMissing, activity, history, connected, canSubmit, canChangeSession, usageLoading, openUsage,
-		workbench, sessionSearch, layout, openFile, referenceFile, sessionAction: send, globalSend, globalQuery, setPanel: panels.setPanel, workspaceRoot: host.workspaceRoot, workspaces: host.workspaces, remoteProtocols: host.remoteProtocols, setError,
+		workbench, sessionSearch, layout, openFile, referenceFile, sessionAction: send, globalSend, globalQuery, setPanel: panels.setPanel, setError,
+		directoryPicker: directoryPicker(), workspaceRoot: host.workspaceRoot, workspaces: host.workspaces, remoteProtocols: host.remoteProtocols,
 	}), [cwd, workspaceMissing, activity, history, connected, canSubmit, canChangeSession, usageLoading, openUsage,
 		workbench, sessionSearch, layout, openFile, referenceFile, send, globalSend, globalQuery, panels.setPanel, host.workspaceRoot, host.workspaces, host.remoteProtocols, setError]);
 	return {

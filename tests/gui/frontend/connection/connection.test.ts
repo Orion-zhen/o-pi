@@ -81,10 +81,12 @@ it("关注状态通过当前 WebSocket 按序发送，重连重新上报，关�
 function androidPage() {
 	const sent: { kind: string; id?: number }[] = [];
 	let lastChannel = 0;
+	const closed: number[] = [];
 	const bridge = Object.assign(new EventTarget(), {
 		postMessage(data: string) {
 			const connect = /^connect:(\d+)$/.exec(data);
 			if (connect) lastChannel = Number(connect[1]);
+			else if (data.startsWith("close:")) closed.push(Number(data.slice(6)));
 			else sent.push(JSON.parse(data));
 		},
 	});
@@ -109,10 +111,18 @@ function androidPage() {
 		] } });
 		paint();
 		expect(status).toHaveBeenLastCalledWith("connected");
-		return { connection, status, receive };
+		return { connection, status, receive, channel };
 	}
-	return { open, sent, network };
+	return { open, sent, network, closed };
 }
+
+it("Android 页面直接接收首帧，离开时关闭自己的原生通道", () => {
+	const { open, sent, closed } = androidPage();
+	const page = open();
+	page.connection.close();
+	expect(closed).toEqual([page.channel]);
+	expect(sent.map(item => item.kind)).toEqual(["attention", "ack"]);
+});
 
 it("Android 从本机引擎读取文件列表，不访问网络", async () => {
 	const { open, sent, network } = androidPage();

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { androidColors } from "@/connection/android.ts";
 import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
 import type { GuiConfigDocument } from "../../../../protocol/config/preferences.ts";
 import { usePreferences } from "./use-preferences.ts";
@@ -8,9 +9,9 @@ import { useWindowRefresh } from "@/connection/use-window-refresh.ts";
 export function useGuiConfig(connected: boolean, query: Query<GlobalQuery>, reportError: (message: string) => void) {
 	const [document, setDocument] = useState<GuiConfigDocument>();
 	const [request] = useState(() => new LatestRequest());
-	const accept = useCallback((value: GuiConfigDocument) => { request.cancel(); setDocument(value); }, [request]);
+	const accept = useCallback((value: GuiConfigDocument) => { request.cancel(); setDocument(androidColors(value)); }, [request]);
 	const refresh = useCallback(() => request.run(() => query({ query: "guiConfig" }), result => {
-		if (result.state === "ready") setDocument(result.value);
+		if (result.state === "ready") setDocument(androidColors(result.value));
 		else reportError(result.message);
 	}), [query, reportError, request]);
 	useEffect(() => () => request.cancel(), [connected, refresh, request]);

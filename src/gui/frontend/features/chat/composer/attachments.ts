@@ -1,17 +1,32 @@
-import { nextAttachmentId, type ImageAttachment, type TextAttachment } from "@/features/sessions/session-views.ts";
+import { nextAttachmentId, type ImageAttachment, type TextAttachment, type SessionViews, type SessionViewState } from "@/features/sessions/session-views.ts";
+import { fileReference } from "../../../../../client/file-reference.ts";
 import { decodeFileText, detectFileMedia, FILE_HEADER_SIZE } from "../../../../../harness/platform/media/file-content.ts";
 import { convertHeicAttachment } from "./heic-attachment.ts";
 
-export async function prepareAttachments(inputs: File[], signal: AbortSignal) {
+interface NativeAttachment {
+	head: File;
+	read(): Promise<File>;
+	resolvePath(): Promise<string>;
+}
+
+export async function prepareAttachments(inputs: File[] | AsyncIterable<NativeAttachment>, signal: AbortSignal) {
+	const references: string[] = [];
 	const images: ImageAttachment[] = [];
 	const files: TextAttachment[] = [];
-	for (const file of inputs) {
+	for await (const source of inputs) {
 		signal.throwIfAborted();
-		if (file.size === 0) continue;
-		const header = new Uint8Array(await file.slice(0, FILE_HEADER_SIZE).arrayBuffer());
+		const { head, read, resolvePath } = "head" in source ? source : { head: source, read: () => source, resolvePath: undefined };
+		if (head.size === 0) continue;
+		const header = new Uint8Array(await head.slice(0, FILE_HEADER_SIZE).arrayBuffer());
 		const media = await detectFileMedia(header);
 		signal.throwIfAborted();
-		if (media.kind === "pdf" || media.kind === "binary") throw new Error(`${file.name}: 不支持二进制附件，请引用后端文件路径。`);
+		if (media.kind === "pdf" || media.kind === "binary") {
+			if (!resolvePath) throw new Error(`${head.name}: 不支持二进制附件，请引用后端文件路径。`);
+			references.push(await resolvePath());
+			continue;
+		}
+		const file = await read();
+		signal.throwIfAborted();
 		if (media.kind === "heic") {
 			const converted = await convertHeicAttachment(file, signal);
 			if ("error" in converted) throw new Error(`${file.name}: ${converted.error}`);
@@ -30,10 +45,23 @@ export async function prepareAttachments(inputs: File[], signal: AbortSignal) {
 			signal.throwIfAborted();
 		}
 		const text = await decodeFileText(bytes);
-		if (text === undefined) throw new Error(`${file.name}: 不支持二进制附件或无法识别的文本编码，请引用后端文件路径。`);
+		if (text === undefined) {
+			if (!resolvePath) throw new Error(`${file.name}: 不支持二进制附件或无法识别的文本编码，请引用后端文件路径。`);
+			references.push(await resolvePath());
+			continue;
+		}
 		files.push({ id: nextAttachmentId(), name: file.name, size: file.size, text });
 	}
-	return { images, files };
+	return { images, files, references };
+}
+
+export function appendAttachments(views: SessionViews, view: SessionViewState, additions: Awaited<ReturnType<typeof prepareAttachments>>, text = "") {
+	const references = additions.references.map(path => fileReference(path)).join("");
+	views.update(view, draft => ({
+		text: [draft.text, text, references].filter(Boolean).join("\n"),
+		images: [...draft.images, ...additions.images],
+		files: [...draft.files, ...additions.files],
+	}));
 }
 
 async function imageData(blob: Blob, signal: AbortSignal): Promise<string> {

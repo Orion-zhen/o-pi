@@ -12,8 +12,7 @@
 | `bun run build:desktop` | Electron 应用和当前平台安装包 |
 | `bun run build:tui` | 全屏终端程序 `dist/tui/opi`，Windows 为 `opi.exe` |
 | `bun run build:gui` | 生成供源码开发使用的 `dist/gui/` 和 `dist/reader/` |
-| `bun run build:android` | 可安装的 ARM64 调试包 `dist/android/opi.apk`，内含本机引擎和共享 GUI |
-| `bun run build:android-engine` | 供嵌入式 Node 加载的 `dist/android/app/engine.mjs`、Worker 和资源，不生成 APK |
+| `bun run build:android` | ARM64 调试包 `dist/android/opi.apk`，见 [Android 构建与安装](build-android.md) |
 | `bun run tar:web`、`tar:tui`、`tar:remote-worker` | 依赖系统 Node 或 Bun 的 `.tar.zst` 包 |
 | `bun run tar:desktop` | 依赖系统 Electron 的 `.tar.zst` 包 |
 | `bun run tar:desktop --dir` | 只生成 `dist/desktop/app/` |
@@ -37,77 +36,6 @@ Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scr
 例如在空目录用 `tar --zstd -xf /path/to/opi-linux-x64.tar.zst` 解压，再运行 `./app/opi`。不要单独复制启动器。Unix 启动命令为 `opi`、`opi-web`、`opi-remote-worker` 和 `opi-desktop`，Windows 启动器带 `.cmd` 后缀。
 
 远程 worker 优先使用 `PATH` 中的 Bun，找不到时才使用 Node。Web 和 TUI 优先使用 Node，找不到时才使用 Bun。使用 Node 22.19 或更新版本，或 Bun 1.4 或更新版本。启动器使用 Bun 时不会加载当前目录的 `.env` 和 `bunfig.toml`。Desktop 使用 `PATH` 中的 `electron`，构建使用的版本记录在 `app/package.json` 的 `engines.electron` 中。
-
-## Android 本机引擎
-
-`bun run build:android-engine [输出目录]` 替换输出目录下的 `app/`，默认输出目录为 `dist/android`。部署时复制整个 `app/`。目录不含 Node 运行时、React GUI 或原生 Canvas，当前用于文本工作区。它不是独立可执行程序，不启动 Web 服务。
-
-宿主设置私有 `HOME`、`TMPDIR` 和工作目录后，导入 `engine.mjs`，调用 `const receive = startEngine(cwd, post)`。引擎通过 `post(json)` 发送消息，宿主通过 `receive(json)` 提交消息，每次传递一条 JSON 字符串。入口立即返回，先发 `subscribe`，启动过程中可能需要回复项目信任对话框。
-
-- 请求：`{ kind: "action" | "query", id, value: { sessionId, value } }`。`id` 是正整数，全局请求的 `sessionId` 为 `null`。按 `id` 匹配 `result` 或 `error`，不要依赖返回顺序。
-- 事件：`{ kind: "delivery", value: GuiDelivery }`。沿用 GUI 的 `ack`、`observe`、`attention` 控制消息。处理完一批帧后确认最后一个帧 ID，否则发送窗口满后会暂停推送。
-- 页面离开发送 `unsubscribe`。引擎保留 `AppHost` 和当前会话。再次订阅时，首帧从 ID 1 开始，包含 `client` 握手和当前完整状态。每次订阅使用新的 `GuiReceiver`，不沿用旧帧的确认和请求回调。宿主负责关闭消息通道。
-
-### ARM64 Android 宿主
-
-`android/` 用 Kotlin 绑定未导出的 `:engine` 服务。`EngineConnection` 在主线程回调 `onReady`、`onMessage` 和 `onError`。`sendIfReady(json)` 仅在握手完成后发送单行 JSON，不缓存未就绪时的消息。Binder 只递交本地套接字描述符，不监听网络端口。套接字双向传输 UTF-8 文本，每帧以 LF 结束。断开时丢弃未以 LF 结束的尾段，即使它是完整的 JSON。`close()` 释放连接，重绑复用同一进程内的 Node。运行时退出时结束服务进程。
-
-服务根据 APK 的 `lastUpdateTime` 判断是否需要重新解包 `noBackupFilesDir/runtime` 下的脚本和资源。服务将 `HOME` 设为 `noBackupFilesDir/home`，将 `TMPDIR` 设为 `cacheDir`。`bridge.mjs` 在导入引擎前创建 `$HOME/.pi/agent` 和 `$HOME/workspace` 并切换到工作区。仅在首次创建工作区时写入 `示例.txt`，更新应用不覆盖工作区。
-
-启动应用后，WebView 从 `https://appassets.androidplatform.net/` 读取 APK 内的共享 GUI。`window.opiEngine` 只接受该源主框架的消息。WebView 禁止网络加载，外链交给系统处理。当前支持文本预览，不提供 `/api/file` 媒体通路。
-
-页面用 `connect:<channel>` 建立连接，`channel` 为递增的整数。后续发往引擎的消息均为单行 JSON，宿主用 `{ channel, message }` 回传消息。页面只处理当前连接的消息，收到 `ready` 后订阅引擎，处理首帧握手后才可提交请求。引擎进程退出时，`disconnected` 结束待处理请求。点击「重新连接」在新进程启动引擎，可从历史列表打开已保存的会话。未完成的任务不会继续，未确认的操作可能已执行，应用不会自动重发。
-
-APK 声明 `android.permission.INTERNET`，由 `:engine` 中的 Node 请求模型服务。在「菜单 → 设置 → 模型服务」中添加服务和模型，保存后回到菜单点击「重载资源」。从输入框选择模型并发送消息。生成期间点击「暂停」，再点「停止」可立即中断。模型配置、凭据和会话保存在手机应用的私有目录，不读取电脑上的 `~/.pi`。
-
-工作区文件沿用[现有审批规则](../harness/tools/approval.md)，普通文件写入默认允许。如需确认 `write`，在「设置 → 权限审批 → 默认权限」将「写入文件」改为「询问」并保存。审批时先核对目标路径和正文，再选择「拒绝」或「允许一次」。对话结束后，从「菜单 → 文件」打开已写入的文本。`edit` 由「编辑文件」单独控制。
-
-使用系统 JDK、Gradle、CMake、Ninja 和 Bun。`./gradlew` 直接调用 `PATH` 中的 `gradle`，未设置 `ANDROID_HOME` 时使用 Arch Linux 的 `/opt/android-sdk`。构建选取 SDK 内已安装的最新正式版 Platform、Build Tools 和 NDK，不下载 Gradle 发行包或 SDK 组件。`compileSdk` 跟随 Platform，`targetSdk` 取其主 API 级别，手机最低 API 为 26。Gradle 从 Maven 解析最新正式版 Android Gradle 插件和 AndroidX 依赖。
-
-安装 [nodejs-mobile Android full](https://github.com/digidem/nodejs-mobile/releases/latest)，保留同一发行包的 `include/node` 和 `bin/arm64-v8a/libnode.so`。可用 `NODEJS_MOBILE_DIR` 指定安装根目录，否则依次查找 `/opt/nodejs-mobile-android`、`/usr/share/nodejs-mobile-android` 和 `~/.local/share/nodejs-mobile-android`。
-
-从仓库根目录运行 `bun run build:android`。该命令调用 `android/gradlew :app:assembleDebug`，由 Gradle 串联引擎、`buildGui()` 和 APK 打包，再复制调试包到 `dist/android/opi.apk`。同一次 Gradle 构建中，所有变体共用 `buildAndroidAssets` 生成的引擎和 GUI。构建不读取开发机的 `.pi`。安装用 `adb install -r dist/android/opi.apk`。
-
-```bash
-bun run build:android
-apk=dist/android/opi.apk
-zipalign -c -P 16 -v 4 "$apk"
-libs=$(mktemp -d)
-unzip -q "$apk" 'lib/*/*.so' -d "$libs"
-LC_ALL=C readelf -hlW "$libs"/lib/*/*.so | grep -E 'File:|AArch64|LOAD'
-rm -r "$libs"
-```
-
-确认 APK 只有 `arm64-v8a` 的 `libnode.so`、`libopi.so` 和 `libc++_shared.so`，每个 `LOAD` 段的对齐值至少为 `0x4000`。`zipalign` 检查 APK 内偏移，不代替 ELF 检查或真机验证。
-
-### Android 测试
-
-在仓库根目录运行 `bun run test tests/android`。测试用系统 Node 在临时目录中启动打包引擎，覆盖项目信任、文件预览、停止生成后继续对话和写入审批。
-
-仪器测试使用独立包名、正式 GUI 和本机引擎。测试将 WebView 绘制到不接收焦点的私有虚拟显示器，不启动前台 Activity，不唤起系统键盘。没有设备时可先编译测试包：
-
-```bash
-android/gradlew :app:assembleWorkspace :app:assembleWorkspaceAndroidTest
-android/gradlew -PtestBuildType=conversation :app:assembleConversation :app:assembleConversationAndroidTest
-```
-
-上机前只连接一台已授权的隔离 ARM64 设备，要求 API 31 以上。对话测试还需要 Node 22.19 以上。
-
-```bash
-adb devices -l
-android/gradlew :app:connectedWorkspaceAndroidTest
-bun run test:android
-```
-
-`dev.opi.android.workspace` 不带联网权限。测试覆盖无模型启动、键盘遮挡、设置、创建会话、文本预览、返回操作和引擎退出后手动重连。API 36 以上还会旋转虚拟显示器，确认重建 WebView 后仍在原会话中。
-
-`test:android` 安装独立包 `dev.opi.android.conversation` 及其仪器测试包。脚本用 `adb reverse` 将手机的临时端口转发到电脑回环地址上的模拟模型服务。GUI 和引擎仍走应用内通道。测试关闭更新检查和模型自动重试，核对每次发送和工具调用对应的请求。脚本退出时移除本次转发并卸载本次安装的测试包及其数据。无需真实密钥，不启动前台 Activity。
-
-三个阶段共用测试包的私有目录。脚本在相邻阶段之间强制停止测试包：
-
-1. 通过共享设置表单配置模型和写入审批，在中文流式回复期间重建 WebView，验证回复、停止、断线错误和恢复后发送。
-2. 重启后从历史列表打开先前的会话，继续对话并核对发给模型的上下文。
-3. 读取 `输入.txt` 后请求写入 `结果.txt`。拒绝后文件不存在。再次请求时隐藏并恢复页面，选择「允许一次」，确认文件树自动刷新、预览和磁盘正文都与审批内容一致。
 
 ## 前端分块
 

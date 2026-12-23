@@ -13,6 +13,11 @@ import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import android.system.Os
 import android.system.OsConstants
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import androidx.webkit.JavaScriptReplyProxy
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.EOFException
 import java.io.FileDescriptor
@@ -35,21 +40,24 @@ private fun engineFrames(input: InputStream) = object : InputStreamReader(input,
     }
 }.buffered()
 
-// 在主线程创建、发送和关闭。回调也在主线程执行，消息编解码和流读写在后台执行。
-class EngineConnection(
+// 每条连接只向创建它的页面回复。主线程负责生命周期，后台线程负责流读写。
+internal class EngineConnection(
     private val context: Context,
-    private val onReady: () -> Unit,
-    private val onMessage: (String) -> Unit,
-    private val onError: (String) -> Unit,
+    home: String,
+    val id: Int,
+    private val page: JavaScriptReplyProxy,
 ) : ServiceConnection, Closeable {
+    private class Channel(val service: Messenger, val write: (String) -> Unit)
+
     private val main = Handler(Looper.getMainLooper())
     private val writer = Executors.newSingleThreadExecutor()
     private var socket: ParcelFileDescriptor? = null
-    private var write: ((String) -> Unit)? = null
+    @Volatile private var channel: Channel? = null
     @Volatile private var closed = false
 
     init {
-        if (!context.bindService(Intent(context, EngineService::class.java), this, Context.BIND_AUTO_CREATE)) fail("无法绑定引擎服务")
+        val intent = Intent(context, EngineService::class.java).putExtra("home", home)
+        if (!context.bindService(intent, this, Context.BIND_AUTO_CREATE)) fail("无法绑定引擎服务")
     }
 
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -59,8 +67,9 @@ class EngineConnection(
             val (local, remote) = ParcelFileDescriptor.createSocketPair()
             socket = local
             // 按主线程的连接顺序移交描述符，不让后台读线程竞争发送。
-            remote.use { Messenger(binder).send(Message.obtain(null, 0, it)) }
-            startChannel(binder, local.fileDescriptor)
+            val sender = Messenger(binder)
+            remote.use { sender.send(Message.obtain(null, CONNECT_PAGE, it)) }
+            startChannel(sender, local.fileDescriptor)
         } catch (_: RemoteException) {
             fail(ENGINE_EXITED)
         } catch (error: IOException) {
@@ -68,13 +77,13 @@ class EngineConnection(
         }
     }
 
-    private fun startChannel(peer: IBinder, fd: FileDescriptor) {
+    private fun startChannel(peer: Messenger, fd: FileDescriptor) {
         // 读写失败可能早于系统的断开回调。只在 I/O 线程确认服务是否仍在运行。
         fun io(block: () -> Unit) {
             try {
                 block()
             } catch (error: IOException) {
-                if (!closed) fail(if (peer.pingBinder()) "引擎通道已断开: ${error.message}" else ENGINE_EXITED)
+                if (!closed) fail(if (peer.binder.pingBinder()) "引擎通道已断开: ${error.message}" else ENGINE_EXITED)
             }
         }
         thread(name = "opi-receive") {
@@ -85,19 +94,51 @@ class EngineConnection(
                 if (status.isNotEmpty()) return@io fail(status)
                 val output = FileOutputStream(fd)
                 post {
-                    write = { json -> io { output.write("$json\n".toByteArray()) } }
-                    onReady()
+                    channel = Channel(peer) { json -> io { output.write("$json\n".toByteArray()) } }
+                    reply("""{"kind":"ready"}""")
                 }
                 while (true) {
                     val json = input.readLine()
-                    post { onMessage(json) }
+                    post { reply(json) }
                 }
             }
         }
     }
 
+    // 由 WebView 的资源线程调用。首行为响应元数据，余下的二进制流交给 WebView 关闭。
+    fun file(request: WebResourceRequest): WebResourceResponse? {
+        val sender = channel?.service ?: return null
+        val (local, remote) = ParcelFileDescriptor.createSocketPair()
+        val input = ParcelFileDescriptor.AutoCloseInputStream(local).buffered()
+        try {
+            remote.use {
+                val message = Message.obtain(null, OPEN_FILE, it)
+                val range = request.requestHeaders.entries.find { entry -> entry.key.equals("range", true) }?.value
+                val file = JSONObject().put("url", request.url.toString()).put("method", request.method).put("range", range)
+                message.data.putString("file", file.toString())
+                sender.send(message)
+            }
+            val line = ByteArrayOutputStream()
+            while (true) {
+                val byte = input.read()
+                if (byte < 0) throw EOFException("预览通道已关闭")
+                if (byte == 10) break
+                line.write(byte)
+            }
+            val response = JSONObject(line.toString("UTF-8"))
+            val status = response.getInt("status")
+            val fields = response.getJSONObject("headers")
+            val headers = fields.keys().asSequence().associateWith { fields.getString(it) }
+            return WebResourceResponse(headers["content-type"], null, status, status.toString(), headers, input)
+        } catch (error: Exception) {
+            input.close()
+            if (error is IOException || error is RemoteException) return null
+            throw error
+        }
+    }
+
     fun sendIfReady(json: String) {
-        val send = write ?: return
+        val send = channel?.write ?: return
         writer.execute { send(json) }
     }
 
@@ -108,15 +149,17 @@ class EngineConnection(
         main.post { if (!closed) action() }
     }
 
+    private fun reply(json: String) = page.postMessage("""{"channel":$id,"message":$json}""")
+
     private fun fail(message: String) = post {
         close()
-        onError(message)
+        reply(JSONObject().put("kind", "disconnected").put("message", message).toString())
     }
 
     override fun close() {
         if (closed) return
         closed = true
-        write = null
+        channel = null
         writer.shutdownNow()
         context.unbindService(this)
         // close 本身不能唤醒另一个线程中正在阻塞的读写。

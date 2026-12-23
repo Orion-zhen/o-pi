@@ -9,12 +9,17 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.Files
+import kotlin.concurrent.thread
 
 internal object NodeRuntime {
-    fun launch(context: Context): OutputStream {
+    private lateinit var control: OutputStream
+
+    fun send(json: String) = control.write("$json\n".toByteArray())
+
+    fun launch(context: Context, home: String, onEvent: (String) -> Unit) {
+        if (::control.isInitialized) return
         System.loadLibrary("opi")
-        val root = context.noBackupFilesDir
-        val runtime = root.resolve("runtime")
+        val runtime = context.noBackupFilesDir.resolve("runtime")
         // 调试包可用相同的 versionCode 覆盖安装。解包完成后才标记本次安装。
         val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
         val marker = runtime.resolve(".installed-$installed")
@@ -25,19 +30,21 @@ internal object NodeRuntime {
             context.assets.unpack("app", runtime)
             marker.createNewFile()
         }
-        Os.setenv("HOME", root.resolve("home").path, true)
+        Os.setenv("HOME", home, true)
         Os.setenv("TMPDIR", context.cacheDir.path, true)
 
-        val (read, write) = ParcelFileDescriptor.createPipe()
+        val (node, service) = ParcelFileDescriptor.createSocketPair()
+        val input = ParcelFileDescriptor.AutoCloseInputStream(service.dup()).bufferedReader()
+        thread(name = "opi-events") { input.useLines { it.forEach(onEvent) } }
         Thread(null, {
             try {
-                start(runtime.resolve("bridge.mjs").path, read.detachFd())
+                start(runtime.resolve("bridge.mjs").path, node.detachFd())
             } finally {
                 // node::Start 返回后不能在原进程再次启动。
                 Process.killProcess(Process.myPid())
             }
         }, "opi-node", 8L * 1024 * 1024).start()
-        return ParcelFileDescriptor.AutoCloseOutputStream(write)
+        control = ParcelFileDescriptor.AutoCloseOutputStream(service)
     }
 
     private fun AssetManager.unpack(path: String, root: File) {

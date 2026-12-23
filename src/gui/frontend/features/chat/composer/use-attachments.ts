@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SessionViews, SessionViewState } from "@/features/sessions/session-views.ts";
-import { prepareAttachments } from "./attachments.ts";
+import { appendAttachments, prepareAttachments } from "./attachments.ts";
 
 export function useAttachments(view: SessionViewState, views: SessionViews, setError: (message: string) => void) {
 	// Composer 按会话 ID 重新挂载，所有附件共用该次挂载的取消信号。
@@ -14,10 +14,7 @@ export function useAttachments(view: SessionViewState, views: SessionViews, setE
 		try {
 			const additions = await prepareAttachments(files, signal);
 			signal.throwIfAborted();
-			views.update(view, (draft) => ({
-				images: [...draft.images, ...additions.images],
-				files: [...draft.files, ...additions.files],
-			}));
+			appendAttachments(views, view, additions);
 		} catch (error) {
 			if (!signal.aborted) setError(error instanceof Error ? error.message : String(error));
 		} finally {

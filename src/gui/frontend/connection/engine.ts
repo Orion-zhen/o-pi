@@ -33,7 +33,6 @@ export function connectEngine(bridge: EngineBridge, receive: (delivery: GuiDeliv
 		switch (message.kind) {
 			case "ready":
 				connected = true;
-				send({ kind: "subscribe" });
 				return ready();
 			case "disconnected": {
 				const reason = connected ? `${message.message}。${unconfirmedAction}` : message.message;
@@ -62,7 +61,7 @@ export function connectEngine(bridge: EngineBridge, receive: (delivery: GuiDeliv
 			return promise;
 		},
 		close() {
-			if (connected) send({ kind: "unsubscribe" });
+			bridge.postMessage(`close:${channel}`);
 			stop();
 		},
 	};

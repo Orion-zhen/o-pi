@@ -32,6 +32,7 @@ import { SessionHeading } from "@/features/sessions/session-heading.tsx";
 import { locationProtocol } from "../../../harness/workspace/remote/connections/target.ts";
 import { navigateRegion } from "./region-navigation.ts";
 import { useGui } from "./use-gui.ts";
+import { useAndroid } from "./use-android.ts";
 import { useStartupMotion } from "./welcome/use-startup-motion.ts";
 import { StartupEntranceContext, type StartupRegion } from "@/ui/motion/startup-entrance.tsx";
 import { isTouchInput } from "@/ui/input-mode.ts";
@@ -60,6 +61,7 @@ export function App() {
 	const [collapsed, setCollapsed] = useState(false);
 	const toggleSidebar = useCallback(() => setCollapsed((value) => !value), []);
 	const closeSidebar = useCallback(() => setMobileOpen(false), []);
+	useAndroid(gui, closeSidebar);
 	const transcript = useTranscriptScroll(history?.sessionId, content.view);
 	useEffect(() => setLocation(undefined), [session?.target.id ?? null]);
 	const sessionId = history?.sessionId;

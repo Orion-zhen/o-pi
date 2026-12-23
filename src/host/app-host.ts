@@ -83,9 +83,9 @@ export class AppHost {
 		}
 	}
 
-	createClient(sessionId?: string, options?: { fileResources: boolean }): AppClient {
+	createClient(sessionId?: string, options?: { nativeDestination: string }): AppClient {
 		if (this.closed) throw new Error("宿主已关闭。");
-		const client = new AppClient(this, options?.fileResources);
+		const client = new AppClient(this, options?.nativeDestination);
 		this.clients.add(client);
 		const session = (sessionId ? this.sessions.get(sessionId) : undefined) ?? this.initial;
 		if (session) void client.select(session).catch((error: unknown) => client.reportError(error));

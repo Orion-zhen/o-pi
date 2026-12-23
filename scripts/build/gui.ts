@@ -18,9 +18,9 @@ export async function buildGui(dir: string, output: string, target: "full" | "an
 	await rm(outDir, { recursive: true, force: true });
 	await mkdir(outDir, { recursive: true });
 	const frontend = build({ ...config, configFile: false, build: { ...config.build, outDir, emptyOutDir: false } });
-	if (target === "full") await waitForBuilds([
+	await waitForBuilds([
 		frontend,
-		buildReader(config.root, config.resolve.alias, path.join(dir, "reader")),
+		...(target === "full" ? [buildReader(config.root, config.resolve.alias, path.join(dir, "reader"))] : []),
 		...["cmaps", "standard_fonts", "wasm"].map((name) => cp(path.join(source, name), path.join(pdf, name), { recursive: true })),
 		cp(path.join(source, "build/pdf.worker.min.mjs"), path.join(pdf, "pdf.worker.mjs")),
 	]);

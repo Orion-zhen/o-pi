@@ -1,3 +1,28 @@
-#!/bin/sh
-export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
-exec gradle -p "$(dirname "$0")" "$@"
+#!/usr/bin/env bun
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { $ } from "bun";
+import which from "which";
+
+const local = path.resolve(import.meta.dirname, "../.android");
+const gradle = which.sync("gradle", {
+	path: process.env.PATH + path.delimiter + path.join(local, "gradle/bin"),
+	nothrow: true,
+});
+if (!gradle) throw new Error("请将 Gradle 加入 PATH，或解压到 .android/gradle/。");
+
+const env = { ...process.env };
+env.ANDROID_HOME ||= env.ANDROID_SDK_ROOT || (existsSync("/opt/android-sdk") ? "/opt/android-sdk" : path.join(local, "sdk"));
+if (process.platform === "darwin" && !env.ANDROID_NDK_HOME && !env.ANDROID_NDK_ROOT && Bun.which("brew")) {
+	const prefix = (await $`brew --prefix`.text()).trim();
+	const ndk = path.join(prefix, "share/android-ndk");
+	if (existsSync(ndk)) env.ANDROID_NDK_HOME = ndk;
+}
+
+const command = /\.(bat|cmd)$/i.test(gradle) ? ["cmd.exe", "/d", "/c", "call", gradle] : [gradle];
+const child = Bun.spawn([...command, ...process.argv.slice(2)], {
+	cwd: import.meta.dirname,
+	env,
+	stdio: ["inherit", "inherit", "inherit"],
+});
+process.exitCode = await child.exited;

@@ -33,6 +33,7 @@ import { useSuggestionNavigation } from "./use-suggestion-navigation.ts";
 import { useComposerQueries } from "./use-composer-queries.ts";
 import { useFileDrop } from "./use-file-drop.ts";
 import { useAttachments } from "./use-attachments.ts";
+import { androidRequest } from "@/connection/android.ts";
 import { AttachmentPreviews } from "./attachment-previews.tsx";
 import { fileReference, trailingFileReference } from "../../../../../client/file-reference.ts";
 
@@ -236,7 +237,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 				</div>
 				<div className="composer-bottom" ref={watchToolbarLayout}>
 					<Toolbar.Root className="composer-actions" aria-label="消息工具">
-						<ToolbarIconButton label="附件" onClick={() => upload.current?.click()}>
+						<ToolbarIconButton label="附件" onClick={() => window.opiAndroid ? androidRequest({ kind: "attach" }) : upload.current?.click()}>
 							<Paperclip />
 						</ToolbarIconButton>
 						<input

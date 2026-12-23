@@ -1,60 +1,77 @@
-import { mkdirSync, writeFileSync } from "node:fs";
 import { Socket } from "node:net";
-import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { pipeline } from "node:stream/promises";
 
-// 控制管道只传本进程的文件描述符。业务消息走各连接自己的全双工流。
-const control = new Socket({ fd: Number(process.argv[2]), writable: false });
-let receive;
-let active;
+// 控制通道随服务进程存活。页面和媒体流各用独立套接字。
+const control = new Socket({ fd: Number(process.argv[2]), readable: true, writable: true });
+let engine;
+let disconnect;
 
 async function launch() {
-	const agent = join(process.env.HOME, ".pi/agent");
-	const workspace = join(process.env.HOME, "workspace");
-	mkdirSync(agent, { recursive: true });
-	if (mkdirSync(workspace, { recursive: true })) {
-		writeFileSync(join(workspace, "示例.txt"), "这是手机上的私有工作区。\n文件保存在本机，更新应用不会覆盖此目录。\n");
-	}
-	process.env.PI_CODING_AGENT_DIR = agent;
-	process.chdir(workspace);
+	process.chdir(process.env.HOME);
 	const { startEngine } = await import("./app/engine.mjs");
-	return startEngine(process.cwd(), json => active?.write(`${json}\n`));
+	return startEngine(process.cwd(), event => control.write(`${JSON.stringify(event)}\n`));
 }
 
-function disconnect(socket) {
-	if (active !== socket) return;
-	active = undefined;
-	receive('{"kind":"unsubscribe"}');
-	socket.destroy();
-}
-
-for await (const fd of createInterface({ input: control })) {
-	const socket = new Socket({ fd: Number(fd), readable: true, writable: true });
-	socket.on("error", () => socket.destroy());
-	if (!receive) {
+function connect(socket) {
+	disconnect?.();
+	const page = engine.connect(json => socket.write(`${json}\n`));
+	function close() {
+		disconnect = undefined;
+		socket.off("close", close).off("data", receive);
+		page.close();
+		socket.destroy();
+	}
+	// 仅 LF 结束一帧。JSON 正文可以包含 Unicode 行分隔符，断开时丢弃尾段。
+	let tail = "";
+	function receive(chunk) {
+		const frames = (tail + chunk).split("\n");
+		tail = frames.pop();
 		try {
-			receive = await launch();
+			for (const json of frames) page.receive(json);
+		} catch (error) {
+			if (!(error instanceof SyntaxError)) throw error;
+			close();
+		}
+	}
+	disconnect = close;
+	socket.setEncoding("utf8").on("data", receive).on("close", close);
+	socket.write("\n");
+}
+
+async function respond(socket, { url, method, range }) {
+	const controller = new AbortController();
+	socket.on("close", () => controller.abort());
+	try {
+		const request = new Request(url, { method, headers: range ? { range } : {}, signal: controller.signal });
+		const { status, headers, body } = await engine.file(request);
+		socket.write(`${JSON.stringify({ status, headers: Object.fromEntries(headers) })}\n`);
+		if (body) await pipeline(body, socket);
+		else socket.end();
+	} catch {
+		socket.destroy();
+	}
+}
+
+for await (const line of createInterface({ input: control })) {
+	const { fd, file, stop } = JSON.parse(line);
+	if (stop) {
+		engine.stop(stop);
+		continue;
+	}
+	const socket = new Socket({ fd, readable: true, writable: true });
+	socket.on("error", () => socket.destroy());
+	if (file) {
+		void respond(socket, file);
+		continue;
+	}
+	if (!engine) {
+		try {
+			engine = await launch();
 		} catch (error) {
 			socket.end(`Node 启动失败: ${error.message}\n`);
 			continue;
 		}
 	}
-	if (active) disconnect(active);
-	active = socket;
-	// 仅 LF 结束一帧。JSON 正文可以包含 Unicode 行分隔符，断开时丢弃尾段。
-	let tail = "";
-	socket.setEncoding("utf8").on("data", chunk => {
-		if (active !== socket) return;
-		const frames = chunk.split("\n");
-		frames[0] = tail + frames[0];
-		tail = frames.pop();
-		try {
-			for (const json of frames) receive(json);
-		} catch (error) {
-			if (!(error instanceof SyntaxError)) throw error;
-			disconnect(socket);
-		}
-	});
-	socket.on("close", () => disconnect(socket));
-	socket.write("\n");
+	connect(socket);
 }

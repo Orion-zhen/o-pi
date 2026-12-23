@@ -7,7 +7,7 @@ import { publishDirectory } from "./tar.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const { values, positionals } = parseArgs({ options: { gui: { type: "boolean" } }, allowPositionals: true });
-const output = path.resolve(positionals[0] ?? path.join(root, "dist/android"));
+const output = path.resolve(positionals[0]);
 await mkdir(output, { recursive: true });
 await using staging = await mkdtempDisposable(path.join(output, ".build-"));
 const appDir = path.join(staging.path, "app");

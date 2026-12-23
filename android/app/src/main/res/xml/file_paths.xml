@@ -1,0 +1,5 @@
+<paths>
+    <external-path name="primary" path="." />
+    <root-path name="volumes" path="storage/" />
+    <cache-path name="camera" path="camera/" />
+</paths>

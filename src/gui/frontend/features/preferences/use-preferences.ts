@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { animateThemeChange } from "@/ui/theme/transition.ts";
 import type { GuiAppearance } from "../../../../protocol/config/preferences.ts";
 import { applyThemeColor } from "@/ui/theme/apply.ts";
+import { syncAndroidBars } from "@/connection/android.ts";
 import { applyMaterials } from "@/ui/theme/materials.ts";
 
 let systemThemeOrigin: HTMLElement | undefined;
@@ -45,6 +46,7 @@ export function usePreferences(value: GuiAppearance | undefined, reportError: (m
 		const previous = root.dataset.theme;
 		const origin = theme === "system" && (previous === "dark" || previous === "light") ? systemThemeOrigin : undefined;
 		if (!origin) root.dataset.theme = theme;
+		if (window.opiAndroid) return syncAndroidBars(theme);
 		if (!window.opi) return;
 		const cancel = new AbortController();
 		const apply = () => { if (!cancel.signal.aborted) root.dataset.theme = theme; };

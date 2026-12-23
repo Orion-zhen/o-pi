@@ -1,17 +1,14 @@
 package dev.opi.android
 
+import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
-import org.json.JSONTokener
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.nio.file.Files
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 31)
@@ -38,6 +35,8 @@ class ConversationTest : WorkspaceFixture() {
 
     private fun configure(port: Int) {
         openSettings()
+        choose("设置分类", "子代理")
+        await("document.querySelector('[aria-label=\"展开 scout\"]')?.innerText.includes('共享预设')")
         choose("设置分类", "模型服务")
         button("添加服务")
         fill("服务 ID", "local")
@@ -72,10 +71,12 @@ class ConversationTest : WorkspaceFixture() {
     fun conversation() {
         val port = checkNotNull(InstrumentationRegistry.getArguments().getString("port")).toInt()
         // 关闭自动重试和更新检查，让断线只对应一次模型请求。
-        val configs = context.noBackupFilesDir.resolve("home/.pi/agent/configs")
+        val configs = root.resolve(".pi/agent/configs")
         configs.mkdirs()
         configs.resolve("model.jsonc").writeText("""{"retry":{"enabled":false}}""")
         configs.resolve("notices.jsonc").writeText("""{"pi_sdk_update":false}""")
+        val agents = root.resolve(".agents/agents").apply { mkdirs() }
+        agents.resolve("scout.md").writeText("---\nname: scout\ndescription: 共享预设\ntools: read\n---\n检查文件。")
         withWorkspace {
             configure(port)
             send("分段对话")
@@ -105,17 +106,13 @@ class ConversationTest : WorkspaceFixture() {
     @Test
     fun files() {
         val sample = checkNotNull(InstrumentationRegistry.getArguments().getString("sample"))
-        val directory = context.noBackupFilesDir.resolve("home/workspace")
-        directory.resolve("输入.txt").writeText("私有输入：$sample")
-        val output = directory.resolve("结果.txt")
+        root.resolve("输入.txt").writeText("私有输入：$sample")
+        val output = root.resolve("结果.txt")
         val content = "核对完成\n$sample"
         fun decide(choice: String) {
             val target = "document.querySelector('[role=dialog] .approval-target')"
             await("$target?.offsetWidth")
-            // Android 可通过 /data/user/0 和 /data/data 访问同一目录，目标文件还不存在。
-            val path = File(JSONTokener(js("$target.textContent")).nextValue() as String)
-            assertTrue(Files.isSameFile(directory.toPath(), path.toPath().parent))
-            assertEquals(output.name, path.name)
+            assertEquals("true", js("$target.textContent === ${JSONObject.quote(output.path)}"))
             assertEquals(JSONObject.quote(content), js("document.querySelector('.approval-details pre').textContent"))
             assertFalse(output.exists())
             button(choice)
@@ -146,6 +143,17 @@ class ConversationTest : WorkspaceFixture() {
 
     @Test
     fun history() = withWorkspace {
+        val saved = root.resolve(".pi/agent/sessions").walk().single { it.extension == "jsonl" }
+        val id = saved.nameWithoutExtension.substringAfterLast('_')
+        instrumentation.runOnMainSync {
+            workspace.accept(Intent("$SESSION_ACTION$id").putExtra("path", saved.path))
+        }
+        reply("completed", "连接已恢复。")
+        val original = currentSession()
+        assertEquals(JSONObject.quote(id), original)
+        instrumentation.runOnMainSync { workspace.accept(Intent(NEW_SESSION)) }
+        await("sessionStorage.getItem('opi.session') && sessionStorage.getItem('opi.session') !== $original")
+        awaitReady()
         click("[aria-label=菜单]")
         click(".mobile-sidebar .history-session[aria-label=分段对话]")
         await("!document.querySelector('.mobile-sidebar')")

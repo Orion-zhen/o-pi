@@ -5,6 +5,7 @@ import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -18,7 +19,9 @@ import java.util.concurrent.TimeUnit
 abstract class WorkspaceFixture {
     protected val instrumentation = InstrumentationRegistry.getInstrumentation()
     protected val context = instrumentation.targetContext
+    protected val root = checkNotNull(context.getExternalFilesDir(null))
     protected lateinit var workspace: WorkspaceView
+    protected var selectedDirectory: Uri? = null
 
     protected fun js(script: String): String {
         val result = LinkedBlockingQueue<String>()
@@ -65,7 +68,7 @@ abstract class WorkspaceFixture {
     }
 
     private fun attach(window: Context) = instrumentation.runOnMainSync {
-        workspace = WorkspaceView(window)
+        workspace = WorkspaceView(window, root, chooseAttachment = {}, bars = {}) { workspace.directorySelected(selectedDirectory) }
         window.getSystemService(WindowManager::class.java).addView(workspace, LayoutParams(
             LayoutParams.TYPE_PRIVATE_PRESENTATION, LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE))
     }
