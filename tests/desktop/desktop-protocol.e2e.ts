@@ -2,14 +2,12 @@ import { _electron as electron } from "@playwright/test";
 import { writeMcpChoices, writeMcpFixture } from "../helpers/mcp-fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { test, expect } from "./desktop-fixture.ts";
+import { test, expect, sendPrompt } from "./desktop-fixture.ts";
 
 test.beforeEach(async ({ workspace: { agentDir } }) => { await writeMcpChoices(agentDir); });
 
 test("从输入框发送重连命令，选择 MCP 服务后继续执行", async ({ gui: { page } }) => {
-	const editor = page.getByRole("textbox", { name: "消息", exact: true });
-	await editor.fill("/mcp reconnect");
-	await editor.press("ControlOrMeta+Enter");
+	await sendPrompt(page, "/mcp reconnect");
 	const dialog = page.getByRole("dialog", { name: "MCP server", exact: true });
 	await dialog.getByRole("button", { name: "first", exact: true }).click();
 	await expect(page.locator(".notices")).toContainText('Reconnected to MCP server "first"');

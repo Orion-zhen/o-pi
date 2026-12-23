@@ -5,6 +5,7 @@ import { cp, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../gui/helpers/workspace.ts";
 import { openSettings } from "../gui/helpers/settings-steps.ts";
+import { sendPrompt } from "./desktop-fixture.ts";
 
 let app: ElectronApplication | undefined;
 let port: number;
@@ -20,7 +21,6 @@ test.beforeEach(async ({ workspace: { home, agentDir } }) => {
 	await new Promise<void>((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
 	await cp(path.resolve("dist/desktop/app"), path.join(home, "desktop-app"), { recursive: true });
 	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify({ desktop_web: { host: "127.0.0.1", port } }));
-
 });
 test.afterEach(async () => { await stopDesktop(); });
 
@@ -35,47 +35,31 @@ async function startDesktop(home: string, env: Record<string, string>, entry = p
 async function stopDesktop() {
 	if (app) { await app.close(); app = undefined; }
 }
-function prompt(page: Page, text: string) {
-	return page.evaluate(async (text) => {
-		if (!window.opi) throw new Error("缺少桌面连接");
-		await window.opi.send({ action: "prompt", text, images: [], files: [], behavior: "steer" }, sessionStorage.getItem("opi.session"));
-	}, text);
+
+async function setWebAccess(page: Page, enabled: boolean) {
+	const settings = await openSettings(page, "桌面应用");
+	const toggle = settings.getByRole("switch", { name: "Web 访问", exact: true });
+	await expect(toggle).toBeChecked({ checked: !enabled });
+	await toggle.click();
+	await expect(toggle).toBeChecked({ checked: enabled });
+	const save = settings.getByRole("button", { name: "保存", exact: true });
+	await save.click();
+	await expect(save).toBeDisabled();
+	await settings.getByRole("button", { name: "关闭面板", exact: true }).click();
+	await expect(settings).not.toBeVisible();
 }
 
 test("默认不监听，在设置中开启后必须重启，关闭后也在重启时生效", async ({ workspace: { home, env }, page: remote }) => {
 	const desktop = await startDesktop(home, env);
 	expect(await health()).toBe(0);
-	await openSettings(desktop, "桌面应用");
-	const enabled = desktop.getByRole("switch", { name: "Web 访问", exact: true });
-	await expect(enabled).not.toBeChecked();
-	await enabled.click();
-	await expect(enabled).toBeChecked();
-	await desktop.getByRole("button", { name: "保存", exact: true }).click();
-	await expect.poll(() => desktop.evaluate(async () => {
-		const document = await window.opi?.query({ query: "guiConfig" }, null);
-		return document?.state === "ready" && document.value.desktop_web.enabled;
-	})).toBe(true);
-	await expect(desktop.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
-	await desktop.getByRole("button", { name: "关闭面板", exact: true }).click();
-	await expect(desktop.getByRole("dialog", { name: "设置", exact: true })).not.toBeVisible();
+	await setWebAccess(desktop, true);
 	expect(await health()).toBe(0);
 	await stopDesktop();
 	const restarted = await startDesktop(home, env);
 	await expect.poll(health).toBe(200);
 	await remote.goto(url());
 	await expect(remote.getByRole("textbox", { name: "消息", exact: true })).toBeVisible();
-	await openSettings(restarted, "桌面应用");
-	const restartedEnabled = restarted.getByRole("switch", { name: "Web 访问", exact: true });
-	await restartedEnabled.click();
-	await expect(restartedEnabled).not.toBeChecked();
-	await restarted.getByRole("button", { name: "保存", exact: true }).click();
-	await expect.poll(() => restarted.evaluate(async () => {
-		const document = await window.opi?.query({ query: "guiConfig" }, null);
-		return document?.state === "ready" && document.value.desktop_web.enabled;
-	})).toBe(false);
-	await expect(restarted.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
-	await restarted.getByRole("button", { name: "关闭面板", exact: true }).click();
-	await expect(restarted.getByRole("dialog", { name: "设置", exact: true })).not.toBeVisible();
+	await setWebAccess(restarted, false);
 	expect(await health()).toBe(200);
 	await stopDesktop();
 	await startDesktop(home, env);
@@ -101,7 +85,7 @@ test("端口被占用时报告启动失败，桌面会话仍可执行", async ({
 		const runningApp = app;
 		if (!runningApp) throw new Error("缺少桌面应用");
 		await expect.poll(() => runningApp.evaluate(() => process.env.OPI_TEST_WEB_WARNING)).toContain("EADDRINUSE");
-		await prompt(desktop, "!printf desktop-still-usable");
+		await sendPrompt(desktop, "!printf desktop-still-usable");
 		await expect(desktop.getByLabel("输出", { exact: true }).last()).toContainText("desktop-still-usable");
 		await stopDesktop();
 	} finally { await new Promise<void>((resolve, reject) => listener.close((error) => error ? reject(error) : resolve())); }
@@ -116,25 +100,21 @@ test("双端共享运行输出和选择对话框，浏览器刷新不停止任�
 	await expect.poll(() => remote.evaluate(() => sessionStorage.getItem("opi.session")))
 		.toBe(await desktop.evaluate(() => sessionStorage.getItem("opi.session")));
 	expect(await remote.evaluate(() => typeof window.opi)).toBe("undefined");
-	const running = prompt(desktop, "!printf desktop-running; sleep 30");
+	await sendPrompt(desktop, "!printf desktop-running; sleep 30");
 	await expect(remote.getByLabel("输出", { exact: true })).toContainText("desktop-running");
 	await remote.reload();
 	await expect(remote.getByLabel("输出", { exact: true })).toContainText("desktop-running");
 	await remote.getByRole("button", { name: "停止", exact: true }).click();
-	await running;
 	await expect(desktop.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
-	const editor = remote.getByRole("textbox", { name: "消息", exact: true });
-	await editor.fill("!printf browser-finished");
-	await editor.press("ControlOrMeta+Enter");
+	await sendPrompt(remote, "!printf browser-finished");
 	await expect(desktop.getByLabel("输出", { exact: true }).last()).toContainText("browser-finished");
 	await expect(remote.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
-	const confirmation = prompt(desktop, "/mcp reconnect");
+	await sendPrompt(desktop, "/mcp reconnect");
 	await expect(desktop.getByRole("dialog", { name: "MCP server", exact: true })).toBeVisible();
 	await expect(remote.getByRole("dialog", { name: "MCP server", exact: true })).toBeVisible();
 	await remote.reload();
 	const dialog = remote.getByRole("dialog", { name: "MCP server", exact: true });
 	await dialog.getByRole("button", { name: "first", exact: true }).click();
-	await confirmation;
 	await expect(desktop.getByRole("dialog", { name: "MCP server", exact: true })).toHaveCount(0);
 	await expect(desktop.locator(".notices")).toContainText('Reconnected to MCP server "first"');
 	await expect(remote.locator(".notices")).toContainText('Reconnected to MCP server "first"');

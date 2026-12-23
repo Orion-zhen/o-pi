@@ -26,3 +26,9 @@ export const test = base.extend<{ gui: { app: ElectronApplication; page: Page } 
 	},
 });
 export { expect };
+
+export async function sendPrompt(page: Page, text: string) {
+	const editor = page.getByRole("textbox", { name: "消息", exact: true });
+	await editor.fill(text);
+	await editor.press("ControlOrMeta+Enter");
+}

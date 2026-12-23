@@ -1,11 +1,12 @@
-import { appendFile, mkdir, rename, stat } from "node:fs/promises";
-import path from "node:path";
+import { appendFile, rename, stat } from "node:fs/promises";
 import type { GuiFrame } from "../../gui/shared/protocol/sync.ts";
+import { isRecord } from "../../harness/platform/record.ts";
+import type { GuiInput } from "../backend/contract.ts";
+import { lastUser } from "./last-user.ts";
 import type { DiagnosticReceipt, GuiDiagnostic } from "../../gui/shared/diagnostics/diagnostics.ts";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 type Fields = Record<string, string | number | boolean | null | undefined>;
-const object = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
 /** 时间线和异常共用串行写入与轮转，最多保留两份 2 MiB 日志。 */
 export class DesktopDiagnostics {
@@ -32,7 +33,6 @@ export class DesktopDiagnostics {
 		this.pending = this.pending.then(async () => {
 			if (this.failed) return;
 			if (this.size === undefined) {
-				await mkdir(path.dirname(this.file), { recursive: true });
 				try { this.size = (await stat(this.file)).size; }
 				catch (error) {
 					if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
@@ -55,12 +55,12 @@ export class DesktopDiagnostics {
 		return { file: this.file, run: this.run, environment, saved: !closed && !this.failed };
 	}
 
-	request(id: string, value: unknown, submittedAt?: number): boolean {
-		if (!this.debug || !object(value) || !object(value.value)) return false;
-		const action = value.value.action;
+	request(id: string, { value, sessionId }: GuiInput, submittedAt?: number): boolean {
+		if (!this.debug || !isRecord(value)) return false;
+		const action = value.action;
 		if (typeof action !== "string" || !["prompt", "new", "workspace", "openSession", "sessions"].includes(action)) return false;
 		this.write({ phase: "main_received", requestId: id, action, submittedAt,
-			sessionId: typeof value.sessionId === "string" ? value.sessionId : null });
+			sessionId: typeof sessionId === "string" ? sessionId : null });
 		return true;
 	}
 	backend(id: string, at: number): void { this.write({ phase: "backend_received", requestId: id, at }); }
@@ -78,12 +78,14 @@ export class DesktopDiagnostics {
 			let fields: Fields;
 			if (event.type === "selected") fields = { phase: "selection", sessionId: event.session?.id ?? null };
 			else {
-				const snapshot = event.type === "snapshot" ? event.value : undefined;
-				const patch = event.type === "patch" ? event : undefined;
-				const user = (snapshot?.entries ?? patch?.entries?.items)?.flatMap((entry) => entry.messages).findLast((message) => message.role === "user");
-				const sessionId = snapshot?.sessionId ?? patch?.sessionId;
-				if (!user || !sessionId) continue;
-				fields = { phase: "user_snapshot", sessionId, userTimestamp: user.timestamp, full: event.type === "snapshot" };
+				if (event.type !== "snapshot" && event.type !== "patch") continue;
+				if (!event.value) continue;
+				const full = event.type === "snapshot";
+				const entries = full ? event.value.entries : event.entries?.items;
+				if (!entries) continue;
+				const user = lastUser(entries);
+				if (!user) continue;
+				fields = { phase: "user_snapshot", sessionId: full ? event.value.sessionId : event.sessionId, userTimestamp: user.timestamp, full };
 			}
 			this.write({ ...fields, generation: this.generation, deliveryId: delivery.id, backendSentAt: sentAt });
 			tracked = true;
@@ -94,7 +96,7 @@ export class DesktopDiagnostics {
 	received(id: number, at: number): void {
 		if (this.deliveries.has(id)) this.write({ phase: "renderer_received", generation: this.generation, deliveryId: id, at });
 	}
-	acknowledge(id: number, appliedAt?: number): void {
+	acknowledge(id: number, appliedAt: number): void {
 		for (const deliveryId of this.deliveries) {
 			if (deliveryId > id) continue;
 			this.write({ phase: "renderer_applied", generation: this.generation, deliveryId, appliedAt });

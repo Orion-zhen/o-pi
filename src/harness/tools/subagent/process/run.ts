@@ -21,7 +21,14 @@ export interface ProcessRunOptions {
 
 function localAgentSpawner(): HostServices["spawnAgent"] {
 	const { command, args } = childInvocation([]);
-	return (cwd, env) => spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+	return (cwd, env, output) => {
+		const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+		child.stdout.on("data", output.stdout);
+		child.stderr.on("data", output.stderr);
+		child.on("error", output.error);
+		child.once("close", output.close);
+		return signal => { if (child.exitCode === null) child.kill(signal); };
+	};
 }
 
 export async function runAgentProcess(timeoutMs: number, cwd: string, task: ChildTask, options: ProcessRunOptions, inherit: readonly string[] = []): Promise<ProcessRunResult> {
@@ -45,8 +52,6 @@ export async function runAgentProcess(timeoutMs: number, cwd: string, task: Chil
 	let termination: "timeout" | "aborted" | undefined;
 
 	const exitCode = await new Promise<number>((resolve, reject) => {
-		const proc = spawnAgent(cwd, { ...buildChildEnv(inherit), ...channel.env,
-			PI_CODING_AGENT_DIR: resolvePath(getAgentDir()), PI_SUBAGENT_CHILD: task.profile ? "preset" : "general" });
 		let closed = false, terminating = false;
 		let callbackError: { cause: unknown } | undefined;
 		let graceTimer: NodeJS.Timeout | undefined;
@@ -57,9 +62,8 @@ export async function runAgentProcess(timeoutMs: number, cwd: string, task: Chil
 			if (terminating || closed) return;
 			terminating = true;
 			termination = reason;
-			proc.kill("SIGTERM");
-			if (proc.exitCode !== null) return;
-			graceTimer = setTimeout(() => { if (proc.exitCode === null) proc.kill("SIGKILL"); }, 2_000);
+			kill("SIGTERM");
+			graceTimer = setTimeout(() => kill("SIGKILL"), 2_000);
 		}
 		function deliver(notify: () => void) {
 			if (callbackError) return;
@@ -95,14 +99,12 @@ export async function runAgentProcess(timeoutMs: number, cwd: string, task: Chil
 			});
 			if (updated && !callbackError) scheduleProgress();
 		}
-		function onStdout(chunk: Buffer) {
+		function onStdout(chunk: Uint8Array) {
 			const lines = stdoutDecoder.write(chunk).split("\n");
 			const tail = lines.pop() ?? "";
 			for (const line of lines) { processJsonLine(stdoutBuffer + line); stdoutBuffer = ""; }
 			stdoutBuffer += tail;
 		}
-		const onStderr = (chunk: Buffer) => { stderr += stderrDecoder.write(chunk); };
-		const onError = (error: Error) => { processError = error.message; };
 		const abort = () => terminate("aborted");
 		function onClose(code: number | null) {
 			closed = true;
@@ -112,19 +114,20 @@ export async function runAgentProcess(timeoutMs: number, cwd: string, task: Chil
 			clearTimeout(timeout);
 			clearTimeout(graceTimer);
 			signal.removeEventListener("abort", abort);
-			proc.stdout.off("data", onStdout);
-			proc.stderr.off("data", onStderr);
-			proc.off("error", onError);
-			proc.off("close", onClose);
 			if (callbackError) reject(callbackError.cause);
 			else resolve(code ?? 1);
 		}
 
+		const kill = spawnAgent(cwd, {
+			...buildChildEnv(inherit), ...channel.env,
+			PI_CODING_AGENT_DIR: resolvePath(getAgentDir()), PI_SUBAGENT_CHILD: task.profile ? "preset" : "general",
+		}, {
+			stdout: onStdout,
+			stderr(chunk) { stderr += stderrDecoder.write(chunk); },
+			error(error) { processError = error.message; },
+			close: onClose,
+		});
 		const timeout = setTimeout(() => terminate("timeout"), timeoutMs);
-		proc.stdout.on("data", onStdout);
-		proc.stderr.on("data", onStderr);
-		proc.on("error", onError);
-		proc.on("close", onClose);
 		signal.addEventListener("abort", abort, { once: true });
 		deliver(() => onUpdate?.({ durationMs: 0 }));
 	});

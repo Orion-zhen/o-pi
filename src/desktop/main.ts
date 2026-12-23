@@ -6,7 +6,7 @@ import { installDesktopPower } from "./app/power.ts";
 import { resolveShellEnvironment } from "./app/shell-environment.ts";
 import { installDesktopShutdown } from "./app/shutdown.ts";
 import { BackendClient } from "./backend/client.ts";
-import type { BackendMessage } from "./backend/contract.ts";
+import type { DesktopEvent } from "./backend/contract.ts";
 import { forkDesktopWorker } from "./backend/services/host.ts";
 import { installDesktopIpc } from "./bridge/ipc.ts";
 import { desktopEntryUrl, installDesktopProtocol } from "./bridge/protocol.ts";
@@ -57,13 +57,12 @@ async function startDesktop(): Promise<void> {
 		}
 	}
 	const diagnostics = new DesktopDiagnostics(path.join(app.getPath("logs"), "gui-timing.jsonl"), process.env.OPI_GUI_DEBUG === "1");
-	const window = createDesktopWindow(icon, path.join(directory, "preload.cjs"));
+	const { window, saveState } = createDesktopWindow(icon, path.join(directory, "preload.cjs"));
 	const backendDirectory = path.basename(directory) === "app.asar" ? `${directory}.unpacked` : directory;
 	const backend = forkDesktopWorker(path.join(backendDirectory, "backend.mjs"), [app.getPath("home")], {
 		serviceName: "opi-desktop SDK", env: { ...environment, OPI_GUI_DEBUG: diagnostics.debug ? "1" : "0" },
 	});
-	const client = new BackendClient(backend, diagnostics);
-	const reportOperation = (error: unknown) => client.send({ kind: "feedback", message: error instanceof Error ? error.message : String(error), tone: "error" });
+	const client = new BackendClient(backend, diagnostics, onDesktopEvent);
 	const taskStatus = new DesktopTaskStatus(window, path.join(directory, "icons", "attention.png"));
 	const power = installDesktopPower(() => window.webContents.send("gui:command", "resume"),
 		(message) => client.send({ kind: "feedback", message, tone: "warning" }));
@@ -71,40 +70,34 @@ async function startDesktop(): Promise<void> {
 		try {
 			const selected = directory ?? await chooseDirectory(window);
 			if (selected !== null) launches.enqueue({ action: "workspace", path: selected });
-		} catch (error) { reportOperation(error); }
+		} catch (error) { client.reportError(error); }
 	});
-	function updateWindow(message: BackendMessage): void {
-		switch (message.kind) {
-			case "activity": power.activity(taskStatus.update(message.value)); return;
-			case "preventSleep": power.configure(message.enabled); return;
-			case "selectedDirectory": menu.select(message.cwd); return;
-			case "workspaces": menu.workspaces?.(message.paths); return;
-		}
-	}
-	backend.on("message", updateWindow);
-	window.once("closed", () => { backend.off("message", updateWindow); power.dispose(); });
 	window.on("focus", () => window.flashFrame(false));
 	window.webContents.on("will-navigate", (event) => event.preventDefault());
 	window.webContents.setWindowOpenHandler(({ url }) => {
-		void openExternal(url).catch(reportOperation);
+		void openExternal(url).catch(client.reportError);
 		return { action: "deny" };
 	});
-	backend.on("message", (message: BackendMessage) => {
+
+	function onDesktopEvent(message: DesktopEvent): void {
 		switch (message.kind) {
+			case "activity":
+				taskStatus.update(message.value);
+				power.activity(message.value);
+				return;
+			case "preventSleep": power.configure(message.enabled); return;
+			case "selectedDirectory": menu.select(message.cwd); return;
+			case "workspaces": menu.workspaces?.(message.paths); return;
 			case "delivery": {
 				const { value: delivery, at } = message;
 				if (delivery.kind === "notification") {
 					showDesktopNotification(window, delivery.value, icon, () => {
 						focusWindow();
-						void client.request({ kind: "action", value: { sessionId: null, value: { action: "openSession", id: delivery.value.sessionId } } })
-							.catch(reportOperation);
+						void client.action({ action: "openSession", id: delivery.value.sessionId }, null).catch(client.reportError);
 					});
 					return;
 				}
-				if (!window.isDestroyed()) {
-					const traced = diagnostics.delivery(delivery, at);
-					window.webContents.send("gui:event", delivery, traced);
-				}
+				window.webContents.send("gui:event", delivery, diagnostics.delivery(delivery, at));
 				return;
 			}
 			case "webError":
@@ -115,19 +108,22 @@ async function startDesktop(): Promise<void> {
 				return;
 			case "ready":
 				launches.ready(async (action) => {
-					await client.request({ kind: "action", value: { sessionId: null, value: action } });
+					await client.action(action, null);
 					focusWindow();
 				});
+				return;
+			default: message satisfies never;
 		}
-	});
+	}
 	backend.once("exit", (code) => {
+		launches.stop();
 		power.dispose();
-		if (!window.isDestroyed()) taskStatus.clear();
+		taskStatus.clear();
 		if (!client.stopping) dialog.showErrorBox("SDK 后端已退出", `退出码 ${code}。请重启应用。`);
 	});
 	installDesktopProtocol(directory, client);
 	installDesktopIpc(window, client, diagnostics, taskStatus, openExternal);
-	installDesktopShutdown(window, client, diagnostics);
+	installDesktopShutdown(window, client, diagnostics, saveState);
 	await window.loadURL(desktopEntryUrl);
 }
 

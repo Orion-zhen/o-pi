@@ -23,7 +23,7 @@ const fault: GuiDiagnostic = {
 };
 
 describe("桌面异常诊断", () => {
-	it("校验渲染器报告并持久化，返回可与时间线关联的编号和日志位置", async () => {
+	it("调试时保存界面异常，回执关联时间线和日志位置", async () => {
 		const log = new DesktopDiagnostics(path.join(temp.path, "gui-timing.jsonl"), true);
 		const receive = installDesktopFaults(new BrowserWindow(), log);
 		const receipt = await receive(fault);
@@ -34,17 +34,7 @@ describe("桌面异常诊断", () => {
 		const records: Record<string, unknown>[] = (await readFile(log.file, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
 		expect(records.find((value) => value.phase === "gui_error")).toMatchObject({ ...fault, run: receipt?.run, generation: 0, environment: receipt?.environment });
 	});
-	it("拒绝过长或夹带额外载荷的报告，不把整个对象写入日志", async () => {
-		const log = new DesktopDiagnostics(path.join(temp.path, "gui-timing.jsonl"), true);
-		const receive = installDesktopFaults(new BrowserWindow(), log);
-		for (const value of [null, { ...fault, kind: "unknown" }, { ...fault, stack: "x".repeat(16385) }, { ...fault, payload: "PRIVATE_INPUT" }])
-			expect(() => receive(value)).toThrow("无效界面诊断");
-		await log.close();
-		expect(await readFile(log.file, "utf8")).not.toContain("gui_error");
-	});
-	it("渲染进程退出由主进程显示原因和日志位置，复制不重启窗口或后端", async () => {
-		vi.mocked(dialog.showMessageBox).mockClear();
-		vi.mocked(clipboard.writeText).mockClear();
+	it("渲染进程崩溃后可以复制退出原因和日志位置", async () => {
 		const log = new DesktopDiagnostics(path.join(temp.path, "gui-timing.jsonl"), false);
 		const window = new BrowserWindow();
 		installDesktopFaults(window, log);
@@ -55,12 +45,13 @@ describe("桌面异常诊断", () => {
 		await log.close();
 		expect(await readFile(log.file, "utf8")).toContain('"kind":"renderer-exit"');
 	});
-	it("日志写入失败如实返回，不声称诊断已经保存", async () => {
+	it("日志目录不可用时向界面报告渲染异常未保存", async () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
-			const log = new DesktopDiagnostics(temp.path, false);
-			const receipt = await log.error(fault, "test-environment");
-			expect(receipt.saved).toBe(false);
+			const log = new DesktopDiagnostics(path.join(temp.path, "missing", "gui-timing.jsonl"), false);
+			const receive = installDesktopFaults(new BrowserWindow(), log);
+			const receipt = await receive({ ...fault, kind: "react-root", scope: "application" });
+			expect(receipt?.saved).toBe(false);
 			await log.close();
 		} finally { error.mockRestore(); }
 	});

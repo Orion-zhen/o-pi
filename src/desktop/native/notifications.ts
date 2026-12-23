@@ -17,19 +17,13 @@ export function trackDesktopAttention(window: BrowserWindow, report: (value: Cli
 }
 
 export function showDesktopNotification(window: BrowserWindow, event: Attention, icon: string, open: () => void): void {
-	if (event.kind === "approval" && !window.isDestroyed() && !window.isFocused()) window.flashFrame(true);
+	if (event.kind === "approval" && !window.isFocused()) window.flashFrame(true);
 	if (!Notification.isSupported()) return;
-	let notification: Notification | undefined;
-	try {
-		notification = new Notification({ ...notificationContent(event), icon });
-		const shown = notification;
-		active.add(shown);
-		notification.once("close", () => active.delete(shown));
-		notification.once("failed", () => active.delete(shown));
-		notification.once("click", () => { active.delete(shown); open(); });
-		notification.show();
-	} catch {
-		if (notification) active.delete(notification);
-		// 通知权限、签名或系统后端不可用时，不中断会话。
-	}
+	const notification = new Notification({ ...notificationContent(event), icon });
+	const remove = () => active.delete(notification);
+	active.add(notification);
+	notification.once("close", remove);
+	notification.once("failed", remove);
+	notification.once("click", () => { remove(); open(); });
+	notification.show();
 }

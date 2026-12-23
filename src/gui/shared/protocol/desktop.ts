@@ -1,3 +1,4 @@
+import { bool, obj, oneOf, type Static } from "@earendil-works/pi-schema";
 import type { GuiConnection } from "./connection.ts";
 import type { StorageGroup } from "../../../protocol/storage.ts";
 
@@ -6,7 +7,8 @@ export type DesktopDrop =
 	| { kind: "cancel" }
 	| { kind: "workspace"; path: string }
 	| { kind: "insert"; attachments: number[]; references: string[] };
-export interface DesktopAppearance { theme: "system" | "light" | "dark"; transparent: boolean }
+export const desktopAppearance = obj({ theme: oneOf(["system", "light", "dark"]), transparent: bool() });
+export type DesktopAppearance = Static<typeof desktopAppearance>;
 export interface DesktopAppearanceResult { transparencySupported: boolean; dark: boolean }
 export interface DesktopBridge extends Pick<GuiConnection, "send" | "query"> {
 	reportDiagnostic(value: import("../diagnostics/diagnostics.ts").GuiDiagnostic): Promise<import("../diagnostics/diagnostics.ts").DiagnosticReceipt | null>;

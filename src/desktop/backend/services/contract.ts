@@ -10,24 +10,18 @@ export type ServiceReply =
 	| { id: number; kind: "proxy"; value: string }
 	| { id: number; kind: "error"; message: string };
 
-export type ProcessCommand = { kind: "kill"; signal: NodeJS.Signals };
-
 export type ProcessEvent =
 	| { kind: "stdout" | "stderr"; data: Uint8Array }
 	| { kind: "exit"; code: number };
 
-export interface SocketOptions {
-	protocols?: string[];
-	headers?: Record<string, string>;
-}
+export type SocketOptions = { headers: Record<string, string> };
 
 export type SocketCommand =
-	| { kind: "send"; data: string | Uint8Array }
-	| { kind: "close"; code: number | undefined; reason: string };
+	| { kind: "send"; data: string }
+	| { kind: "close"; code: number; reason: string };
 
 export type SocketEvent =
-	| { kind: "open"; protocol: string; extensions: string }
+	| { kind: "open" }
 	| { kind: "message"; data: string | ArrayBuffer }
-	| { kind: "drain"; bytes: number }
 	| { kind: "error"; message: string }
 	| { kind: "close"; code: number; reason: string; wasClean: boolean };

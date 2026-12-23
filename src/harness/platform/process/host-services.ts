@@ -1,18 +1,14 @@
-import type { Readable } from "node:stream";
-
-export interface AgentProcess {
-	stdout: Readable;
-	stderr: Readable;
-	exitCode: number | null;
-	kill(signal?: NodeJS.Signals): boolean;
-	on(event: "error", listener: (error: Error) => void): this;
-	on(event: "close", listener: (code: number | null) => void): this;
-	off(event: "error", listener: (error: Error) => void): this;
-	off(event: "close", listener: (code: number | null) => void): this;
+export interface AgentOutput {
+	stdout(data: Uint8Array): void;
+	stderr(data: Uint8Array): void;
+	error(error: Error): void;
+	close(code: number | null): void;
 }
 
+export type AgentSignal = "SIGTERM" | "SIGKILL";
+
 export interface HostServices {
-	spawnAgent(cwd: string, env: NodeJS.ProcessEnv): AgentProcess;
+	spawnAgent(cwd: string, env: NodeJS.ProcessEnv, output: AgentOutput): (signal: AgentSignal) => void;
 	resolveProxy(url: string, signal?: AbortSignal): Promise<string | undefined>;
 }
 

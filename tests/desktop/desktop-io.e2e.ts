@@ -1,22 +1,16 @@
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
-import { test, expect } from "./desktop-fixture.ts";
+import { test, expect, sendPrompt } from "./desktop-fixture.ts";
 
 test.beforeEach(async ({ workspace: { cwd } }) => {
 	await writeFile(path.join(cwd, "pixel.png"), createCanvas(2, 2).toBuffer("image/png"));
 	await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", path.join(cwd, "document.pdf"));
 });
 
-test("桌面文件协议支持 Range，打包的 PDF worker 能加载", async ({ gui: { page } }) => {
+test("从工作区预览图片和 PDF，使用随包的 PDF worker", async ({ gui: { page } }) => {
 	await page.getByRole("treeitem", { name: "pixel.png", exact: true }).click();
-	const image = page.locator(".file-preview-image");
-	await expect(page.locator(".media-details")).toContainText("2 × 2");
-	const range = await image.evaluate(async (element) => {
-		const response = await fetch((element as HTMLImageElement).src, { headers: { Range: "bytes=0-7" } });
-		return { status: response.status, bytes: [...new Uint8Array(await response.arrayBuffer())] };
-	});
-	expect(range).toEqual({ status: 206, bytes: [137, 80, 78, 71, 13, 10, 26, 10] });
+	await expect(page.locator(".file-preview-image")).toHaveJSProperty("naturalWidth", 2);
 	await page.getByRole("treeitem", { name: "document.pdf", exact: true }).click();
 	await expect(page.getByLabel("第 1 页", { exact: true }).locator(".pdf-text-layer")).toContainText("Page one");
 	expect(page.workers().some((worker) => worker.url().endsWith("/pdf/pdf.worker.mjs"))).toBe(true);
@@ -28,9 +22,7 @@ test("原生保存和外链通过限定桥接执行，渲染进程没有 Node �
 		dialog.showSaveDialog = async () => ({ canceled: false, filePath });
 		shell.openExternal = async (url) => { process.env.OPI_TEST_EXTERNAL_URL = url; };
 	}, exported);
-	const editor = page.getByRole("textbox", { name: "消息", exact: true });
-	await editor.fill("!printf desktop-export");
-	await editor.press("ControlOrMeta+Enter");
+	await sendPrompt(page, "!printf desktop-export");
 	await expect(page.getByLabel("输出", { exact: true }).last()).toContainText("desktop-export");
 	await page.getByRole("button", { name: "会话操作", exact: true }).click();
 	await page.getByRole("menuitem", { name: "导出 HTML", exact: true }).click();

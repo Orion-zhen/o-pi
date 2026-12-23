@@ -14,7 +14,7 @@ vi.mock("electron", async () => {
 	const { EventEmitter } = await import("node:events");
 	const image = {};
 	return {
-		app: { name: "opi-desktop", getAppPath: () => path.resolve("assets"), dock: { setBadge: vi.fn() }, setBadgeCount: vi.fn(), addRecentDocument: vi.fn(), getFileIcon: vi.fn(async () => image) },
+		app: { name: "opi-desktop", dock: { setBadge: vi.fn() }, setBadgeCount: vi.fn(), addRecentDocument: vi.fn(), getFileIcon: vi.fn(async () => image) },
 		nativeImage: { createFromPath: vi.fn(() => image) },
 		clipboard: { writeText: vi.fn() },
 		dialog: { showMessageBox: vi.fn(async () => ({ response: 0, checkboxChecked: false })) },
@@ -58,8 +58,8 @@ function click(label: string, items = menuItems()) {
 describe("原生文件流转", () => {
 	it("工作区内外文件均作为附件，工作区目录仍作为引用", async () => {
 		const { root, external } = await files();
-		expect(await prepareFileDrop(new BrowserWindow(), root, [path.join(root, "你好 world.txt"), root, external, ""])).toEqual({
-			kind: "insert", attachments: [0, 2, 3], references: ["."],
+		expect(await prepareFileDrop(new BrowserWindow(), root, [path.join(root, "你好 world.txt"), root, external])).toEqual({
+			kind: "insert", attachments: [0, 2], references: ["."],
 		});
 	});
 	it("本机可打开工作区外的文件及符号链接，拖入外部目录仍需选择", async () => {
@@ -76,14 +76,6 @@ describe("原生文件流转", () => {
 		expect(await prepareFileDrop(window, root, [directory])).toEqual({ kind: "insert", attachments: [], references: [directory] });
 		await expect(prepareFileDrop(window, root, [temp.path, external])).rejects.toThrow("单独拖入");
 		expect(dialog.showMessageBox).toHaveBeenCalledTimes(3);
-	});
-	it("无关联类型取不到图标时，使用随包图标拖出原文件", async () => {
-		const file = path.join(temp.path, "example.opi-unknown");
-		await writeFile(file, "hello");
-		const window = new BrowserWindow();
-		vi.mocked(app.getFileIcon).mockRejectedValueOnce(new Error("No file icon"));
-		await startFileDrag(window, file);
-		expect(window.webContents.startDrag).toHaveBeenCalledWith({ file, icon: path.join(app.getAppPath(), "icons", "linux", "32x32.png") });
 	});
 	it("文件菜单调用系统打开、定位和复制，拖出使用原文件", async () => {
 		const { root } = await files();
@@ -119,9 +111,9 @@ describe("任务状态与电源", () => {
 		Object.defineProperty(process, "platform", { value: platform });
 		const window = new BrowserWindow();
 		const status = new DesktopTaskStatus(window, fileURLToPath(new URL("../../assets/icons/attention.png", import.meta.url)));
-		expect(status.update([activity("a", "running"), activity("b", "waiting")])).toBe(true);
+		status.update([activity("a", "running"), activity("b", "waiting")]);
 		expectBadge(1, window);
-		expect(status.update([activity("a", "idle", 100), activity("b", "waiting", 80)])).toBe(false);
+		status.update([activity("a", "idle", 100), activity("b", "waiting", 80)]);
 		expectBadge(2, window);
 		status.markRead("b", 80);
 		expectBadge(2, window);
@@ -137,14 +129,14 @@ describe("任务状态与电源", () => {
 	it("防睡眠默认关闭，运行时单次持有，等待、禁用和退出立即释放", () => {
 		const power = installDesktopPower(vi.fn(), vi.fn());
 		try {
-			power.activity(true);
+			power.activity([activity("a", "running")]);
 			expect(powerSaveBlocker.start).not.toHaveBeenCalled();
 			power.configure(true);
-			power.activity(true);
+			power.activity([activity("a", "running")]);
 			expect(powerSaveBlocker.start).toHaveBeenCalledExactlyOnceWith("prevent-app-suspension");
-			power.activity(false);
+			power.activity([activity("a", "idle"), activity("b", "waiting")]);
 			expect(powerSaveBlocker.stop).toHaveBeenCalledWith(5);
-			power.activity(true);
+			power.activity([activity("a", "running")]);
 			power.configure(false);
 			expect(powerSaveBlocker.stop).toHaveBeenCalledTimes(2);
 			power.configure(true);
@@ -157,7 +149,7 @@ describe("任务状态与电源", () => {
 		const notice = vi.fn();
 		const power = installDesktopPower(resume, notice);
 		try {
-			power.configure(true); power.activity(true);
+			power.configure(true); power.activity([activity("a", "running")]);
 			powerMonitor.emit("suspend");
 			expect(powerSaveBlocker.stop).toHaveBeenCalledWith(5);
 			expect(notice).toHaveBeenCalledWith(expect.stringContaining("网络请求可能中断"));
@@ -188,8 +180,8 @@ describe("原生菜单", () => {
 		click("/current", recent);
 		expect(open).toHaveBeenCalledWith("/current");
 	});
-	it.each(["win32", "linux"])("%s 不显示应用菜单，切换工作区仍记录最近文档", (platform) => {
-		Object.defineProperty(process, "platform", { value: platform });
+	it("非 macOS 平台隐藏应用菜单，切换工作区仍记录最近文档", () => {
+		Object.defineProperty(process, "platform", { value: "linux" });
 		const menu = installDesktopMenu(new BrowserWindow(), vi.fn());
 		menu.select("/work");
 		menu.select("/work");

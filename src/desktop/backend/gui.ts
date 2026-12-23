@@ -5,6 +5,7 @@ import { readGuiConfig } from "../../host/config/preferences.ts";
 import { handleGuiRequest } from "../../gui/backend/request.ts";
 import { connectGuiClient } from "../../gui/backend/channel.ts";
 import type { BackendCommand, BackendMessage, BackendRequest } from "./contract.ts";
+import { lastUser } from "../diagnostics/last-user.ts";
 
 const send = (message: BackendMessage) => process.parentPort.postMessage(message);
 
@@ -49,7 +50,7 @@ export function runDesktopBackend(cwd: string): void {
 		client.subscribe((event) => {
 			if (event.type === "selected") latestUser = undefined;
 			if (event.type !== "snapshot" || !event.value) return;
-			const user = event.value.entries.flatMap((entry) => entry.messages).findLast((message) => message.role === "user");
+			const user = lastUser(event.value.entries);
 			if (!user || user.timestamp === null) return;
 			const sessionId = event.value.sessionId;
 			if (latestUser?.sessionId === sessionId && latestUser.timestamp === user.timestamp) return;
@@ -64,7 +65,6 @@ export function runDesktopBackend(cwd: string): void {
 			case "attention": connection?.attend(data.value); return;
 			case "subscribe":
 				connection = connectGuiClient(client, value => send({ kind: "delivery", value, at: Date.now() }));
-				void client.dispatch({ action: "observe", visible: true }, null).catch((error: unknown) => gui.reportError(error));
 				return;
 			case "ack": connection?.acknowledge(data.id); return;
 			case "unsubscribe":
@@ -81,12 +81,11 @@ export function runDesktopBackend(cwd: string): void {
 				);
 				return;
 			case "cancelResource": resourceReads.get(data.id)?.abort(); return;
-			case "action": case "query": case "resourceBlock": case "resource": case "activeSessions": void execute(data); return;
-			default: data satisfies never;
+			default: void execute(data);
 		}
 	});
 	async function execute(request: BackendRequest): Promise<void> {
-		if (request.traced) send({ kind: "requestReceived", id: request.id, at: Date.now() });
+		if (request.kind === "action" && request.traced) send({ kind: "requestReceived", id: request.id, at: Date.now() });
 		try {
 			const value = await call(request);
 			send({ kind: "result", id: request.id, value });
@@ -104,7 +103,7 @@ export function runDesktopBackend(cwd: string): void {
 			} finally { resourceReads.delete(request.id); }
 		}
 		if (request.kind === "activeSessions") return [...gui.sessions.values()].filter((session) => session.activity.state !== "idle").length;
-		return handleGuiRequest(client, request.kind, request.value);
+		return handleGuiRequest(client, request.kind, request.input);
 	}
 	void gui.start(cwd, config).catch((error: unknown) => gui.reportStartupError(error)).then(() => send({ kind: "ready" }));
 }

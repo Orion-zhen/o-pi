@@ -26,14 +26,12 @@ afterEach(() => vi.useRealTimers());
 
 function setup(debug = false) {
 	const child = utilityProcess.fork("backend.mjs");
-	const commands: BackendCommand[] = [];
-	vi.mocked(child.postMessage).mockImplementation((message: BackendCommand) => { commands.push(message); });
 	const diagnostics = new DesktopDiagnostics(path.join(temp.path, "gui-timing.jsonl"), debug);
-	const client = new BackendClient(child, diagnostics);
+	const client = new BackendClient(child, diagnostics, vi.fn());
 	const window = new BrowserWindow();
-	installDesktopShutdown(window, client, diagnostics);
+	installDesktopShutdown(window, client, diagnostics, vi.fn());
 	function respond(value: number): void {
-		const request = commands.at(-1);
+		const request: BackendCommand | undefined = vi.mocked(child.postMessage).mock.lastCall?.[0];
 		if (!request || request.kind !== "activeSessions") throw new Error("缺少活动会话查询");
 		child.emit("message", { kind: "result", id: request.id, value } satisfies BackendMessage);
 	}
@@ -49,7 +47,7 @@ function close(target: EventEmitter, event = "close") {
 describe("Desktop 退出", () => {
 	it("默认不追踪操作，后端意外退出后仍能关闭窗口且不创建时间线", async () => {
 		const { child, client, window, diagnostics } = setup();
-		const request = client.request({ kind: "action", value: { sessionId: null, value: { action: "workspace", path: temp.path } } });
+		const request = client.action({ action: "workspace", path: temp.path }, null);
 		expect(child.postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: "action", traced: false }));
 		child.emit("exit", 1);
 		await expect(request).rejects.toThrow("后端已退出");
@@ -100,7 +98,7 @@ describe("Desktop 退出", () => {
 	it("停止超时强制终止，等待实际退出并记录未完成请求失败", async () => {
 		vi.useFakeTimers();
 		const { child, client, window, diagnostics, respond } = setup(true);
-		const request = client.request({ kind: "action", value: { sessionId: null, value: { action: "workspace", path: temp.path } } });
+		const request = client.action({ action: "workspace", path: temp.path }, null);
 		const failed = expect(request).rejects.toThrow("后端已退出");
 		close(window);
 		respond(0);

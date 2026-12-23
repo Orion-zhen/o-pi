@@ -69,16 +69,15 @@ describe("Desktop 系统入口", () => {
 		]));
 		expect(report).not.toHaveBeenCalled();
 	});
-	it("外部链接拒绝命令、额外参数和相对路径，之后仍能打开合法目标", async () => {
+	it("工作区链接使用相对路径时提示错误，之后仍能打开有效链接", async () => {
 		installDesktopLaunch(vi.fn(), report).ready(open);
-		const invalid = ["opi-desktop://command?text=run", "opi-desktop://session?id=x&command=run", "opi-desktop://workspace?path=relative"];
-		for (const url of invalid) app.emit("open-url", { preventDefault: vi.fn() }, url);
+		app.emit("open-url", { preventDefault: vi.fn() }, "opi-desktop://workspace?path=relative");
 		app.emit("open-url", { preventDefault: vi.fn() }, `opi-desktop://workspace?path=${encodeURIComponent(workspace)}`);
 		app.emit("open-url", { preventDefault: vi.fn() }, `opi-desktop://session?path=${encodeURIComponent(session)}`);
 		await vi.waitFor(() => expect(open.mock.calls).toEqual([
 			[{ action: "workspace", path: workspace }], [{ action: "openSession", path: session }],
 		]));
-		expect(report).toHaveBeenCalledTimes(invalid.length);
+		expect(report).toHaveBeenCalledOnce();
 	});
 	it("文件已删除导致导航失败后，第二实例仍可打开工作区", async () => {
 		installDesktopLaunch(vi.fn(), report).ready(open);

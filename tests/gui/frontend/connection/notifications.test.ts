@@ -10,7 +10,6 @@ import { notificationDestination, showBrowserNotification } from "../../../../sr
 
 const electron = vi.hoisted(() => ({ shown: vi.fn(), instances: [] as EventEmitter[] }));
 vi.mock("electron", () => ({ BrowserWindow: class extends EventEmitter {
-	isDestroyed() { return false; }
 	flashFrame = vi.fn();
 	isFocused() { return true; }
 	isVisible() { return true; }
@@ -151,8 +150,8 @@ it("Electron 通知优先使用会话名并展示审批工具，点击定位会�
 	expect(electron.shown).toHaveBeenCalledWith({ title: "OPi 需要审批", body: "检查文件\nbash 请求执行权限", silent: false, icon: "icon.png" });
 	electron.instances[0]?.emit("click");
 	expect(open).toHaveBeenCalledOnce();
-	electron.shown.mockImplementationOnce(() => { throw new Error("backend unavailable"); });
-	expect(() => showDesktopNotification(window, value, "icon.png", open)).not.toThrow();
+	showDesktopNotification(window, { ...value, name: "系统拒绝" }, "icon.png", open);
+	expect(electron.instances[1]?.emit("failed", {}, "backend unavailable")).toBe(true);
 	showDesktopNotification(window, value, "icon.png", open);
 	expect(electron.shown).toHaveBeenLastCalledWith({ title: "OPi 任务完成", body: "检查后台任务", silent: true, icon: "icon.png" });
 	electron.instances[2]?.emit("close");

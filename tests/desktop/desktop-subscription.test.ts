@@ -12,20 +12,19 @@ vi.mock("electron", async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it("桌面空帧仍被确认，关闭连接后停止接收并通知后端", async () => {
+it("桌面切换会话后确认状态帧，关闭连接时取消订阅", async () => {
 	vi.stubGlobal("window", {});
-	vi.stubGlobal("sessionStorage", { getItem: () => null });
+	vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn() });
 	vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { queueMicrotask(() => callback(0)); return 1; });
 	await import("../../src/desktop/bridge/preload.ts");
-	const connection = connectGui(vi.fn(), vi.fn());
-	const frame: GuiFrame = { kind: "frame", id: 5, events: [] };
+	const receive = vi.fn();
+	const connection = connectGui(vi.fn(), receive);
+	const frame: GuiFrame = { kind: "frame", id: 1, events: [{ type: "selected", session: { id: "current", cwd: "/work", path: "/work/current.jsonl" } }] };
 	ipcRenderer.emit("gui:event", {}, frame, true);
 	await Promise.resolve();
-	expect(ipcRenderer.send).toHaveBeenCalledWith("gui:ack", 5, expect.any(Number));
+	expect(receive).toHaveBeenCalledExactlyOnceWith(frame.events[0]);
+	expect(ipcRenderer.send).toHaveBeenCalledWith("gui:ack", frame.id, expect.any(Number));
 	connection.close();
 	expect(ipcRenderer.send).toHaveBeenCalledWith("gui:unsubscribe");
-	vi.mocked(ipcRenderer.send).mockClear();
-	ipcRenderer.emit("gui:event", {}, frame, true);
-	await Promise.resolve();
-	expect(ipcRenderer.send).not.toHaveBeenCalled();
+	expect(ipcRenderer.listenerCount("gui:event")).toBe(0);
 });

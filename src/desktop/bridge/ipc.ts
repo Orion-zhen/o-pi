@@ -1,7 +1,8 @@
 import { app, dialog, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { ClientQueryResults } from "../../protocol/queries.ts";
+import { compile } from "@earendil-works/pi-schema";
+import { desktopAppearance } from "../../gui/shared/protocol/desktop.ts";
 import type { BackendClient } from "../backend/client.ts";
 import type { DesktopDiagnostics } from "../diagnostics/recorder.ts";
 import type { DesktopTaskStatus } from "../native/task-status.ts";
@@ -16,7 +17,12 @@ import { DesktopStorage } from "./storage.ts";
 export type InvokeResult<T> = { ok: true; value: T } | { ok: false; message: string };
 
 type Handler = (...args: unknown[]) => unknown;
-const timestamp = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : undefined;
+const isAppearance = compile(desktopAppearance).check;
+
+function timestamp(value: unknown): number {
+	if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("无效时间戳");
+	return value;
+}
 
 export function installDesktopIpc(
 	window: BrowserWindow,
@@ -39,31 +45,36 @@ export function installDesktopIpc(
 	}));
 	const on = (name: string, fn: Handler) => contents.ipc.on(`gui:${name}`, fromPage(fn));
 	const storage = new DesktopStorage(diagnostics);
-	const reportOperation = (error: unknown) => client.send({ kind: "feedback", message: error instanceof Error ? error.message : String(error), tone: "error" });
+	const setAppearance = installDesktopAppearance(window);
 	const reportAttention = trackDesktopAttention(window, (value) => client.send({ kind: "attention", value }));
 
 	handle("storage", () => storage.read());
 	handle("clearStorage", (ids) => storage.clear(ids));
 	handle("diagnostic", installDesktopFaults(window, diagnostics));
-	handle("appearance", installDesktopAppearance(window));
-	on("markRead", (id, at) => taskStatus.markRead(id, at));
+	handle("appearance", (value) => {
+		if (!isAppearance(value)) throw new Error("无效窗口外观");
+		return setAppearance(value);
+	});
+	on("markRead", (id, at) => {
+		if (typeof id !== "string" || typeof at !== "number" || !Number.isSafeInteger(at) || at < 0) throw new Error("无效已读记录");
+		taskStatus.markRead(id, at);
+	});
 	on("copyMenu", (text) => {
 		if (typeof text === "string" && text) showCopyMenu(window, text);
 	});
-	handle("fileMenu", async (cwd, name) => showFileMenu(window, await desktopFile(cwd, name), reportOperation));
+	handle("fileMenu", async (cwd, name) => showFileMenu(window, await desktopFile(cwd, name), client.reportError));
 	handle("startDrag", async (cwd, name) => startFileDrag(window, await desktopFile(cwd, name)));
 	handle("drop", (cwd, files) => prepareFileDrop(window, cwd, files));
-	handle("action", (value, at) => client.request({ kind: "action", value }, timestamp(at)));
-	handle("query", (value) => client.request({ kind: "query", value }));
+	handle("action", (value, sessionId, at) => client.action(value, sessionId, timestamp(at)));
+	handle("query", (value, sessionId) => client.query(value, sessionId));
 	on("subscribe", () => {
 		diagnostics.reset();
 		client.send({ kind: "subscribe" });
 		reportAttention();
 	});
 	on("received", (id, receivedAt) => {
-		const at = timestamp(receivedAt);
-		if (typeof id !== "number" || !Number.isSafeInteger(id) || at === undefined) throw new Error("无效接收时间");
-		diagnostics.received(id, at);
+		if (typeof id !== "number" || !Number.isSafeInteger(id)) throw new Error("无效接收序号");
+		diagnostics.received(id, timestamp(receivedAt));
 	});
 	on("ack", (id, appliedAt) => {
 		if (typeof id !== "number" || !Number.isSafeInteger(id)) throw new Error("无效确认序号");
@@ -75,7 +86,7 @@ export function installDesktopIpc(
 	on("unsubscribe", disconnect);
 	handle("directory", () => chooseDirectory(window));
 	handle("export", async (sessionId, format) => {
-		const { name, content } = await client.request({ kind: "query", value: { sessionId, value: { query: "export", format } } }) as ClientQueryResults["export"];
+		const { name, content } = await client.exportSession(sessionId, format);
 		const result = await dialog.showSaveDialog({ defaultPath: path.join(app.getPath("downloads"), path.basename(name)) });
 		if (result.canceled) return null;
 		await writeFile(result.filePath, content, { mode: 0o600 });
