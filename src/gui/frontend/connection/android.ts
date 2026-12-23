@@ -14,6 +14,7 @@ type AndroidRequest =
 	| DirectoryRequest | FileRequest
 	| { kind: "ready" | "pause" | "attach" | "notifications" }
 	| { kind: "appearance"; dark: boolean; background: string }
+	| { kind: "external"; url: string }
 	| { kind: "pin"; path: string }
 	| { kind: "menu"; cwd: string; path: string }
 	| { kind: "release"; id: number };

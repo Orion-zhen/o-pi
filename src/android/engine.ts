@@ -33,9 +33,13 @@ export function startEngine(cwd: string, system: (event: SystemEvent) => void) {
 	let tasks: Task[] = [];
 	client.subscribe(event => {
 		if (event.type === "activity") {
-			tasks = event.value.flatMap(({ sessionId, title, state, cwd }) => {
-				const session = host.sessions.get(sessionId);
-				if (!session || state !== "running" && !(state === "waiting" && session.interactive)) return [];
+			// 历史列表不含尚未发言的新会话，首次登录也需要前台服务。
+			tasks = Array.from(host.sessions.values()).flatMap<Task>(session => {
+				const { sessionId, title, state, cwd } = session.activity;
+				if (session.interactive?.models.loginType === "oauth" && !session.interactive.running) {
+					return [{ sessionId, path: session.file, title: "登录模型服务", state: "waiting" }];
+				}
+				if (state !== "running" && !(state === "waiting" && session.interactive)) return [];
 				return [{ sessionId, path: session.file, title: title || path.basename(cwd), state }];
 			});
 		} else if (event.type === "guiConfig" && event.value.state === "ready") {

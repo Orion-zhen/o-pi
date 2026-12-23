@@ -129,5 +129,5 @@ body { display: flow-root; }
 @container viewport (width < max(48em, 48rem)) {
 	.modal-content { flex-basis: 95%; max-block-size: 95%; }
 	.panel-body { padding: var(--space-4); }
-	.list-row > span { flex-basis: 45%; }
+	.list-row > span { flex-basis: auto; }
 }

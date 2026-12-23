@@ -10,7 +10,8 @@ export function fileTurns(sample: string): Turn[] {
 		["tool", `私有输入：${sample}`, write],
 		["tool", "User denied this tool call.", { text: "已拒绝写入。" }],
 		["user", "再次请求写入", write],
-		["tool", '<write path="结果.txt"/>', { text: "已写入结果。" }],
+		["tool", '<write path="结果.txt"/>', { tool: "bash", args: { command: "test -s 结果.txt && echo 文件非空" } }],
+		["tool", "文件非空", { text: "已写入结果。" }],
 	];
 }
 

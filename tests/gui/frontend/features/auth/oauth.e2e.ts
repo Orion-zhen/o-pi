@@ -1,6 +1,7 @@
 import { test, expect } from "../../../helpers/fixture.ts";
 
 test("OAuth 打开认证页面，可取消和重试", async ({ gui: { page } }) => {
+	await page.getByRole("button", { name: "清除通知" }).click();
 	let opened = "";
 	await page.context().route("https://claude.ai/**", async (route) => {
 		opened = route.request().url();

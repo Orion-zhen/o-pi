@@ -19,7 +19,7 @@ export function ContextUsage({ snapshot, inMenu }: UsageProps & { inMenu?: boole
 					<ContextRing className="size-5" percent={percent} />{inMenu && `上下文占用 ${usage}`}
 				</IconButton>
 			</PopoverTrigger>
-			<PopoverContent className="context-details" side={main ? "top" : "bottom"} align="end" sideOffset={6} collisionPadding={8} aria-label="上下文详情">
+			<PopoverContent className="usage-details" side={main ? "top" : "bottom"} align="end" sideOffset={6} collisionPadding={8} aria-label="上下文详情">
 				<strong>上下文占用 {usage}</strong>
 				<ContextDetails snapshot={snapshot} />
 			</PopoverContent>

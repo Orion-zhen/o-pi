@@ -24,10 +24,10 @@ pre.feedback-detail-body { white-space: pre-wrap; overflow-wrap: anywhere; margi
 .toast-viewport[data-open="false"] > .toast { grid-area: 1 / 1; }
 .toast-viewport[data-open="true"] { gap: var(--space-2); }
 .toast[data-behind="true"] { contain: size; }
-.toast[data-behind="true"] > .toast-body { visibility: hidden; }
+.toast[data-behind="true"] > :not(.toast-surface) { visibility: hidden; }
 .toast { --toast-fold: 0; --drop-size: 2.5em; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-inline-size: 0; max-inline-size: 100%; pointer-events: auto; }
+.toast > * { grid-area: 1 / 1; }
 .toast-surface.floating-surface {
-	grid-area: 1 / 1;
 	place-self: center;
 	inline-size: calc(100% - (100% - var(--drop-size)) * var(--toast-fold));
 	block-size: calc(100% - (100% - var(--drop-size)) * var(--toast-fold));
@@ -37,12 +37,11 @@ pre.feedback-detail-body { white-space: pre-wrap; overflow-wrap: anywhere; margi
 	background: light-dark(var(--popover), color-mix(in srgb, var(--popover), var(--foreground) 6%));
 }
 .toast-body {
-	grid-area: 1 / 1;
 	min-inline-size: 0;
 	position: relative;
 	overflow: clip;
 	display: grid;
-	grid-template-columns: 1em minmax(0, 1fr) auto;
+	grid-template-columns: 1em auto auto;
 	grid-template-areas: ". message actions" "details details details";
 	align-items: center;
 	column-gap: var(--space-2);
@@ -52,17 +51,19 @@ pre.feedback-detail-body { white-space: pre-wrap; overflow-wrap: anywhere; margi
 }
 .toast-icon { grid-area: 1 / 1 / 2 / -1; display: flex; translate: calc((50% - 0.5em) * var(--toast-fold)); pointer-events: none; }
 .toast-message, .toast-actions { opacity: calc(1 - 4 * var(--toast-fold)); }
-.toast-message { clip-path: inset(0 calc(50% * var(--toast-fold))); }
-.toast-message { grid-area: message; min-inline-size: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); }
-.toast-open { grid-area: message; min-inline-size: 0; cursor: pointer; text-align: start; }
-.toast-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-lg); }
-.toast-open:hover { color: var(--primary); }
-.toast-open:focus-visible { outline: none; }
-.toast-open:focus-visible::after { outline: 2px solid var(--ring); outline-offset: -2px; }
-.toast-actions, .toast-details { z-index: 1; }
-.toast-actions { grid-area: actions; display: flex; align-items: center; gap: var(--space-1); color: var(--muted-foreground); }
-.toast-countdown { position: absolute; inset-inline: var(--space-4); inset-block-end: 0; block-size: 2px; border-radius: 1px; background: var(--muted-foreground); opacity: calc(0.5 - 4 * var(--toast-fold)); pointer-events: none; transform-origin: left; animation: toast-countdown 3.5s linear forwards; }
+.toast-message { grid-area: message; min-inline-size: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); clip-path: inset(0 calc(50% * var(--toast-fold))); }
+.toast-open + .toast-body { pointer-events: none; }
+.toast-open:hover + .toast-body .toast-message { color: var(--primary); }
+.toast-actions, .toast-details { pointer-events: auto; }
+.toast-actions { grid-area: actions; justify-self: end; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); color: var(--muted-foreground); }
+.toast-countdown { align-self: end; margin-inline: var(--space-4); block-size: calc(var(--space-1) / 2); border-radius: var(--radius-full); background: var(--muted-foreground); opacity: calc(0.5 - 4 * var(--toast-fold)); pointer-events: none; transform-origin: left; animation: toast-countdown 3.5s linear forwards; }
 .toast-countdown[data-expanded="true"] { visibility: hidden; }
 .toast-countdown[data-paused="true"], .toast-viewport[data-open="true"] .toast-countdown { animation-play-state: paused; }
 @keyframes toast-countdown { to { transform: scaleX(0); } }
 .toast-details { grid-area: details; min-inline-size: 0; }
+
+@container conversation (width < 40em) {
+	.toast-layer { padding: 0; }
+	.toast-body { padding: 0 var(--space-1) 0 var(--space-3); }
+	.toast-message { margin-block: var(--space-2); }
+}

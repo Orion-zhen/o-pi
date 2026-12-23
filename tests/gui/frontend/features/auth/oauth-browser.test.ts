@@ -35,6 +35,19 @@ describe("OAuth 浏览器导航", () => {
 		expect(pending.location.replace).not.toHaveBeenCalled();
 	});
 
+	it("Android 选择登录方式前后都不预开窗口，收到认证链接后交给系统", async () => {
+		const open = vi.fn(), postMessage = vi.fn();
+		vi.stubGlobal("window", { open, opiAndroid: { postMessage } });
+		const oauth = new OAuthBrowser();
+		oauth.prepare();
+		oauth.waitForInput();
+		oauth.resume();
+		const url = "https://example.com/oauth";
+		await oauth.open(url);
+		expect(open).not.toHaveBeenCalled();
+		expect(postMessage).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ kind: "external", url }));
+	});
+
 	it("Desktop 对重复链接只打开一次系统浏览器，拒绝无效协议", async () => {
 		const openExternal = vi.fn().mockResolvedValue(undefined);
 		vi.stubGlobal("window", { opi: { openExternal } });

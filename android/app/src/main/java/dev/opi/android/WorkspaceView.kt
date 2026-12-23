@@ -3,6 +3,7 @@ package dev.opi.android
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.webkit.MimeTypeMap
 import android.webkit.WebResourceRequest
@@ -23,6 +24,15 @@ private const val ORIGIN = "https://${WebViewAssetLoader.DEFAULT_DOMAIN}"
 private const val CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; " +
     "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; " +
     "base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'none'"
+
+internal fun Context.openExternal(url: Uri) {
+    if (url.host == WebViewAssetLoader.DEFAULT_DOMAIN || url.scheme !in listOf("https", "http", "mailto")) return
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, url))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, "没有可打开此链接的应用", Toast.LENGTH_SHORT).show()
+    }
+}
 
 private class GuiAssets(
     private val context: Context,
@@ -62,15 +72,7 @@ private class GuiAssets(
     }
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-        val url = request.url
-        if (!request.isForMainFrame || url.host == WebViewAssetLoader.DEFAULT_DOMAIN) return true
-        if (request.hasGesture() && url.scheme in listOf("https", "http", "mailto")) {
-            try {
-                view.context.startActivity(Intent(Intent.ACTION_VIEW, url))
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(view.context, "没有可打开此链接的应用", Toast.LENGTH_SHORT).show()
-            }
-        }
+        if (request.isForMainFrame && request.hasGesture()) view.context.openExternal(request.url)
         return true
     }
 }

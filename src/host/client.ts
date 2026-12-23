@@ -9,6 +9,7 @@ import type { ClientQuery, ClientQueryResults } from "../protocol/queries.ts";
 import type { SessionTarget } from "../protocol/session-snapshot.ts";
 import type { ClientAttention } from "../protocol/schema.ts";
 import type { HostEvent } from "../protocol/events.ts";
+import type { AuthEvent } from "@earendil-works/pi-ai";
 import type { AppHost } from "./app-host.ts";
 import type { HostSession } from "./sessions/host-session.ts";
 import { readGuiConfig, saveGuiConfig } from "./config/preferences.ts";
@@ -54,6 +55,8 @@ export class AppClient implements HostConnection {
 	private report: ReportKind | undefined;
 	private connection?: { refreshDialogs(): void; close(): void };
 	private attention: ClientAttention | null = null;
+	private authLink: AuthEvent | undefined;
+	private authProgress: AuthEvent | undefined;
 	get focused(): boolean { return this.attention?.focused === true; }
 	get notificationDestination(): string | null { return this.nativeDestination ?? this.attention?.destination ?? null; }
 	private navigation?: AbortController;
@@ -99,6 +102,13 @@ export class AppClient implements HostConnection {
 	}
 
 	readonly emit = (event: HostEvent) => {
+		if (event.type === "auth") {
+			const { value } = event;
+			if (!value || value.type === "auth_url" || value.type === "device_code") {
+				this.authLink = value ?? undefined;
+				this.authProgress = undefined;
+			} else this.authProgress = value;
+		}
 		if (event.type === "sessionsDeleted") {
 			const deleted = new Set(event.ids);
 			for (const [cwd, session] of this.pendingSessions) if (deleted.has(session.id)) this.pendingSessions.delete(cwd);
@@ -120,6 +130,8 @@ export class AppClient implements HostConnection {
 	replay(listener: (event: HostEvent) => void): void {
 		this.host.replay(listener);
 		listener(this.selectionEvent());
+		if (this.authLink) listener({ type: "auth", value: this.authLink });
+		if (this.authProgress) listener({ type: "auth", value: this.authProgress });
 		if (this.selected) this.selected.replay((event) => listener(this.withPrivateDialog(event)), this.report);
 		else listener({ type: "snapshot", value: null });
 	}

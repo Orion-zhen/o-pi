@@ -125,7 +125,7 @@ export class InteractiveSession {
 
 	private get commandSignal() { return this.lifetime.commandSignal; }
 	get running() { return this.changing === "resume" || !this.runtime.session.isIdle || this.runtime.session.bash.isBashRunning || this.input.running; }
-	get idle() { return !this.running && !this.models.loggingIn; }
+	get idle() { return !this.running && !this.models.loginType; }
 	get isChanging() { return this.changing !== undefined; }
 	get canChange() { return !this.changing && this.idle; }
 	get canRelease() { return this.canChange && this.tasks.size === 0 && !this.runtime.session.agent.hasQueuedMessages(); }

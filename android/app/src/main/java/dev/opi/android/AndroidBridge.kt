@@ -73,6 +73,7 @@ internal class AndroidBridge(
             }
             "pause" -> page = null
             "attach" -> attach()
+            "external" -> context.openExternal(Uri.parse(message.getString("url")))
             "directory" -> {
                 directoryReply = reply
                 chooseDirectory()

@@ -16,7 +16,9 @@
 - 绝对路径必须指向可执行文件，Windows 上需写明 `.exe`，如 `"D:/Tools/Git/bin/bash.exe"`。
 - 省略或设为 `null` 时自动探测。显式指定的程序不可用时，命令报错，不切换解释器。
 
-只支持 Bash 或兼容 Bash 的包装程序。找不到 Bash 时不会降级到 `sh`。远程工作区使用远端机器上的 Bash，不使用本机的 `bash_path`。
+`bash_path` 只接受 Bash 或兼容 Bash 的包装程序。仅在 Android 本地自动探测不到 Bash 时，opi 使用 `/system/bin/sh -c` 执行命令，审批仍按 Bash 处理。系统 `sh` 不保证支持 Bash 专有语法。
+
+远程工作区使用远端机器上的 Bash，不使用本机的 `bash_path`。
 
 opi 在工作区所在机器的 `PATH` 中先查找 `pwsh`，再查找 `powershell`。找到任一解释器即可启用 `powershell` 工具。执行失败时不会切换解释器重试。Windows 缓存查找成功的路径。修改 `PATH`、更改 `bash_path` 或缓存的路径失效后，相关工具会重新查找解释器。
 

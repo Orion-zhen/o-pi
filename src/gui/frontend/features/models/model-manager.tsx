@@ -34,6 +34,8 @@ export function ModelManager({ snapshot, send, disabled: blocked }: {
 	});
 	const pending = state.state === "pending" ? state.args[0].action : null;
 	const defaultSaved = state.state === "succeeded" && state.args[0].action === "persistDefaultModel";
+	const status = defaultSaved ? "已保存默认模型和思考等级"
+		: saved === signature && !snapshot.modelScopeChanged ? "已保存常用模型" : "切换仅影响当前会话";
 	const disabled = blocked || pending !== null;
 	const update = (models: string[]) => run({ action: "scopeModels", models });
 	const row = ({ id, model, index }: ScopeRow) => {
@@ -63,46 +65,48 @@ export function ModelManager({ snapshot, send, disabled: blocked }: {
 	</section>;
 	return (
 		<section className="model-manager" aria-label="模型管理">
-			<div className="current-model">
-				<Cpu aria-hidden="true" />
-				<div>
-					<small>当前模型</small>
-					<strong>{snapshot.model ? <ModelTitle model={snapshot.model} /> : "尚未选择"}</strong>
+			<div className="model-manager-content">
+				<div className="current-model">
+					<Cpu aria-hidden="true" />
+					<div>
+						<small>当前模型</small>
+						<strong>{snapshot.model ? <ModelTitle model={snapshot.model} /> : "尚未选择"}</strong>
+					</div>
+					<ThinkingControl snapshot={snapshot} change={(level) => run({ action: "thinking", level })} disabled={disabled} />
+					<Button variant="outline" disabled={disabled || !snapshot.model}
+						onClick={() => run({ action: "persistDefaultModel" })}>
+						{pending === "persistDefaultModel" && <LoaderCircle className="animate-spin" />}
+						设为默认
+					</Button>
 				</div>
-				<ThinkingControl snapshot={snapshot} change={(level) => run({ action: "thinking", level })} disabled={disabled} />
-				<Button variant="outline" disabled={disabled || !snapshot.model}
-					onClick={() => run({ action: "persistDefaultModel" })}>
-					{pending === "persistDefaultModel" && <LoaderCircle className="animate-spin" />}
-					设为默认
-				</Button>
-			</div>
-			<p className="model-default-summary">
-				全局默认：{defaults.provider ?? "未设置提供方"} / {defaults.id ?? "未设置模型"} · {defaults.thinking}
-			</p>
-			<SearchInput icon={Search} aria-label="搜索模型" placeholder="搜索名称、提供方、模型 ID 或标签"
-				value={query} onValueChange={setQuery} />
-			<div className="model-manager-toolbar">
-				<p>已选 {scope.length} 个模型</p>
-				<IconButton label="清空已选模型" disabled={disabled || !scope.length} onClick={() => update([])}>
-					<ListX />
-				</IconButton>
-			</div>
-			<div className="model-catalog">
-				{group("已选模型", selected.map(row),
-					scope.length ? "没有匹配的已选模型。" : "添加常用模型后，可在输入框中快速切换。")}
-				{group("可用模型", others.map(row),
-					snapshot.models.length ? "没有其他匹配的模型。" : "暂无可用模型，请先配置认证。")}
+				<p className="model-default-summary">
+					全局默认：{defaults.provider ?? "未设置提供方"} / {defaults.id ?? "未设置模型"} · {defaults.thinking}
+				</p>
+				<SearchInput icon={Search} aria-label="搜索模型" placeholder="搜索名称、提供方、模型 ID 或标签"
+					value={query} onValueChange={setQuery} />
+				<div className="model-manager-toolbar">
+					<p>已选 {scope.length} 个模型</p>
+					<IconButton label="清空已选模型" disabled={disabled || !scope.length} onClick={() => update([])}>
+						<ListX />
+					</IconButton>
+				</div>
+				<div className="model-catalog">
+					{group("已选模型", selected.map(row),
+						scope.length ? "没有匹配的已选模型。" : "添加常用模型后，可在输入框中快速切换。")}
+					{group("可用模型", others.map(row),
+						snapshot.models.length ? "没有其他匹配的模型。" : "暂无可用模型，请先配置认证。")}
+				</div>
 			</div>
 			<footer className="model-manager-footer">
-				<Feedback message={defaultSaved ? "已保存默认模型和思考等级"
-					: saved === signature && !snapshot.modelScopeChanged ? "已保存常用模型" : "切换仅影响当前会话"} />
+				<div className="model-manager-status">
+					<Feedback compact message={error || status} tone={error ? "error" : "info"} />
+				</div>
 				<Button disabled={disabled || !snapshot.modelScopeChanged} aria-busy={pending === "persistModels"} onClick={() => run({ action: "persistModels" })}>
 					<MorphIcon icon={pending === "persistModels" ? LoaderCircleData : Save} spring="smooth" size="1em"
 						className={pending === "persistModels" ? "animate-spin" : undefined} />
 					保存常用模型
 				</Button>
 			</footer>
-			<Feedback compact message={error} tone="error" />
 		</section>
 	);
 }

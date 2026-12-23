@@ -19,8 +19,8 @@ export function TranscriptViewport({ transcript, sessionId, onLatest, children }
 		</div>
 		<AnimatePresence initial={false}>
 			{transcript.showLatest && <Fade className="jump-latest-region">
-				<Button variant="outline" size="sm" className="jump-latest floating-surface" onClick={() => { onLatest?.(); transcript.toLatest(); }}>
-					<ArrowDown />回到最新
+				<Button variant="ghost" size="sm" className="jump-latest rounded-full" onClick={() => { onLatest?.(); transcript.toLatest(); }}>
+					<span className="floating-surface flex items-center gap-[inherit] rounded-full border px-[0.75em] py-[0.4em] transition-colors"><ArrowDown />回到最新</span>
 				</Button>
 			</Fade>}
 		</AnimatePresence>
