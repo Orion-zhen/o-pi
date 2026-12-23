@@ -66,7 +66,7 @@ export function subscribeSession(owner: HostSession, interactive: InteractiveSes
 	}
 
 	function schedule() {
-		if (!timer && !disposed) timer = setTimeout(() => { timer = undefined; owner.publishSnapshot(); }, 0);
+		timer ??= setTimeout(() => { timer = undefined; owner.publishSnapshot(); }, 0);
 	}
 
 	let changing: boolean | undefined;
@@ -76,7 +76,6 @@ export function subscribeSession(owner: HostSession, interactive: InteractiveSes
 	}
 
 	function publish() {
-		if (disposed) return;
 		if (owner.observed) owner.emit({ type: "snapshot", value: snapshot() });
 		if (changing !== interactive.isChanging) updateReports();
 		else reports.refreshStats();

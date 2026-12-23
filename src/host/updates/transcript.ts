@@ -24,16 +24,15 @@ export class SessionTranscript {
 
 	accept(event: AgentSessionEvent) {
 		switch (event.type) {
-			case "message_start": this.stream.start(event.message); break;
+			case "message_start":
+				if (event.message.role === "toolResult") this.tools.bind(event.message);
+				this.stream.start(event.message);
+				break;
 			case "message_end":
 				this.stream.end();
 				if (event.message.role === "toolResult") this.tools.settle(event.message.toolCallId);
 				break;
-			case "message_update": {
-				const update = event.assistantMessageEvent;
-				if (!("contentIndex" in update)) throw new Error("message_update 缺少内容块。");
-				return this.stream.update(update);
-			}
+			case "message_update": return this.stream.update(event.assistantMessageEvent);
 			case "tool_execution_start":
 			case "tool_execution_update":
 			case "tool_execution_end": this.tools.accept(event); break;

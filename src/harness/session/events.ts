@@ -1,4 +1,5 @@
 import type { AgentEvent, AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "./history/types.ts";
 
 export interface SessionStartEvent {
@@ -7,6 +8,14 @@ export interface SessionStartEvent {
 	previousSessionFile?: string;
 }
 
+export interface MessageUpdateEvent {
+	type: "message_update";
+	message: AssistantMessage;
+	assistantMessageEvent: Extract<AssistantMessageEvent, { contentIndex: number }>;
+}
+
+export type AgentLoopEvent = Exclude<AgentEvent, { type: "message_update" }> | MessageUpdateEvent;
+
 type WithParentToolCallId<E> = E extends {
 	type: "tool_execution_start" | "tool_execution_update" | "tool_execution_end";
 }
@@ -14,7 +23,7 @@ type WithParentToolCallId<E> = E extends {
 	: E;
 
 export type AgentSessionEvent =
-	| WithParentToolCallId<AgentEvent>
+	| WithParentToolCallId<AgentLoopEvent>
 	| { type: "agent_settled"; aborted: boolean }
 	| { type: "queue_update" }
 	| { type: "cache_warming_changed" }
@@ -41,7 +50,6 @@ export type AgentSessionEvent =
 export type AgentSessionEventListener = (event: AgentSessionEvent) => void;
 
 export type MessageEndEvent = Extract<AgentSessionEvent, { type: "message_end" }>;
-export type MessageUpdateEvent = Extract<AgentSessionEvent, { type: "message_update" }>;
 export type AgentSettledEvent = Extract<AgentSessionEvent, { type: "agent_settled" }>;
 export type ToolExecutionStartEvent = Extract<AgentSessionEvent, { type: "tool_execution_start" }>;
 export type ToolExecutionUpdateEvent = Extract<AgentSessionEvent, { type: "tool_execution_update" }>;

@@ -8,11 +8,11 @@ export async function gitOutput(cwd: Worktree, args: string[], signal: AbortSign
 	return result.output;
 }
 
-async function gitPrefix(cwd: Worktree, signal: AbortSignal): Promise<string | null> {
-	const result = await cwd.worktreeGit(["rev-parse", "--show-prefix"], signal);
+export async function gitOutputIfRepository(cwd: Worktree, args: string[], signal: AbortSignal): Promise<string | null> {
+	const result = await cwd.worktreeGit(args, signal);
 	if (result.code === 128 && result.output.includes("not a git repository")) return null;
 	if (result.code !== 0) throw new Error(result.output.trim());
-	return result.output.trimEnd();
+	return result.output;
 }
 
 export async function readWorkspaceBranch(cwd: Worktree, signal: AbortSignal) {
@@ -23,13 +23,14 @@ export async function readWorkspaceBranch(cwd: Worktree, signal: AbortSignal) {
 }
 
 export async function readWorkspaceGit(cwd: Worktree, signal: AbortSignal): Promise<WorkspaceGit | null> {
-	const prefix = await gitPrefix(cwd, signal);
+	const prefix = await gitOutputIfRepository(cwd, ["rev-parse", "--show-prefix"], signal);
 	if (prefix === null) return null;
 	const [branch, output] = await Promise.all([
 		readWorkspaceBranch(cwd, signal),
 		gitOutput(cwd, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--", "."], signal),
 	]);
-	const relative = (name: string) => posix.relative(`/${prefix}`, `/${name}`);
+	const base = `/${prefix.trimEnd()}`;
+	const relative = (name: string) => posix.relative(base, `/${name}`);
 	const changes: GitChange[] = [];
 	const ignored: string[] = [];
 	const records = output.split("\0");

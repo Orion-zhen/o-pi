@@ -84,15 +84,17 @@ it("会话协议读取失败显示错误并阻止提交，手动重试后按目�
 	expect(parseModelsDocument(source().value).providers.openai?.models).toEqual([{ id: "m", reasoning: true }]);
 });
 
-it("会话协议读取失败时仍能在源码中修复并保存配置", async () => {
-	const { send, load, show } = protocolFixture("{");
+it("会话协议读取失败时仍能在源码中修复块注释并保存配置", async () => {
+	const original = '/* 本地服务 */\n' + JSON.stringify({ providers: { local } });
+	const { send, load, show } = protocolFixture(original);
 	load.mockRejectedValue(new Error("目录不可用"));
 	await show();
 	expectSourceBlocked();
 	expect(source().disabled).toBe(false);
-	const content = JSON.stringify({ providers: { local } });
+	expectSaveEnabled(false);
+	const content = original.replace("/* 本地服务 */", "// 本地服务");
 	await input(content);
-	expect(await saveConfig(send, "saveModelServices")).toEqual({ original: "{", content });
+	expect(await saveConfig(send, "saveModelServices")).toEqual({ original, content });
 });
 
 it("会话目录的同名协议优先于内置默认协议，保存时不丢失协议选项", async () => {

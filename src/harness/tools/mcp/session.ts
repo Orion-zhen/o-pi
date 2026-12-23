@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { LoadedMcpConfig } from "./types.ts";
+import type { SessionUI } from "../../session/tools/context.ts";
 import type { ToolSelection } from "../discovery/directory.ts";
 import { mcpServerSummary } from "@earendil-works/pi-mcp";
 import { getAgentDir } from "../../platform/storage/agent-paths.ts";
@@ -15,11 +16,7 @@ export interface McpContext {
 	cwd: string;
 	selection: McpToolSelection;
 	notices: boolean;
-	ui: {
-		notify(text: string, level: "info" | "warning" | "error"): void;
-		input(title: string, placeholder: string, options: { signal: AbortSignal }): Promise<string | undefined>;
-		select(title: string, items: string[], options: { signal: AbortSignal }): Promise<string | undefined>;
-	};
+	ui: SessionUI;
 	changed(): void;
 	pendingChanged(): void;
 	providerToken(provider: string): Promise<string | undefined>;

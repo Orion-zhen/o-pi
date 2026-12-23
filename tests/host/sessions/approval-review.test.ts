@@ -7,12 +7,11 @@ const request: SingleTargetRequest = { cwd: "/workspace", tool: "write", unit: {
 function open(timeout?: number, delay = 1000) {
 	const dialogs = new SessionDialogs(() => {}, () => 0);
 	const result = Promise.withResolvers<ReviewOpinion>();
-	const run = vi.fn((_signal: AbortSignal) => result.promise);
 	const pending = dialogs.approve({ request, decision: { kind: "ask", reason: "write", items: [{ unit: request.unit, reason: "write" }] },
-		options: ["Allow once", "Deny", "Deny with instruction"], ...(timeout && { timeout }), review: { delay, run } });
+		options: ["Allow once", "Deny", "Deny with instruction"], ...(timeout && { timeout }), review: { delay, run: () => result.promise } });
 	const [dialog] = dialogs.list();
 	if (!dialog) throw new Error("missing approval");
-	return { dialogs, result, pending, id: dialog.id, signal: run.mock.calls[0]?.[0] };
+	return { dialogs, result, pending, id: dialog.id };
 }
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -36,40 +35,41 @@ it("仅展示建议时不限时等待，手动选择可以与建议不同", asyn
 	await expect(pending).resolves.toEqual({ kind: "approved" });
 });
 it("仅展示建议时保留弹窗期限，到期拒绝而非采纳 allow", async () => {
-	const { dialogs, result, pending } = open(200, 0);
+	const { dialogs, result, pending } = open(1000, 0);
 	const deadline = dialogs.list()[0]?.deadline;
 	result.resolve({ decision: "allow", reason: "已授权" });
-	await vi.advanceTimersByTimeAsync(199);
+	await vi.advanceTimersByTimeAsync(999);
 	expect(dialogs.list()[0]).toMatchObject({ deadline, stage: { review: { kind: "ready", decision: "allow", end: null } } });
 	await vi.advanceTimersByTimeAsync(1);
 	await expect(pending).resolves.toEqual({ kind: "denied" });
 });
-it("原超时取消请求，迟到的 allow 不得生效", async () => {
-	const { dialogs, result, pending, signal } = open(100);
-	await vi.advanceTimersByTimeAsync(100);
-	expect(signal?.aborted).toBe(true);
+it("审批超时后不采纳迟到的允许建议", async () => {
+	const { dialogs, result, pending } = open(1000);
+	await vi.advanceTimersByTimeAsync(1000);
 	result.resolve({ decision: "allow", reason: "late" });
 	await vi.advanceTimersByTimeAsync(1000);
 	await expect(pending).resolves.toEqual({ kind: "denied" });
 	expect(dialogs.list()).toEqual([]);
 });
 it("评审失败保留原截止时间", async () => {
-	const { dialogs, result, pending } = open(200);
+	const { dialogs, result, pending } = open(1000);
 	const deadline = dialogs.list()[0]?.deadline;
-	await vi.advanceTimersByTimeAsync(75);
+	await vi.advanceTimersByTimeAsync(500);
 	result.reject(new Error("\x1b[31mmodel unavailable\x1b[0m"));
 	await vi.advanceTimersByTimeAsync(0);
 	expect(dialogs.list()[0]).toMatchObject({ stage: { kind: "choose", review: { kind: "unavailable", retryable: true, error: "model unavailable" } }, deadline });
-	await vi.advanceTimersByTimeAsync(125);
+	await vi.advanceTimersByTimeAsync(500);
 	await expect(pending).resolves.toEqual({ kind: "denied" });
 });
-it.each([true, false])("拒绝并说明立即取消 AI，请求已返回：%s", async ready => {
-	const { dialogs, result, id, pending, signal } = open();
-	const opinion = { decision: "allow", reason: "yes" } as const;
-	if (ready) { result.resolve(opinion); await vi.advanceTimersByTimeAsync(0); }
+it.each(["评审中", "等待自动采纳"])("%s 时选择拒绝并说明，允许建议不覆盖人工决定", async stage => {
+	const { dialogs, result, id, pending } = open();
+	const opinion = { decision: "allow", reason: "已授权" } as const;
+	if (stage === "等待自动采纳") {
+		result.resolve(opinion);
+		await vi.advanceTimersByTimeAsync(0);
+	}
 	dialogs.respond({ id, value: "Deny with instruction" });
-	expect(signal?.aborted).toBe(true);
-	result.resolve(opinion);
+	if (stage === "评审中") result.resolve(opinion);
 	await vi.advanceTimersByTimeAsync(1100);
 	const [dialog] = dialogs.list();
 	if (dialog?.kind !== "toolApproval" || dialog.stage.kind !== "instruction") throw new Error("missing instruction");

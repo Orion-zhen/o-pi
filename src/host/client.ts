@@ -11,7 +11,7 @@ import type { ClientAttention } from "../protocol/schema.ts";
 import type { HostEvent } from "../protocol/events.ts";
 import type { AuthEvent } from "@earendil-works/pi-ai";
 import type { AppHost } from "./app-host.ts";
-import type { HostSession } from "./sessions/host-session.ts";
+import type { HostSession, SessionOpen } from "./sessions/host-session.ts";
 import { readGuiConfig, saveGuiConfig } from "./config/preferences.ts";
 import { readModuleConfig, saveModuleConfig } from "./config/module-config.ts";
 import { findBash } from "../harness/platform/process/shell-config.ts";
@@ -33,12 +33,12 @@ import { SessionSearchTask } from "./search/search-task.ts";
 import { readSessionPaths } from "../harness/session/history/catalog.ts";
 import { isRemoteLocation } from "../harness/workspace/remote/connections/target.ts";
 import { RemoteConnectionError } from "../harness/runtime/workspace-bindings/connect.ts";
-import { withWorkspaceLocation, type TakeRemoteWorkspace } from "./workspace/open.ts";
+import { withWorkspaceLocation } from "./workspace/open.ts";
 
 interface SelectOptions {
 	signal?: AbortSignal;
 	draftFrom?: string | undefined;
-	takeRemote?: TakeRemoteWorkspace | undefined;
+	open?: SessionOpen | undefined;
 }
 
 /** 每个连接独立导航。操作始终使用提交时的会话标识。 */
@@ -185,11 +185,11 @@ export class AppClient implements HostConnection {
 		this.selected = undefined;
 		this.emit(this.selectionEvent());
 	}
-	async select(session: HostSession, { signal = this.beginNavigation(), draftFrom, takeRemote }: SelectOptions = {}) {
-		if (session.removing) throw new Error("会话正在删除。");
+	async select(session: HostSession, { signal = this.beginNavigation(), draftFrom, open }: SelectOptions = {}) {
+		if (signal.aborted) return;
+		const refreshing = session.prepareOpen(open);
 		const previous = this.selected;
 		if (session !== previous) previous?.dialogs?.sudoFor(this.connection)?.close();
-		const refreshing = session.refreshCached();
 		this.unbind();
 		this.selected = session;
 		this.host.catalog.schedule();
@@ -200,7 +200,7 @@ export class AppClient implements HostConnection {
 		try {
 			if (refreshing) await refreshing;
 			if (signal.aborted) return;
-			await session.load(this, takeRemote);
+			await session.load(this, open);
 		} catch (error) {
 			if (signal.aborted) return;
 			this.unbind();
@@ -229,17 +229,12 @@ export class AppClient implements HostConnection {
 		if (signal.aborted) return;
 		const session = this.host.register(manager, event);
 		await this.select(session, { signal, draftFrom: source.pending ? source.id : undefined });
-		if (signal.aborted || !source.pending || !source.canRelease) return;
-		if (this.host.initial === source) this.host.initial = session;
-		await this.host.remove([source.file]);
+		if (!signal.aborted) await this.host.discardDraft(source, session);
 	}
-	private async openSession(target: SessionTarget) {
-		const signal = this.beginNavigation();
-		const session = "id" in target ? this.host.sessions.get(target.id) : await this.host.openFile(target.path);
-		if (signal.aborted) return;
+	private async openSession(target: SessionTarget, signal: AbortSignal) {
+		const session = "id" in target ? this.host.sessions.get(target.id) : await this.host.openFile(target.path, signal);
 		if (!session) throw new Error("会话已不存在。");
-		session.retryOfflineHistory();
-		return this.select(session, { signal });
+		return this.select(session, { signal, open: "retry" });
 	}
 	private fork(source: HostSession, entryId: string) {
 		const signal = this.beginNavigation();
@@ -269,7 +264,7 @@ export class AppClient implements HostConnection {
 				if (!action.visible) return this.unbind();
 				const session = this.selected;
 				if (!session) return;
-				await session.refreshCached();
+				await session.prepareOpen();
 				if (!this.observing || this.closed || this.selected !== session) return;
 				this.bind();
 				await session.load(this);
@@ -279,29 +274,33 @@ export class AppClient implements HostConnection {
 			case "removeStorage": return this.host.manageStorage(() => this.storage.remove(action.ids));
 			case "saveMcpConfig": return saveMcpConfig(action.original, action.content);
 			case "saveSshConfig": return saveSshConfig(action.original, action.content);
-			case "saveSubagentProfile": return saveSubagentProfile(action.source, action.file, action.original, action.content);
+			case "saveSubagentProfile": return saveSubagentProfile(action);
 			case "saveModelServices": return saveModelServices(action.original, action.content);
 			case "saveModuleConfig": return saveModuleConfig(action.id, action.original, action.content);
 			case "saveGuiConfig": this.host.applyGuiConfig(await saveGuiConfig(action.original, action.content)); return;
 			case "sessions": return this.host.catalog.refresh(action);
 			case "openSession": case "workspace": {
 				const owner = this.connection;
-				if (action.action === "openSession") await this.openSession(action);
-				else await this.selectWorkspace(action.path, sessionId === null ? this.host.workspaceRoot : this.resolveSession(sessionId).cwd);
+				const signal = this.beginNavigation();
+				try {
+					if (action.action === "openSession") await this.openSession(action, signal);
+					else await this.selectWorkspace(action.path, sessionId === null ? this.host.workspaceRoot : this.resolveSession(sessionId).cwd, signal);
+				} catch (error) {
+					if (!signal.aborted || error !== signal.reason) throw error;
+				}
 				if (action.navigationId !== undefined && owner === this.connection) this.emit({ type: "navigationComplete", id: action.navigationId });
 				return;
 			}
-			case "deleteSession": return this.host.remove([action.path]);
-			case "removeWorkspace": return this.host.removeWorkspace(action.path);
+			case "deleteSession": return this.host.remove({ files: [action.path] });
+			case "removeWorkspace": return this.host.remove({ workspace: action.path });
 			case "renameSession": return this.host.rename(action.path, action.name, this);
 			case "autoTitleSession": {
 				const target = await this.host.openFile(action.path);
-				await target.refreshCached();
+				await target.prepareOpen();
 				return target.withInteractive(this, interactive => interactive.generateTitle());
 			}
 		}
 		const source = this.resolveSession(sessionId);
-		if (action.action === "rename" && source.offline) return this.host.rename(source.file, action.name, this);
 		if (action.action === "new") return this.newSession(source);
 		if (action.action === "fork") return this.fork(source, action.entryId);
 		if (action.action === "import") {
@@ -321,9 +320,7 @@ export class AppClient implements HostConnection {
 			}));
 		}
 		if (action.action === "dialog") return source.requireDialogs().respond(action, source === this.selected ? this.connection : undefined);
-		if (action.action === "clearNotices" || action.action === "pause" || action.action === "abort" || action.action === "cancelLogin") return source.control(action, this);
-		if (action.action === "prompt") return source.withInteractive(this, interactive => interactive.dispatch(action).finally(source.refreshHistory));
-		return source.withInteractive(this, interactive => interactive.dispatch(action));
+		return source.dispatch(this, action);
 	}
 	query<Q extends ClientQuery>(query: Q, sessionId: string | null): Promise<ClientQueryResults[Q["query"]]>;
 	query(query: ClientQuery, sessionId: string | null): Promise<ClientQueryResults[ClientQuery["query"]]> {
@@ -370,36 +367,29 @@ export class AppClient implements HostConnection {
 		if (query.query === "files") return session.withWorktree(this, tree => completeWorkspacePaths(tree, query.prefix, canReferenceFile));
 		return session.query(this, query);
 	}
-	private async selectWorkspace(input: string, base: string) {
-		const signal = this.beginNavigation();
+	private async selectWorkspace(input: string, base: string, signal: AbortSignal) {
 		const existing = this.selected?.cwd === input ? this.selected : this.recentSession(input);
-		if (existing && (existing !== this.selected || !existing.offline && !existing.interactive?.remote?.disconnected())) {
-			existing.retryOfflineHistory();
-			return this.select(existing, { signal });
-		}
+		if (existing && (existing !== this.selected || !existing.needsReconnect)) return this.select(existing, { signal, open: "retry" });
 		try {
-			await withWorkspaceLocation(input, base, signal, async (workspace, takeRemote) => {
+			await withWorkspaceLocation(input, base, signal, "browse", async (workspace, takeRemote) => {
 				const { cwd } = workspace;
 				if (existing && existing.cwd !== cwd) throw new Error("远程工作区路径已变化，请重新选择目标。");
 				let recent = existing ?? this.recentSession(cwd);
-				if (!recent && !isRemoteLocation(cwd) && !await directoryExists(cwd, signal)) {
+				if (!recent && !takeRemote && !await directoryExists(cwd, signal)) {
 					const [file] = await readSessionPaths(cwd);
 					if (!file) throw new Error("工作目录不存在或不是文件夹。");
-					recent = await this.host.openFile(file);
+					recent = await this.host.openFile(file, signal);
 				}
-				if (recent) await recent.prepareReconnect();
 				signal.throwIfAborted();
-				await this.select(recent ?? this.host.newSession(workspace), { signal, takeRemote });
+				await this.select(recent ?? this.host.newSession(workspace), { signal, open: takeRemote });
 			});
 		} catch (error) {
 			// 首次从工作区列表进入时尚未选择会话。复用这次失败，不再尝试第二次远程连接。
 			if (existing || !(error instanceof RemoteConnectionError)) throw error;
 			const [file] = await readSessionPaths(input);
 			if (!file) throw error;
-			const session = await this.host.openFile(file);
-			signal.throwIfAborted();
-			session.rememberOffline(error.message);
-			await this.select(session, { signal });
+			const session = await this.host.openFile(file, signal);
+			await this.select(session, { signal, open: error });
 		}
 	}
 	private recentSession(cwd: string) {

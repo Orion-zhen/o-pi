@@ -7,7 +7,7 @@ import type { Worktree } from "../harness/workspace/worktree.ts";
 import { availableRemoteProtocols } from "../harness/workspace/remote/connections/registry.ts";
 import { isRemoteLocation } from "../harness/workspace/remote/connections/target.ts";
 import { createWorkspaceManager, openHistoryManager, type WorkspaceLocation } from "../harness/session/history/location.ts";
-import { withInitialSession } from "./startup.ts";
+import { withWorkspaceLocation } from "./workspace/open.ts";
 import type { Attention } from "../harness/integrations/attention.ts";
 import { piUpdateNotice } from "../harness/integrations/pi-update.ts";
 import { existsSync } from "node:fs";
@@ -26,15 +26,13 @@ import { readWorkspaceGit } from "./workspace/workspace-git.ts";
 import type { WorkspaceGit } from "../protocol/workspace.ts";
 import { readGuiConfig, readGuiDefaults } from "./config/preferences.ts";
 
-type Removal =
-	| { kind: "workspace"; indexed: Set<string> }
-	| { kind: "files"; navigation: Promise<void>[]; verify: (() => Promise<void>) | undefined };
+type Removal = { workspace: string } | { files: string[]; verify?(): Promise<void> };
 
 /** 共享服务与会话目录。执行资源的准入和收尾由逻辑会话管理。 */
 export class AppHost {
 	readonly sessions = new Map<string, HostSession>();
 	readonly clients = new Set<AppClient>();
-	private projectTrust = new Map<string, boolean>();
+	readonly projectTrust = new Map<string, boolean>();
 	private lifetime = new AbortController();
 	readonly signal = this.lifetime.signal;
 	private pendingGit = new Map<string, Promise<WorkspaceGit | null>>();
@@ -51,7 +49,7 @@ export class AppHost {
 	private startupError: string | null = null;
 	private pendingPiUpdate: string | undefined;
 	workspaceRoot = "";
-	get localRoot() { return isRemoteLocation(this.workspaceRoot) || !this.workspaceRoot ? process.cwd() : this.workspaceRoot; }
+	get localRoot() { return isRemoteLocation(this.workspaceRoot) ? process.cwd() : this.workspaceRoot; }
 	initial: HostSession | undefined;
 	private tasks = new Set<Promise<unknown>>();
 	private readonly historyQueue = pLimit(1);
@@ -59,13 +57,12 @@ export class AppHost {
 	private get closed() { return this.signal.aborted; }
 	private activityPending = false;
 	private timer: ReturnType<typeof setTimeout> | undefined;
-	private deleting = new Set<string>();
-	private removingWorkspace: string | undefined;
+	private deletion: { files: Set<string>; workspace: string | undefined } | undefined;
 	private cache = readGuiDefaults().session_cache;
 
 	constructor(readonly exportHtml?: (manager: SessionManager, state: Pick<AgentState, "systemPrompt" | "tools">) => Promise<string>) {}
 
-	private notifyAttention(value: Attention): void {
+	notifyAttention(value: Attention): void {
 		if (this.closed || process.env.OPI_NO_NOTIFICATIONS === "1") return;
 		const foreground = [...this.clients].filter((client) => client.focused);
 		if (foreground.length) {
@@ -102,11 +99,11 @@ export class AppHost {
 		const config = await (startupConfig ?? readGuiConfig());
 		this.signal.throwIfAborted();
 		this.applyGuiConfig(config);
-		await withInitialSession(cwd, this.signal, async (manager, takeRemote) => {
-			const session = this.register(manager, { type: "session_start", reason: "startup" });
+		await withWorkspaceLocation(cwd, process.cwd(), this.signal, "create", async (workspace, takeRemote) => {
+			const session = this.register(createWorkspaceManager(workspace), { type: "session_start", reason: "startup" });
 			// 启动期间连接的页面也需要收到项目信任等交互。
 			if (!this.initial) this.initial = session;
-			for (const client of this.clients) if (!client.selected) void client.select(session, { takeRemote }).catch(error => client.reportError(error));
+			for (const client of this.clients) if (!client.selected) void client.select(session, { open: takeRemote }).catch(error => client.reportError(error));
 			try { await session.load(undefined, takeRemote); }
 			catch (error) { if (this.initial === session) this.initial = undefined; throw error; }
 			this.acceptInitial(session);
@@ -179,8 +176,9 @@ export class AppHost {
 	private get activity() {
 		return [...this.sessions.values()].filter((session) => !session.pending).map((session) => session.activity);
 	}
-	private activityChanged(): void {
+	activityChanged(): void {
 		if (this.closed || this.activityPending) return;
+		this.scheduleCollection();
 		this.activityPending = true;
 		queueMicrotask(() => {
 			this.activityPending = false;
@@ -192,16 +190,8 @@ export class AppHost {
 	}
 	register(manager: SessionManager, event: SessionStartEvent = { type: "session_start", reason: "resume" }): HostSession {
 		if (this.closed) throw new Error("宿主已关闭。");
-		const existing = this.sessions.get(manager.getSessionId());
-		if (existing) {
-			if (existing.file !== manager.getSessionFile()) throw new Error("会话标识重复，请导入为新会话。");
-			return existing;
-		}
-		const session = new HostSession(manager, this.projectTrust, event,
-			(changed) => {
-				if (changed) this.activityChanged();
-				this.scheduleCollection();
-			}, () => this.catalog.schedule(), (value) => this.notifyAttention(value));
+		if (this.sessions.has(manager.getSessionId())) throw new Error("会话标识重复，请导入为新会话。");
+		const session = new HostSession(this, manager, event);
 		this.assertWorkspaceOpen(session.cwd);
 		this.sessions.set(session.id, session);
 		this.activityChanged();
@@ -213,20 +203,19 @@ export class AppHost {
 	private registeredSession(file: string) {
 		return this.sessions.values().find(session => session.file === file);
 	}
-	async openFile(file: string): Promise<HostSession> {
+	isDeleting(file: string): boolean { return this.deletion?.files.has(file) === true; }
+	async openFile(file: string, signal = this.signal): Promise<HostSession> {
 		file = path.resolve(file);
-		const current = () => {
-			this.signal.throwIfAborted();
-			if (this.deleting.has(file)) throw new Error("会话正在删除。");
-			return this.registeredSession(file);
-		};
-		const existing = current();
+		const existing = this.registeredSession(file);
 		if (existing) return existing;
-		if (!(await stat(file)).isFile()) throw new Error("会话路径不是文件。");
-		// 读取期间，其他客户端可能已打开或开始删除同一会话。
-		return current() ?? this.register(openHistoryManager(file));
+		const info = await stat(file);
+		// 只为仍有效的请求读取历史。等待期间其他客户端可能已打开或预留了同一文件。
+		signal.throwIfAborted();
+		if (!info.isFile()) throw new Error("会话路径不是文件。");
+		if (this.isDeleting(file)) throw new Error("会话正在删除。");
+		return this.registeredSession(file) ?? this.register(openHistoryManager(file));
 	}
-	private scheduleCollection(): void {
+	scheduleCollection(): void {
 		if (this.closed || this.timer) return;
 		this.timer = setTimeout(() => {
 			this.timer = undefined;
@@ -261,7 +250,7 @@ export class AppHost {
 		});
 	}
 	private assertWorkspaceOpen(cwd: string) {
-		if (cwd === this.removingWorkspace) throw new Error("工作区正在移除。");
+		if (cwd === this.deletion?.workspace) throw new Error("工作区正在移除。");
 	}
 	copySession(copy: { cwd: string; write(): SessionManager }, signal: AbortSignal) {
 		this.assertWorkspaceOpen(copy.cwd);
@@ -280,25 +269,58 @@ export class AppHost {
 	private assertRemovable(cwd: string) {
 		if (this.protectedWorkspaces().has(cwd)) throw new Error("不能移除启动目录、当前工作区或有任务的工作区。");
 	}
-	async removeWorkspace(cwd: string): Promise<void> {
-		this.assertRemovable(cwd);
-		await this.changeHistory(async () => {
-			const indexed = await readSessionPaths(cwd);
-			// 扫描期间其他客户端可能切换工作区。复核后同步预留全部会话，直到删除结束。
-			this.assertRemovable(cwd);
-			const files = new Set(indexed);
-			for (const session of this.sessions.values()) if (session.cwd === cwd) files.add(session.file);
+	private async reserveDeletion(target: Removal) {
+		let files: Set<string>;
+		let indexed: Set<string> | undefined;
+		if ("files" in target) files = new Set(target.files.map(file => path.resolve(file)));
+		else {
+			indexed = await readSessionPaths(target.workspace);
+			// 扫描期间其他客户端可能切换工作区，复核后同步预留。
+			this.assertRemovable(target.workspace);
+			files = new Set(indexed);
+			for (const session of this.sessions.values()) if (session.cwd === target.workspace) files.add(session.file);
 			if (!files.size) throw new Error("工作区已不在列表中。");
-			this.removingWorkspace = cwd;
-			try { await this.removeFiles(files, { kind: "workspace", indexed }); }
-			finally { this.removingWorkspace = undefined; }
-		});
+		}
+		const affected = [...this.sessions.values()].filter(session => files.has(session.file));
+		for (const session of affected) session.assertCanDelete();
+		this.deletion = { files, workspace: "workspace" in target ? target.workspace : undefined };
+		return { files, affected, indexed };
 	}
-	async remove(files: string[], verify?: () => Promise<void>): Promise<void> {
-		const navigation: Promise<void>[] = [];
-		const normalized = new Set(files.map(file => path.resolve(file)));
-		try { await this.changeHistory(() => this.removeFiles(normalized, { kind: "files", navigation, verify })); }
-		finally { await Promise.all(navigation); }
+	async remove(target: Removal): Promise<void> {
+		if ("workspace" in target) this.assertRemovable(target.workspace);
+		let navigation: Promise<void[]> | undefined;
+		const commit = async () => {
+			const { files, affected, indexed } = await this.reserveDeletion(target);
+			const removed = new Set<string>();
+			try {
+				const registered = new Set(affected.map(session => session.file));
+				const plan = await prepareSessionDeletion([...files], registered, indexed ?? await readSessionPaths());
+				await plan.verify();
+				if ("files" in target) await target.verify?.();
+				for (const session of affected) await session.unload();
+				await plan.remove(file => removed.add(file));
+			} finally {
+				if (removed.size) navigation = this.unregister(affected.filter(session => removed.has(session.file)), [...removed]);
+				await this.catalog.refresh();
+			}
+		};
+		try {
+			await this.changeHistory(() => commit().finally(() => { this.deletion = undefined; }));
+		} finally {
+			// 替代会话可能等待用户答复，不占用历史写入队列。
+			await navigation;
+		}
+	}
+	async discardDraft(draft: HostSession, next: HostSession): Promise<void> {
+		if (!draft.canDiscard) return;
+		if (this.initial === draft) this.initial = next;
+		await Promise.all([this.unregister([draft], [draft.file]), draft.unload()]);
+	}
+	private unregister(sessions: HostSession[], paths: string[]) {
+		for (const session of sessions) this.sessions.delete(session.id);
+		this.emit({ type: "sessionsDeleted", ids: sessions.map(session => session.id), paths });
+		this.activityChanged();
+		return Promise.all(sessions.map(session => this.replaceDeleted(session).catch(error => this.reportError(error))));
 	}
 	private async replaceDeleted(session: HostSession): Promise<void> {
 		const viewers = [...this.clients].filter(client => client.selected === session);
@@ -312,40 +334,13 @@ export class AppHost {
 			client.reportError(`打开替代会话失败：${error instanceof Error ? error.message : String(error)}`);
 		})));
 	}
-	private async removeFiles(files: Set<string>, target: Removal) {
-		const affected = [...this.sessions.values()].filter(session => files.has(session.file));
-		try {
-			for (const session of affected) session.reserveDeletion();
-			for (const file of files) this.deleting.add(file);
-			const indexed = target.kind === "workspace" ? target.indexed : await readSessionPaths();
-			const plan = await prepareSessionDeletion([...files], new Set(affected.map(session => session.file)), indexed);
-			await plan.verify();
-			if (target.kind === "files") await target.verify?.();
-			for (const session of affected) await session.prepareDeletion();
-			const removed = new Set<string>();
-			try { await plan.remove((file) => removed.add(file)); }
-			finally {
-				const deleted = affected.filter((session) => removed.has(session.file));
-				for (const session of deleted) { session.deleted(); this.sessions.delete(session.id); }
-				if (removed.size) this.emit({ type: "sessionsDeleted", ids: deleted.map((session) => session.id), paths: [...removed] });
-				this.activityChanged();
-				if (target.kind === "files") {
-					for (const session of deleted) target.navigation.push(this.replaceDeleted(session).catch(error => this.reportError(error)));
-				}
-			}
-		} finally {
-			for (const file of files) this.deleting.delete(file);
-			for (const session of affected) session.cancelDeletion();
-			await this.catalog.refresh();
-		}
-	}
 	async dispose(): Promise<void> {
 		if (this.closed) return;
 		this.lifetime.abort();
 		const catalogClosed = this.catalog.dispose();
 		clearTimeout(this.timer);
 		for (const client of [...this.clients]) client.close();
-		const results = await Promise.allSettled([...this.sessions.values()].map((session) => session.close(this.signal.reason)));
+		const results = await Promise.allSettled([...this.sessions.values()].map((session) => session.unload(this.signal.reason)));
 		await Promise.allSettled(this.tasks);
 		results.push(...await Promise.allSettled([catalogClosed, lspManager.reload()]));
 		this.sessions.clear();

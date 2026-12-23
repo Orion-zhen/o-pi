@@ -4,6 +4,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
+import { CODEX_SPEED_ENTRY } from "../../../src/harness/models/codex-speed/state.ts";
 import { appendPiReplacement } from "../../helpers/session-manager.ts";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { startModelServer } from "../../helpers/model-server.ts";
@@ -202,7 +203,7 @@ it("压缩保存 system、用量和保留区间，重开只向模型发送摘要
 	await send("KEPT_QUESTION_123456789");
 	const file = sessionFile(client);
 	const prefix = await readFile(file, "utf8");
-	await dispatch({ action: "compact", instructions: "KEEP_FOCUS" });
+	await send("/compact KEEP_FOCUS");
 	const summaryRequest = JSON.stringify(lastRequest());
 	for (const value of ["FIRST_TO_SUMMARIZE", "VISIBLE_SHELL", "KEEP_FOCUS"]) expect(summaryRequest).toContain(value);
 	for (const value of ["HIDDEN_SHELL", "KEPT_QUESTION"]) expect(summaryRequest).not.toContain(value);
@@ -226,7 +227,7 @@ it("压缩保存 system、用量和保留区间，重开只向模型发送摘要
 	await client.host.dispose();
 	appendPiReplacement(SessionManager.open(file), kept.id, "EDITED_QUESTION");
 	await start(file);
-	await dispatch({ action: "compact", instructions: "" });
+	await send("/compact");
 	const update = lastMessages();
 	expect(update).toContain("<previous-summary>");
 	expect(update).toContain("EDITED_QUESTION");
@@ -236,6 +237,31 @@ it("压缩保存 system、用量和保留区间，重开只向模型发送摘要
 	expect(next.match(/<summary>/g)).toHaveLength(1);
 	expect(next).toContain("AFTER_COMPACTION");
 	expect(next).not.toContain("EDITED_QUESTION");
+});
+
+it("新建继承当前模型偏好，分支沿用起点的偏好并回填用户原文", async () => {
+	await writeModel(agent, server.url, "openai", { models: [{ id: "fixture", reasoning: true }] });
+	const project = join(cwd, "project");
+	await mkdir(project);
+	const history = SessionManager.create(project);
+	history.appendModelChange("openai", "fixture");
+	history.appendThinkingLevelChange("low");
+	history.appendCustomEntry(CODEX_SPEED_ENTRY, "fast");
+	const first = history.appendMessage({ role: "user", timestamp: 1, content: "旧问题" });
+	const second = history.appendMessage({ role: "user", timestamp: 2, content: [{ type: "text", text: "原文" }] });
+	appendPiReplacement(history, second.id, "替换内容");
+	const path = history.getSessionFile();
+	await start(path);
+	await dispatch({ action: "thinking", level: "high" });
+	await dispatch({ action: "codexSpeed", speed: "ultrafast" });
+	await dispatch({ action: "new" });
+	expect(snapshot()).toMatchObject({ model: { provider: "openai", id: "fixture" }, thinking: "high", codexSpeed: "ultrafast", messages: [] });
+	await client.dispatch({ action: "openSession", path }, null);
+	const edits: string[] = [];
+	client.subscribe(event => { if (event.type === "editor") edits.push(event.text); });
+	await dispatch({ action: "fork", entryId: second.id });
+	expect(snapshot()).toMatchObject({ thinking: "low", codexSpeed: "fast", messages: [first.message] });
+	expect(edits).toEqual(["原文"]);
 });
 
 it("分支摘要预留量耗尽模型窗口时不发送请求，保留原分支", async () => {
@@ -446,10 +472,10 @@ it("手动压缩耗尽重试次数后清理状态，允许再次压缩", async (
 	vi.mocked(globalThis.fetch).mockResolvedValueOnce(overloaded());
 	const states: ReturnType<typeof snapshot>["compacting"][] = [];
 	client.subscribe(event => { if (event.type === "snapshot" && event.value) states.push(event.value.compacting); });
-	await expect(dispatch({ action: "compact", instructions: "" })).rejects.toThrow("overloaded");
+	await expect(send("/compact")).rejects.toThrow("overloaded");
 	expect(states).toContainEqual({ kind: "compaction", retry: { attempt: 1, maxAttempts: 1, retryAt: expect.any(Number) } });
 	expect(snapshot().compacting).toBe(false);
-	await dispatch({ action: "compact", instructions: "" });
+	await send("/compact");
 	expect(snapshot().compacting).toBe(false);
 });
 

@@ -18,13 +18,13 @@ beforeEach(() => {
 });
 afterEach(async () => { await client.host.dispose(); });
 
+const valid = "Host dev\n    Port 2222\n";
 const load = () => client.query({ query: "sshConfig" }, null);
 const save = (original: string | null, content: string) => client.dispatch({ action: "saveSshConfig", original, content }, null);
 
 it("首次保存创建 SSH 配置，OpenSSH 拒绝无效编辑时保留原文件", async () => {
 	const original = await load();
 	expect(original).toBeNull();
-	const valid = "Host dev\n    Port 2222\n";
 	await save(original, valid);
 	if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
 
@@ -36,7 +36,7 @@ it("首次保存创建 SSH 配置，OpenSSH 拒绝无效编辑时保留原文件
 
 it("保存时拒绝覆盖用户在外部编辑的 SSH 配置", async () => {
 	await mkdir(path.dirname(file));
-	await writeFile(file, "Host dev\n    Port 2222\n");
+	await writeFile(file, valid);
 	const original = await load();
 	const external = `# 外部修改\n${original}`;
 	await writeFile(file, external);
@@ -49,18 +49,18 @@ it("SSH 配置缺失与空文件是不同版本", async () => {
 	const missing = await load();
 	await mkdir(path.dirname(file));
 	await writeFile(file, "");
-	await expect(save(missing, "# new")).rejects.toThrow("已被修改");
+	await expect(save(missing, valid)).rejects.toThrow("已被修改");
 	const empty = await load();
 	expect(empty).toBe("");
 	await rename(file, path.join(home.path, "moved"));
-	await expect(save(empty, "# new")).rejects.toThrow("已被修改");
+	await expect(save(empty, valid)).rejects.toThrow("已被修改");
 	expect(await load()).toBeNull();
 });
 
 it.skipIf(process.platform === "win32")("不通过 SSH 配置的符号链接读取或修改其他文件", async () => {
 	await mkdir(path.dirname(file));
 	const target = path.join(home.path, "ssh-config");
-	await writeFile(file, "Host dev\n    Port 2222\n");
+	await writeFile(file, valid);
 	const original = await load();
 	await rename(file, target);
 	await symlink(target, file);

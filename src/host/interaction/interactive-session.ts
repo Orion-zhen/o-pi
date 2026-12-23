@@ -1,4 +1,5 @@
-import type { SessionQuery, ClientQueryResults } from "../../protocol/queries.ts";
+import assert from "node:assert/strict";
+import type { InteractiveQuery, ClientQueryResults } from "../../protocol/queries.ts";
 import { ModelServices } from "./model-catalog.ts";
 import { setCodexSpeed } from "../../harness/models/codex-speed/state.ts";
 import { serializeSessionBranch } from "../../harness/session/history/export.ts";
@@ -61,19 +62,20 @@ interface InteractiveOptions {
 	takeRemote?: TakeRemoteWorkspace | undefined;
 }
 
-type InteractiveQuery = Extract<SessionQuery, { query: "modelServiceProtocols" | "modelServiceCatalog" | "complete" | "settingsFile" | "lastReply" | "systemPrompt" | "usage" | "export" }>;
+type SessionChange = { kind: "session" | "resume" } | {
+	kind: "reload";
+	tools: ReturnType<WorkspaceSession["selection"]["snapshot"]>;
+	task: ReturnType<WorkspaceRuntime["reload"]>;
+};
 
 /** 每个交互会话独占一个工作区会话，统一处理输入、命令、查询和取消。 */
 export class InteractiveSession {
 	readonly models: InteractiveModels;
 	readonly input: InteractiveInput;
+	private readonly title;
 	private usage: InteractiveUsage;
 	private tasks = new Set<Promise<unknown>>();
-	private changing: "session" | "resume" | undefined;
-	private reloading: {
-		tools: ReturnType<WorkspaceSession["selection"]["snapshot"]>;
-		task: ReturnType<WorkspaceRuntime["reload"]>;
-	} | undefined;
+	private changing: SessionChange | undefined;
 
 	private constructor(
 		readonly runtime: WorkspaceRuntime,
@@ -83,6 +85,8 @@ export class InteractiveSession {
 		readonly modelServices: ModelServices,
 		cachedScope: string[] | undefined,
 	) {
+		assert(runtime.session.title);
+		this.title = runtime.session.title;
 		this.models = new InteractiveModels(runtime, cachedScope, lifetime.signal, handlers.changed, handlers.auth);
 		this.input = new InteractiveInput(runtime.session, remote, handlers);
 		this.usage = new InteractiveUsage(runtime.session);
@@ -92,10 +96,11 @@ export class InteractiveSession {
 		const { lifetime, event, trust, cachedScope, target } = options;
 		const { signal } = lifetime;
 		const { ui, auth } = handlers;
-		const remote = options.takeRemote?.() ?? (target && await connectWorkspace(target, lifetime.commandSignal));
-		const modelServices = new ModelServices();
+		let remote: RemoteWorkspace | undefined;
 		let runtime: WorkspaceRuntime | undefined;
 		try {
+			remote = options.takeRemote?.() ?? (target && await connectWorkspace(target, lifetime.commandSignal));
+			const modelServices = new ModelServices();
 			if (remote && remote.root !== target?.path) throw new Error("远程工作区路径已变化，请重新连接。");
 			runtime = await openWorkspaceSession(manager, {
 				remote, signal, event, trust, cachedScope,
@@ -124,13 +129,13 @@ export class InteractiveSession {
 	}
 
 	private get commandSignal() { return this.lifetime.commandSignal; }
-	get running() { return this.changing === "resume" || !this.runtime.session.isIdle || this.runtime.session.bash.isBashRunning || this.input.running; }
+	get running() { return this.changing?.kind === "resume" || !this.runtime.session.isIdle || this.input.running; }
 	get idle() { return !this.running && !this.models.loginType; }
 	get isChanging() { return this.changing !== undefined; }
 	get canChange() { return !this.changing && this.idle; }
 	get canRelease() { return this.canChange && this.tasks.size === 0 && !this.runtime.session.agent.hasQueuedMessages(); }
 	get canSubmit() { return !this.changing && !this.runtime.session.suspension.requested && !this.remote?.disconnected(); }
-	get tools() { return this.reloading?.tools ?? this.runtime.session.selection.snapshot(); }
+	get tools() { return this.changing?.kind === "reload" ? this.changing.tools : this.runtime.session.selection.snapshot(); }
 	get commands() { return listCommands(this.runtime.session); }
 
 	private track<T>(task: Promise<T>): Promise<T> {
@@ -140,13 +145,11 @@ export class InteractiveSession {
 
 	generateTitle() {
 		this.assertAvailable();
-		const title = this.runtime.session.title;
-		if (!title) throw new Error("Auto-title configuration is unavailable.");
-		return this.track(title.generateNow());
+		return this.track(this.title.generateNow());
 	}
 
 	private assertAvailable(allowChanging = false) {
-		if (this.lifetime.signal.aborted) throw new Error("会话实例已释放。");
+		this.lifetime.signal.throwIfAborted();
 		if (!allowChanging && this.changing) throw new Error("正在处理会话操作，请稍后再试。");
 	}
 
@@ -194,9 +197,6 @@ export class InteractiveSession {
 			case "login": return this.models.login(action.provider, action.type);
 			case "logout": return this.models.logout(action.provider);
 			case "consumeCodexCredit": return this.usage.consume(action, this.commandSignal);
-			case "compact":
-				try { await session.recovery.compact(action.instructions || undefined); } finally { this.handlers.changed(); }
-				return;
 		}
 		const reload = action.action === "reload" || action.action === "saveSettingsFile";
 		if (reload) {
@@ -211,7 +211,7 @@ export class InteractiveSession {
 		if (!this.idle) throw new Error("请等待当前操作结束。");
 		const signal = this.commandSignal;
 		let task: Promise<void>;
-		this.changing = "resume";
+		this.changing = { kind: "resume" };
 		try {
 			this.handlers.changed();
 			await this.input.checkWorkspace(signal);
@@ -235,7 +235,6 @@ export class InteractiveSession {
 		this.input.clearQueue(true);
 		this.lifetime.cancel();
 		this.cancelLogin();
-		session.bash.abortBash();
 		await session.abort();
 		this.handlers.changed();
 	}
@@ -243,7 +242,7 @@ export class InteractiveSession {
 	async change<T>(operation: () => Promise<T>, allowRunning = false): Promise<T> {
 		this.lifetime.signal.throwIfAborted();
 		if (this.changing || !allowRunning && !this.idle) throw new Error("请先停止或等待当前操作结束。");
-		this.changing = "session";
+		this.changing = { kind: "session" };
 		this.handlers.changed();
 		try { return await operation(); } finally { this.changing = undefined; this.handlers.changed(); }
 	}
@@ -254,12 +253,10 @@ export class InteractiveSession {
 		// 重载期间仍可读取最后一次完整的工具选择。
 		const tools = this.runtime.session.selection.snapshot();
 		const task = this.runtime.reload(signal);
-		this.reloading = { tools, task };
-		try {
-			const scope = await task;
-			signal.throwIfAborted();
-			this.models.updateScope(scope);
-		} finally { this.reloading = undefined; }
+		this.changing = { kind: "reload", tools, task };
+		const scope = await task;
+		signal.throwIfAborted();
+		this.models.updateScope(scope);
 	}
 
 	private async mutate(action: SessionMutation) {
@@ -297,9 +294,8 @@ export class InteractiveSession {
 	async dispose() {
 		this.lifetime.close();
 		this.cancelLogin();
-		this.runtime.session.bash.abortBash();
-		// 重载会重新打开 MCP 和工具，等它结算后再关闭这些资源。
-		if (this.reloading) await Promise.allSettled([this.reloading.task]);
+		// 重载会重新打开 MCP 和工具，等重载结束后再关闭这些资源。
+		if (this.changing?.kind === "reload") await Promise.allSettled([this.changing.task]);
 		// 等待在途命令、工具和历史写入结束后才释放远端连接。
 		try { await Promise.all([this.runtime.dispose(), Promise.allSettled(this.tasks)]); }
 		finally {

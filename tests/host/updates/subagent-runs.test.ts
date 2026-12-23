@@ -2,7 +2,6 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { localSessionStorageKey } from "../../../src/harness/platform/storage/agent-paths.ts";
-import { prepareRemoteSessionDir, remoteSessionStorageKey } from "../../../src/harness/workspace/remote/session-state/directory.ts";
 import { subagentSessionFile } from "../../../src/harness/tools/subagent/session-file.ts";
 import { SubagentRuns } from "../../../src/host/updates/subagent-runs.ts";
 import { TranscriptHistory } from "../../../src/host/history/projection.ts";
@@ -13,34 +12,13 @@ import { assistant, shell } from "../../helpers/transcript-fixtures.ts";
 
 const temp = useTempDir("opi-child-history-");
 preserveEnv("PI_CODING_AGENT_DIR");
-it("本地和 SSH 工作区可回放子会话，历史列表只列父会话", async () => {
-	const agentDir = process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
-	const local = SessionManager.create(temp.path);
-	local.appendMessage({ role: "user", content: "检查项目", timestamp: 1 });
-	const target = { protocol: "ssh", authority: "host", path: "/src/project" } as const;
-	const remote = await prepareRemoteSessionDir(agentDir, target);
-	for (const [cwd, storageKey, workspace] of [
-		[temp.path, () => localSessionStorageKey(temp.path), path.basename(local.getSessionDir())],
-		[remote, () => remoteSessionStorageKey(target), path.join("ssh-workspaces", "host", "--src-project--")],
-	] as const) {
-		const runId = "same-run";
-		const file = subagentSessionFile(storageKey(), runId);
-		expect(file).toBe(path.join(agentDir, "subagent-runs", workspace, `${runId}.jsonl`));
-		const manager = SessionManager.open(file, path.dirname(file), cwd);
-		manager.appendMessage({ role: "user", content: "检查项目", timestamp: 2 });
-		const reader = new SubagentRuns(storageKey, new AttachmentStore());
-		expect(reader.read(runId, 0)).toMatchObject({ messages: [{ role: "user", content: "检查项目" }], live: false });
-	}
-	const reader = new SubagentRuns(() => localSessionStorageKey(temp.path), new AttachmentStore());
-	expect(() => reader.read("../ssh-run", 0)).toThrow("Invalid subagent run ID");
-	expect((await readSessionIndex()).map(entry => entry.path)).toEqual([local.getSessionFile()]);
-});
 
 it("子会话中途关闭释放未完成的工具进度", () => {
 	const payloads = new AttachmentStore();
 	const reader = new SubagentRuns(() => localSessionStorageKey(temp.path), payloads);
 	const run = reader.observe("live");
 	const tool = { toolCallId: shell.id, toolName: shell.name, args: shell.arguments };
+	run.event({ type: "message_start", message: assistant([], "pending") });
 	run.event({ type: "message_end", message: assistant([shell]) });
 	run.event({ type: "tool_execution_start", ...tool });
 	run.event({ type: "tool_execution_update", ...tool, partialResult: { content: [{ type: "text", text: "x".repeat(70_000) }] } });
@@ -58,6 +36,7 @@ it("子会话脚本结束时，嵌套记录只带回有展示结果的调用", (
 	const read = { path: "sample.ts" };
 	const edit = { ...read, edits: [{ old: "old", new: "new", replace_all: true }] };
 	const args = { code: `await tools.read(${JSON.stringify(read)}); await tools.edit(${JSON.stringify(edit)});` };
+	run.event({ type: "message_start", message: assistant([], "pending") });
 	run.event({ type: "message_end", message: assistant([{ type: "toolCall", id: root.toolCallId, name: root.toolName, arguments: args }]) });
 	run.event({ type: "tool_execution_start", ...root, args });
 	const calls = [
@@ -84,21 +63,32 @@ it("子会话脚本结束时，嵌套记录只带回有展示结果的调用", (
 	run.close();
 });
 
-it("重开父会话时只发送子任务摘要和回放入口，不重复传输模型正文", () => {
-	const manager = SessionManager.create(temp.path, temp.path);
-	const args = { agent: "scout", task: "检查项目" };
-	manager.appendMessage(assistant([{ type: "toolCall", id: "call", name: "subagent", arguments: args }]));
+it("历史列表只显示父会话，重开后通过摘要卡片读取子会话正文", async () => {
+	process.env.PI_CODING_AGENT_DIR = path.join(temp.path, "agent");
+	const storageKey = () => localSessionStorageKey(temp.path);
+	const sessionFile = subagentSessionFile(storageKey(), "child");
+	const task = "检查项目";
 	const text = "检查结果\n".repeat(16_000);
-	const details = { ...args, runId: "child", warnings: [], durationMs: 20, status: "completed", exitCode: 0,
-		sessionFile: "child.jsonl", output: text, stderr: "private log" };
+	const child = SessionManager.open(sessionFile, path.dirname(sessionFile), temp.path);
+	child.appendMessage({ role: "user", content: task, timestamp: 1 });
+	child.appendMessage(assistant([{ type: "text", text }], "stop"));
+	const manager = SessionManager.create(temp.path);
+	manager.appendMessage(assistant([{ type: "toolCall", id: "call", name: "subagent", arguments: { profile: "scout", task } }]));
+	const details = { agent: "scout", task, runId: "child", warnings: [], durationMs: 20, status: "completed", exitCode: 0,
+		sessionFile, output: text, stderr: "private log" };
 	manager.appendMessage({ role: "toolResult", toolName: "subagent", toolCallId: "call", timestamp: 101, content: [{ type: "text", text }], details, isError: false });
 	const file = manager.getSessionFile();
-	const result = new TranscriptHistory(new AttachmentStore()).project(SessionManager.open(file)).entries.at(-1)?.messages[0];
+	expect((await readSessionIndex()).map(entry => entry.path)).toEqual([file]);
+	const payloads = new AttachmentStore();
+	const result = new TranscriptHistory(payloads).project(SessionManager.open(file)).entries.at(-1)?.messages[0];
 	if (result?.role !== "toolResult") throw new Error("缺少子代理结果");
 	expect(result.output.fullId).toBeUndefined();
-	expect(result.output.preview).toMatchObject({ view: "subagent", content: [], error: "", details: {
-		status: "completed", runId: "child", task: args.task, output: text.slice(0, 320),
-	} });
-	expect(result.output.preview.details).not.toHaveProperty("stderr");
-	expect(result.output.preview.details).not.toHaveProperty("sessionFile");
+	const { preview } = result.output;
+	if (preview.view !== "subagent" || !preview.details.runId) throw new Error("缺少子会话回放入口");
+	expect(preview).toMatchObject({ content: [], details: { status: "completed", task, output: text.slice(0, 320) } });
+	expect(preview.details).not.toHaveProperty("stderr");
+	expect(preview.details).not.toHaveProperty("sessionFile");
+	const reader = new SubagentRuns(storageKey, payloads);
+	expect(reader.read(preview.details.runId, 0).messages.at(-1)).toMatchObject({ content: [{ text }] });
+	expect(() => reader.read("../ssh-run", 0)).toThrow("Invalid subagent run ID");
 });

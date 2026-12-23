@@ -13,29 +13,15 @@ import { assistant } from "../../helpers/transcript-fixtures.ts";
 const temp = useTempDir("opi-nested-mutations-");
 preserveEnv("PI_CODING_AGENT_DIR");
 const diff = "-1 old\n+1 new";
-const parent = assistant([{ type: "toolCall", id: "code", name: "codemode", arguments: { code: "await tools.edit(...)" } }]);
+const edit = { path: "a.ts", edits: [{ old: "old", new: "new" }] };
+const parent = assistant([{ type: "toolCall", id: "code", name: "codemode", arguments: { code: `await tools.edit(${JSON.stringify(edit)});` } }]);
 
-function appendResult(manager: SessionManager, name = "edit") {
+function appendResult(manager: SessionManager) {
 	return manager.appendMessage({
 		role: "toolResult", toolCallId: "code", toolName: "codemode", content: [], isError: false, timestamp: 101,
-		nestedCalls: { complete: true, calls: [{ id: "code/1", name, status: "ok", arguments: { path: "a.ts" } }] },
+		nestedCalls: { complete: true, calls: [{ id: "code/1", name: "edit", status: "ok", arguments: edit }] },
 	}).id;
 }
-
-it.each(["edit", "write"])("%s 的真实 diff 落盘恢复，不进入模型上下文", (name) => {
-	const manager = SessionManager.create(temp.path, temp.path);
-	manager.appendMessage(parent);
-	const data = nestedMutation("code/1", name, { content: [], details: { diff } });
-	expect(data).toBeDefined();
-	manager.appendCustomEntry(NESTED_MUTATION_ENTRY, data);
-	appendResult(manager, name);
-	const file = manager.getSessionFile();
-	const restored = SessionManager.open(file);
-	const history = new TranscriptHistory(new AttachmentStore()).project(restored);
-	const result = history.entries.flatMap((entry) => entry.messages).find((message) => message.role === "toolResult");
-	expect(result).toMatchObject({ nestedCalls: { calls: [{ output: { preview: { details: { diff } } } }] } });
-	expect(JSON.stringify(restored.buildSessionProjection().messages)).not.toContain(diff);
-});
 
 it("切换分支不会把另一分支的同名调用 diff 带入结果", () => {
 	const manager = SessionManager.create(temp.path, temp.path);
@@ -66,17 +52,19 @@ it("子会话回放可查看脚本编辑产生的 diff", () => {
 	] } });
 });
 
-it("大 diff 使用既有载荷引用，不塞入历史快照", () => {
+it("重开后可按引用查看大 diff，不将差异写入快照或模型上下文", () => {
 	const manager = SessionManager.create(temp.path, temp.path);
 	manager.appendMessage(parent);
 	const large = "+ inserted line\n".repeat(10_000);
-	manager.appendCustomEntry(NESTED_MUTATION_ENTRY, nestedMutation("code/1", "write", { content: [], details: { diff: large } }));
-	appendResult(manager, "write");
+	manager.appendCustomEntry(NESTED_MUTATION_ENTRY, nestedMutation("code/1", "edit", { content: [], details: { diff: large } }));
+	appendResult(manager);
+	const restored = SessionManager.open(manager.getSessionFile());
 	const payloads = new AttachmentStore();
-	const history = new TranscriptHistory(payloads).project(manager);
+	const history = new TranscriptHistory(payloads).project(restored);
 	const result = history.entries.flatMap((entry) => entry.messages).find((message) => message.role === "toolResult");
 	const output = result?.role === "toolResult" ? result.nestedCalls?.calls[0]?.output : undefined;
 	if (!output?.fullId) throw new Error("缺少大 diff 引用");
 	expect(payloads.toolOutput(output.fullId).details).toEqual({ diff: large });
-	expect(JSON.stringify(history)).not.toContain(large);
+	expect(JSON.stringify(history)).not.toContain("inserted line");
+	expect(JSON.stringify(restored.buildSessionProjection().messages)).not.toContain("inserted line");
 });

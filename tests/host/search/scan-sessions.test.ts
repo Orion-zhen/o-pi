@@ -74,7 +74,7 @@ function trackReads() {
 describe("会话内容搜索", () => {
 	it("标题先返回，正文在同一消息内多关键词 AND，不恢复任何执行实例", async () => {
 		const title = await store("中文 SEARCH 标题");
-		const user = await store("用户记录", [message("user", "中文内容中隔着很多文字，还有 Search 关键词")]);
+		const user = await store("用户记录", [message("user", [{ type: "text", text: "中文内容" }, { text: "Search 关键词", type: "text" }])]);
 		const assistant = await store("助手记录", [message("assistant", [{ type: "text", text: "SEARCH 回复中的中文" }])]);
 		await store("跨消息", [message("user", "中文"), message("assistant", "search")]);
 		await store("另一工作区", [message("user", "中文 search")], path.join(temp.path, "other"));
@@ -123,14 +123,9 @@ describe("会话内容搜索", () => {
 		}
 	});
 
-	it("关键词可以分散在同一条消息的多个文本块，损坏记录与未完成尾行不产生结果", async () => {
-		const file = await store("多块", [message("user", [{ type: "text", text: "中文" }, { text: "测试", type: "text" }])]);
-		const broken = await store("损坏");
-		await fs.promises.appendFile(broken, JSON.stringify(message("user", "中文 测试")) + 'bad\n{"type":"message","message":{"role":"user","content":"中文 测试');
-		expect((await search("中文 测试")).map((hit) => hit.path)).toEqual([file]);
-	});
-
-	it("巨大单行的转义文本和无换行符尾行仍可搜索，损坏行不污染后续记录", async () => {
+	it("跳过损坏行和未完成尾行，仍可搜索无换行符的超长转义正文", async () => {
+		const incomplete = await store("写入中");
+		await fs.promises.appendFile(incomplete, '{"type":"message","message":{"role":"user","content":"不应命中');
 		const file = await store("长正文");
 		const content = '背景\n"引号" \\ 路径 𠮷😀 '.repeat(100_000) + "结束关键词";
 		await fs.promises.appendFile(file, JSON.stringify(message("user", "不应命中")) + "bad\r\n"
@@ -141,18 +136,7 @@ describe("会话内容搜索", () => {
 		expect(await search("不应命中")).toEqual([]);
 	});
 
-	it("不手动刷新也能搜索外部新增和改名，不返回已删除的标题命中", async () => {
-		const file = await store("旧标题");
-		await client.dispatch({ action: "sessions" }, null);
-		await fs.promises.appendFile(file, '{"type":"session_info","name":"外部改名"}\n');
-		expect((await search("外部改名")).map((hit) => hit.path)).toEqual([file]);
-		const added = await store("外部新增");
-		expect((await search("外部新增")).map((hit) => hit.path)).toEqual([added]);
-		await fs.promises.rm(file);
-		expect(await search("外部改名")).toEqual([]);
-	});
-
-	it("搜索复用列表标题，文件被替换后按新标题匹配", async () => {
+	it("搜索复用列表标题，无需手动刷新即可发现外部替换、新增、改名和删除", async () => {
 		const file = await store("原来标题", [message("user", "正文关键词")]);
 		await client.dispatch({ action: "sessions" }, null);
 		const read = vi.spyOn(fs, "createReadStream");
@@ -164,6 +148,12 @@ describe("会话内容搜索", () => {
 		await fs.promises.rename(file + ".tmp", file);
 		expect(await search("替换标题")).toMatchObject([{ path: file, source: "title" }]);
 		expect(await search("原来标题")).toEqual([]);
+		const added = await store("外部新增");
+		expect(await search("外部新增")).toMatchObject([{ path: added }]);
+		await fs.promises.appendFile(added, '{"type":"session_info","name":"外部改名"}\n');
+		expect(await search("外部改名")).toMatchObject([{ path: added }]);
+		await fs.promises.rm(added);
+		expect(await search("外部改名")).toEqual([]);
 	});
 
 	it("变更后读取失败显示错误，不返回旧目录快照", async () => {

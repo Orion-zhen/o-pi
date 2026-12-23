@@ -4,7 +4,7 @@ import { SessionManager } from "../../harness/session/history/manager.ts";
 import { readCheckpoint } from "../../harness/session/turn/pause.ts";
 import path from "node:path";
 import { statSync } from "node:fs";
-import type { ChildEvent } from "../../harness/tools/subagent/process/protocol.ts";
+import type { ObservedChildEvent } from "../../harness/tools/subagent/process/protocol.ts";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { subagentSessionFile } from "../../harness/tools/subagent/session-file.ts";
 import type { ObserveSubagent } from "../../harness/tools/subagent/types.ts";
@@ -24,12 +24,13 @@ class LiveTranscript {
 	private context: Page["context"] = null;
 	private tools: LiveTools;
 	constructor(private payloads: AttachmentStore) { this.tools = new LiveTools(payloads); }
-	accept(event: ChildEvent) {
+	accept(event: ObservedChildEvent) {
 		switch (event.type) {
 			case "context": this.context = event.context; break;
-			case "message_start": this.partial = event.message.role === "assistant" ? event.message : null; break;
+			case "message_start": this.partial = event.message; break;
 			case "message_end": {
-				this.partial = null;
+				if (event.message.role === "assistant") this.partial = null;
+				if (event.message.role === "toolResult") this.tools.bind(event.message);
 				const message = this.payloads.message(event.message);
 				if (message.role === "toolResult") {
 					if (message.nestedCalls) {
@@ -39,17 +40,14 @@ class LiveTranscript {
 						}) };
 					}
 					this.tools.settle(message.toolCallId);
-					this.payloads.releaseResult(message.toolCallId);
 				}
 				this.messages.push(message);
 				break;
 			}
 			case "tool_execution_start": case "tool_execution_update": case "tool_execution_end": this.tools.accept(event); break;
 			case "message_update": {
-				if (!this.partial) return;
 				const change = event.assistantMessageEvent;
-				const { content } = this.partial;
-				this.partial.usage = event.usage;
+				const { content } = event.message;
 				const block = streamBlock(change, content[change.contentIndex]);
 				if (block) content[change.contentIndex] = block;
 			}
@@ -62,8 +60,7 @@ class LiveTranscript {
 }
 
 export class SubagentRuns {
-	private live = new Map<string, LiveTranscript>();
-	private history = new Map<string, Page>();
+	private runs = new Map<string, LiveTranscript | Page>();
 	constructor(private sessionStorageKey: () => string, private payloads: AttachmentStore) {}
 	observe: ObserveSubagent = (id, checkpointId) => {
 		const payloads = this.payloads.child();
@@ -77,20 +74,18 @@ export class SubagentRuns {
 				run.messages.push(...projectBranchMessages(branch, payloads));
 			}
 		}
-		this.history.delete(id);
-		this.live.set(id, run);
-		return { event: e => run.accept(e), close: () => { run.close(); this.live.delete(id); } };
+		this.runs.set(id, run);
+		return { event: e => run.accept(e), close: () => { run.close(); this.runs.delete(id); } };
 	};
 	read(id: string, offset: number, models?: WorkspaceModels): Page {
-		const run = this.live.get(id);
-		if (run) return run.page(offset);
+		const run = this.runs.get(id);
+		if (run instanceof LiveTranscript) return run.page(offset);
 		const file = subagentSessionFile(this.sessionStorageKey(), id);
 		if (!statSync(file, { throwIfNoEntry: false })?.size) {
-			this.history.delete(id);
+			this.runs.delete(id);
 			throw new Error("没有已保存的子会话记录。");
 		}
-		const cached = this.history.get(id);
-		if (cached) return cached;
+		if (run) return run;
 		const projection = SessionManager.open(file, path.dirname(file)).buildSessionProjection();
 		const { model } = projection;
 		const capacity = model && models?.getModel(model.provider, model.modelId)?.contextWindow;
@@ -98,7 +93,7 @@ export class SubagentRuns {
 		// 历史是最终权威记录，不沿用可能在取消时中断的流式消息序号。
 		const messages = projectBranchMessages(projection.branch, this.payloads.child());
 		const page = { context, messages, streamingMessage: null, liveTools: [], live: false };
-		this.history.set(id, page);
+		this.runs.set(id, page);
 		return page;
 	}
 }

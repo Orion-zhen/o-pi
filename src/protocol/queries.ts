@@ -43,18 +43,23 @@ export type WorkspaceQuery = Static<typeof workspaceQueries[number]>;
 const catalogQuery = obj({ query: lit("modelServiceCatalog"), provider: short, draft: opt(map(unknown())) });
 export type CatalogQuery = Static<typeof catalogQuery>;
 
-const sessionQueries = [
+const interactiveQueries = [
 	catalogQuery,
 	obj({ query: lit("modelServiceProtocols") }),
 	obj({ query: lit("systemPrompt") }),
 	obj({ query: lit("usage"), refresh: opt(bool()) }),
 	obj({ query: lit("export"), format: oneOf(["jsonl", "html"]) }),
-	obj({ query: lit("image"), id: short }),
-	obj({ query: lit("subagentTranscript"), runId: short, offset: num({ minimum: 0 }) }),
-	obj({ query: lit("toolOutput"), id: short }),
 	obj({ query: lit("complete"), text: short }),
 	obj({ query: lit("settingsFile") }),
 	obj({ query: lit("lastReply") }),
+] as const;
+export type InteractiveQuery = Static<typeof interactiveQueries[number]>;
+
+const sessionQueries = [
+	...interactiveQueries,
+	obj({ query: lit("image"), id: short }),
+	obj({ query: lit("subagentTranscript"), runId: short, offset: num({ minimum: 0 }) }),
+	obj({ query: lit("toolOutput"), id: short }),
 ] as const;
 export type SessionQuery = Static<typeof sessionQueries[number]>;
 

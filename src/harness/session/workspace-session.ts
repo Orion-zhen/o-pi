@@ -31,7 +31,7 @@ import { SessionSelection } from "./tools/selection.ts";
 import { SessionTools } from "./tools/loadout.ts";
 import { ModelToolCalls } from "./tools/model-calls.ts";
 import { SessionRecovery } from "./recovery.ts";
-import type { AgentSessionEvent, AgentSessionEventListener } from "./events.ts";
+import type { AgentLoopEvent, AgentSessionEvent, AgentSessionEventListener } from "./events.ts";
 import type { PromptOptions, SessionConfig } from "./options.ts";
 
 export class WorkspaceSession {
@@ -164,7 +164,7 @@ export class WorkspaceSession {
 		}
 	}
 
-	async publish(event: AgentEvent) {
+	async publish(event: AgentLoopEvent) {
 		await this.bindings.forward(event);
 		this.emit(event);
 	}
@@ -203,9 +203,12 @@ export class WorkspaceSession {
 				}
 				break;
 			}
-			case "message_update":
-				if (event.message.role === "assistant") this.performance.updateMessage(event.message, event.assistantMessageEvent);
-				break;
+			case "message_update": {
+				const { type, message, assistantMessageEvent } = event;
+				assert(message.role === "assistant" && "contentIndex" in assistantMessageEvent);
+				this.performance.updateMessage(message, assistantMessageEvent);
+				return this.publish({ type, message, assistantMessageEvent });
+			}
 			case "message_end":
 				if (event.message.role === "toolResult") {
 					await this.endToolMessage(event.message);
@@ -455,13 +458,9 @@ export class WorkspaceSession {
 				await this.input.validateModelAndAuth();
 				signal.throwIfAborted();
 			}
-			const message: UserMessage = {
-				role: "user", timestamp: Date.now(),
-				content: [{ type: "text", text: prepared }, ...(options?.images ?? [])],
-			};
 			pause.throwIfAborted();
-			if (this.isStreaming) return this.input.queuePrompt(message, options?.streamingBehavior);
-			return this.startRun({ kind: "prompt", message });
+			const message = this.input.stagePrompt(prepared, options);
+			if (message) return this.startRun({ kind: "prompt", message });
 		} finally {
 			this.preparingInputs--;
 			this.resolveIdle();

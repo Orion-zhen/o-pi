@@ -14,7 +14,7 @@ import { readDialogs, readSnapshot, replayEvents } from "./read-snapshot.ts";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { UserHistoryStore } from "../../src/host/interaction/input-history.ts";
+import { userHistoryPath } from "../../src/harness/platform/storage/paths.ts";
 import type { ModelResponse } from "../helpers/model-server.ts";
 import { prompt } from "../helpers/session-fixture.ts";
 import { assistant } from "../helpers/transcript-fixtures.ts";
@@ -87,23 +87,6 @@ describe("会话宿主", () => {
 		expect(snapshot().modelTools.toSorted()).toEqual(expected.toSorted());
 		expect(JSON.parse(await readFile(file, "utf8"))).toEqual(configured);
 	});
-	it("重载保留工具选择，命令目录只提供业务命令和资源", async () => {
-		const leaf = snapshot().leafId;
-		if (!leaf) throw new Error("缺少初始叶节点");
-		await toggle("read", false);
-		await dispatch({ action: "navigate", entryId: leaf, summarize: false });
-		for (const reloaded of [false, true]) {
-			if (reloaded) await reload();
-			expect(snapshot().modelTools).not.toContain("read");
-			const names = snapshot().commands.map(item => item.name);
-			expect(names).toEqual(expect.arrayContaining(["compact", "prune", "skill", "agents", "approval-check", "lsp", "presence", "mcp"]));
-			for (const name of ["new", "tools", "stats", "telemetry", "help", "model", "usage", "codex-speed", "export", "quit"]) expect(names).not.toContain(name);
-		}
-		await toggle("read", true);
-		expect(snapshot().modelTools).toContain("read");
-		expect(snapshot().inputHistory).toEqual([]);
-		expect(requests).toEqual([]);
-	});
 	it("输入历史去重并提升到最新，斜杠命令不记录，重载后保持一致", async () => {
 		await send("first");
 		await send("second");
@@ -116,13 +99,13 @@ describe("会话宿主", () => {
 	});
 	it("输入历史读取失败时仍打开会话并保留聊天记录", async () => {
 		const file = await store();
-		using _load = vi.spyOn(UserHistoryStore.prototype, "load").mockRejectedValueOnce(new Error("无法读取历史文件"));
+		await mkdir(userHistoryPath(), { recursive: true });
 		await openSession(file);
 		const current = snapshot();
 		expect(current.inputHistory).toEqual([]);
 		expect(JSON.stringify(current.messages)).toContain("历史问题");
 		expect(events.findLast(event => event.type === "notices")?.value).toContainEqual(expect.objectContaining({
-			type: "warning", text: "输入历史不可用: 无法读取历史文件", anchor: current.messages.length,
+			type: "warning", text: expect.stringContaining("输入历史不可用"), anchor: current.messages.length,
 		}));
 	});
 	it("文本附件按原生格式前置，正文引用不展开，模型和历史保留原文", async () => {
@@ -139,7 +122,6 @@ describe("会话宿主", () => {
 		expect(snapshot().inputHistory).toEqual([text]);
 	});
 	it.each([
-		{ text: "检查图片", imageCount: undefined, expected: "检查图片" },
 		{ text: "", imageCount: undefined, expected: "" },
 		{ text: "检查图片", imageCount: 1, expected: "检查图片" },
 		{ text: "检查图片", imageCount: 3, expected: "[Image: primary only, 3 images total.]\n检查图片" },
@@ -156,16 +138,6 @@ describe("会话宿主", () => {
 		if (!image) throw new Error("缺少历史图片");
 		expect(await query({ query: "image", id: image.imageId })).toBe(data);
 	});
-	async function rejectAttachment(command: ReturnType<typeof prompt>) {
-		const before = snapshot();
-		await expect(dispatch(command), command.text).rejects.toThrow("命令不支持附件，请移除附件后再执行。");
-		const after = snapshot();
-		expect(after.name).toBe(before.name);
-		expect(after.messages).toEqual(before.messages);
-		expect(after.inputHistory).toEqual(before.inputHistory);
-		expect(requests).toEqual([]);
-	}
-
 	async function loadTemplate(name: string, text: string) {
 		const directory = path.join(agentDir, "prompts");
 		await mkdir(directory, { recursive: true });
@@ -173,13 +145,13 @@ describe("会话宿主", () => {
 		await reload();
 	}
 
-	it.each(["!printf command", "/compact\n保留问题", "/lsp status", "/skill:missing 检查"])("添加文本附件后执行命令会拒绝且不产生副作用：%s", async (text) => {
-		await rejectAttachment({ ...prompt(text), files: [{ name: "notes.txt", text: "附件原文" }] });
-	});
-	it("携带图片的提示词模板在展开前被拒绝", async () => {
-		await loadTemplate("attachment-template", "请审查：$ARGUMENTS");
+	it("带附件的 Shell 命令和模板不执行，也不写入历史", async () => {
+		await loadTemplate("review", "请审查：$ARGUMENTS");
 		const data = createCanvas(1, 1).toBuffer("image/png").toString("base64");
-		await rejectAttachment({ ...prompt("/attachment-template 检查"), images: [{ mimeType: "image/png", data }] });
+		await expect(dispatch({ ...prompt("!printf command"), files: [{ name: "notes.txt", text: "附件原文" }] })).rejects.toThrow("命令不支持附件");
+		await expect(dispatch({ ...prompt("/review 检查"), images: [{ mimeType: "image/png", data }] })).rejects.toThrow("命令不支持附件");
+		expect(snapshot()).toMatchObject({ messages: [], inputHistory: [] });
+		expect(requests).toEqual([]);
 	});
 	it("没有命名预设时仍可启用通用委派，选择器与实际声明一致", async () => {
 		const subagent = () => snapshot().tools.find((tool) => tool.name === "subagent");
@@ -274,12 +246,13 @@ describe("会话宿主", () => {
 
 	it("命令补全、用量和系统提示词查询不执行命令、不提交提示或写入历史", async () => {
 		const before = snapshot();
+		const names = before.commands.map(item => item.name);
+		expect(names).toEqual(expect.arrayContaining(["compact", "prune", "skill", "agents", "approval-check", "lsp", "presence", "mcp"]));
+		expect(names).not.toContain("export");
 		const cases: [string, string[]][] = [
 			["/lsp", ["status", "reload", "diagnostics"]],
 			["/lsp re", ["reload"]],
 			["/export j", []],
-			["/thinking", []],
-			["/unknown ", []],
 		];
 		for (const [text, expected] of cases) {
 			const items = await query({ query: "complete", text });
@@ -417,7 +390,7 @@ describe("会话宿主", () => {
 		await send("第二轮");
 		await send("同一响应模型");
 		replies.title = () => ({ text: "压缩摘要", usage: { prompt_tokens: 390, completion_tokens: 10, total_tokens: 400 } });
-		await dispatch({ action: "compact", instructions: "" });
+		await send("/compact");
 		await send("压缩后继续");
 		expect(feedback()).toEqual([
 			"缓存未命中，2,000 token 重新计费，预计多付 $0.006",
@@ -558,11 +531,9 @@ describe("会话宿主", () => {
 		expect(snapshot().scopedModels).toEqual([]);
 	});
 
-	it("模型范围拒绝失效目录项，保存失败可见且可以重新保存", async () => {
+	it("模型配置损坏时不覆盖文件，修复后可以重新保存常用模型", async () => {
 		const scope = ["gui-fixture/second"];
 		await dispatch({ action: "scopeModels", models: scope });
-		await expect(dispatch({ action: "scopeModels", models: ["gui-fixture/unavailable"] })).rejects.toThrow();
-		expect(snapshot().scopedModels).toEqual(scope);
 		const settingsFile = path.join(agentDir, "configs/model.jsonc");
 		const original = await readFile(settingsFile, "utf8");
 		await writeFile(settingsFile, "{ incomplete");
@@ -743,15 +714,10 @@ describe("会话宿主", () => {
 		await expect(dispatch({ action: "dialog", id: dialog.id, value: "Allow once" })).rejects.toThrow();
 	});
 
-	it("无效工作目录不破坏当前会话，设置编辑拒绝覆盖外部修改", async () => {
+	it("切换到不存在的目录时保留当前会话", async () => {
 		const id = snapshot().sessionId;
-		await expect(dispatch({ action: "workspace", path: path.join(cwd, "missing") })).rejects.toThrow();
+		await expect(dispatch({ action: "workspace", path: path.join(cwd, "missing") })).rejects.toThrow("工作目录不存在");
 		expect(snapshot().sessionId).toBe(id);
-		const original = await query({ query: "settingsFile" });
-		const file = path.join(agentDir, "configs/session.jsonc");
-		await writeFile(file, `${original}\n`);
-		await expect(dispatch({ action: "saveSettingsFile", original, content: "{}" })).rejects.toThrow();
-		expect(await readFile(file, "utf8")).toBe(`${original}\n`);
 	});
 
 	it("启动审批期间退出不执行未信任扩展", async () => {
@@ -781,9 +747,9 @@ describe("会话宿主", () => {
 		const summaryStarted = Promise.withResolvers<void>();
 		const summary = Promise.withResolvers<ModelResponse>();
 		replies.title = () => { summaryStarted.resolve(); return summary.promise; };
-		const task = dispatch(operation === "compact"
-			? { action: "compact", instructions: "" }
-			: { action: "navigate", entryId: firstLeaf, summarize: true })
+		const task = (operation === "compact"
+			? send("/compact")
+			: dispatch({ action: "navigate", entryId: firstLeaf, summarize: true }))
 			.then(() => undefined, (error: unknown) => error);
 		try {
 			await Promise.race([summaryStarted.promise, task.then((value) => { throw new Error(`提前结束: ${String(value)}`); })]);

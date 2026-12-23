@@ -5,7 +5,6 @@ interface Task {
 	id: number;
 	controller: AbortController;
 	iterator: ReturnType<SessionSearch["search"]>;
-	pending: boolean;
 	timer: ReturnType<typeof setTimeout> | undefined;
 }
 
@@ -22,32 +21,35 @@ export class SessionSearchTask {
 		this.latest = id;
 		const closing = this.release();
 		const controller = new AbortController();
-		this.task = { id, controller, iterator: this.search.search(cwd, text, controller.signal), pending: false, timer: undefined };
+		const task = { id, controller, iterator: this.search.search(cwd, text, controller.signal), timer: undefined };
+		this.task = task;
 		await closing;
 		controller.signal.throwIfAborted();
-		return this.next(id);
+		return this.pull(task);
 	}
 
 	async next(id: number): Promise<SessionSearchPage> {
 		const task = this.task;
-		if (!task || task.id !== id) throw new Error("搜索任务已结束，请重新搜索。");
-		if (task.pending) throw new Error("上一批搜索结果尚未返回。");
-		task.pending = true;
+		if (task?.id !== id) throw new Error("搜索任务已结束，请重新搜索。");
+		if (!task.timer) throw new Error("上一批搜索结果尚未返回。");
 		clearTimeout(task.timer);
-		try {
-			const result = await task.iterator.next();
-			task.controller.signal.throwIfAborted();
-			if (result.done) this.task = undefined;
-			else {
-				// HTTP 响应丢失或界面放弃拉取后，释放无人消费的扫描游标。
-				task.timer = setTimeout(() => { void this.cancel(id).catch(this.reportError); }, 60_000);
-				task.timer.unref();
-			}
-			return { ...result.value, done: !!result.done };
-		} catch (error) {
-			if (this.task === task) await this.release();
+		task.timer = undefined;
+		return this.pull(task);
+	}
+
+	private async pull(task: Task): Promise<SessionSearchPage> {
+		const result = await task.iterator.next().catch((error: unknown) => {
+			if (this.task === task) this.task = undefined;
 			throw error;
-		} finally { task.pending = false; }
+		});
+		task.controller.signal.throwIfAborted();
+		if (result.done) this.task = undefined;
+		else {
+			// HTTP 响应丢失或界面放弃拉取后，释放无人消费的扫描游标。
+			task.timer = setTimeout(() => { void this.cancel(task.id).catch(this.reportError); }, 60_000);
+			task.timer.unref();
+		}
+		return { ...result.value, done: !!result.done };
 	}
 
 	async cancel(id: number): Promise<void> {

@@ -2,6 +2,7 @@ import type { TitlePresentation } from "./auto-title/session.ts";
 import type { WorkspaceModels } from "../models/workspace-models.ts";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
+import type { INLINE_IMAGE_TYPES } from "../platform/media/image/types.ts";
 import type { SessionManager } from "./history/manager.ts";
 import type { CacheWarmer } from "../models/requests/cache-warmer.ts";
 import type { WorkspaceSettings } from "./settings/workspace.ts";
@@ -53,7 +54,9 @@ export interface SessionConfig {
 	sessionStartEvent: SessionStartEvent;
 }
 
+export type PromptImage = ImageContent & { mimeType: typeof INLINE_IMAGE_TYPES[number] };
+
 export interface PromptOptions {
-	images?: ImageContent[];
+	images?: PromptImage[];
 	streamingBehavior?: "steer" | "followUp";
 }

@@ -19,12 +19,14 @@ const globalActions = [
 	obj({ action: lit("removeStorage"), ids: arr(short, { minItems: 1, maxItems: 1000, uniqueItems: true }) }),
 	obj({ action: lit("saveMcpConfig"), ...configEdit }),
 	obj({ action: lit("saveSshConfig"), ...configEdit }),
-	obj({ action: lit("saveSubagentProfile"), source: oneOf(["pi", "agents"]), file: short, original: configEdit.original, content: union([text, nul()]) }),
+	obj({ action: lit("saveSubagentProfile"), source: lit("pi"), file: short, original: nul(), content: text }),
+	obj({ action: lit("saveSubagentProfile"), source: oneOf(["pi", "agents"]), file: short, original: text, content: union([text, nul()]) }),
 	obj({ action: lit("saveModelServices"), ...configEdit }),
 	obj({ action: lit("saveModuleConfig"), id: moduleConfigId, ...configEdit }),
 	obj({ action: lit("saveGuiConfig"), ...configEdit }),
 ] as const;
 export type GlobalAction = Static<typeof globalActions[number]>;
+export type SaveSubagentProfileAction = Extract<GlobalAction, { action: "saveSubagentProfile" }>;
 
 const workspaceAction = obj({ action: lit("workspace"), path: short, navigationId });
 export type WorkspaceAction = Static<typeof workspaceAction>;

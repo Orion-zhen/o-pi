@@ -1,10 +1,8 @@
 import { host, cwd, send, dispatch, query } from "../app-fixture.ts";
-import childProcess from "node:child_process";
-import { syncBuiltinESMExports } from "node:module";
-import { promisify } from "node:util";
+import { execGit } from "../../helpers/git.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 describe("工作区查询边界", () => {
 	it.skipIf(process.platform === "win32")("本机补全只返回整条路径可插入草稿的候选", async () => {
@@ -32,39 +30,26 @@ describe("工作区查询边界", () => {
 			servers: [{ id: "local", transport: { executable: process.execPath } }],
 		});
 	});
-	it("Git 状态与并发文件预览共享扫描，后续刷新仍读取外部变更", async () => {
-		await promisify(childProcess.execFile)("git", ["init", "-b", "main"], { cwd });
+
+	it("模型运行期间并发读取文件树、Git 状态和预览，刷新后可见外部变更", async () => {
+		await execGit(cwd, ["init", "-b", "main"]);
+		expect(await host.query({ query: "workspaceBranch", cwd }, null)).toBe("main");
 		await writeFile(path.join(cwd, "other.txt"), "other\n");
-		const run = vi.spyOn(childProcess, "execFile");
-		syncBuiltinESMExports();
+		const running = send("执行真实工具");
 		try {
-			const scans = () => run.mock.calls.filter(([command, args]) => command === "git" && Array.isArray(args) && args.includes("status"));
-			expect(await host.query({ query: "workspaceBranch", cwd }, null)).toBe("main");
-			expect(scans()).toHaveLength(0);
-			await Promise.all([
+			const [files, git, preview, other] = await Promise.all([
+				host.query({ query: "workspaceFiles", cwd, path: "" }, null),
 				host.query({ query: "workspaceGit", cwd }, null),
 				host.query({ query: "previewFile", cwd, path: "input.txt" }, null),
 				host.query({ query: "previewFile", cwd, path: "other.txt" }, null),
 			]);
-			expect(scans()).toHaveLength(1);
-			await writeFile(path.join(cwd, "external.txt"), "external change\n");
-			expect((await host.query({ query: "workspaceGit", cwd }, null))?.changes).toContainEqual({ path: "external.txt", status: "?" });
-			expect(scans()).toHaveLength(2);
-		} finally { run.mockRestore(); syncBuiltinESMExports(); }
-	});
-	it("模型运行期间可并发浏览目录和预览不同文件", async () => {
-		await writeFile(path.join(cwd, "other.txt"), "other\n");
-		const running = send("执行真实工具");
-		try {
-			const [files, preview, other] = await Promise.all([
-				host.query({ query: "workspaceFiles", cwd, path: "" }, null),
-				host.query({ query: "previewFile", cwd, path: "input.txt" }, null),
-				host.query({ query: "previewFile", cwd, path: "other.txt" }, null),
-			]);
 			expect(files).toContainEqual({ name: "input.txt", path: "input.txt", kind: "file" });
-			expect(preview).toMatchObject({ path: "input.txt", content: { kind: "text", text: "input\n" } });
-			expect(other).toMatchObject({ path: "other.txt", content: { kind: "text", text: "other\n" } });
+			expect(git?.changes).toContainEqual({ path: "input.txt", status: "?" });
+			expect(preview).toMatchObject({ content: { kind: "text", text: "input\n" }, diffs: [{ title: "未跟踪" }] });
+			expect(other).toMatchObject({ content: { kind: "text", text: "other\n" }, diffs: [{ title: "未跟踪" }] });
 		} finally { await running; }
+		await writeFile(path.join(cwd, "external.txt"), "external change\n");
+		expect((await host.query({ query: "workspaceGit", cwd }, null))?.changes).toContainEqual({ path: "external.txt", status: "?" });
 	});
 
 	it("切换工作区后拒绝旧请求，新工作区可预览本机目录内外的文件", async () => {

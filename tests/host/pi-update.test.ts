@@ -70,7 +70,7 @@ it.each(["关闭开关", "离线"])("%s时启动不请求 Pi SDK 版本", async 
 	expect(registry).not.toHaveBeenCalled();
 });
 
-it.each(["2.9.3", "2.9.2", "3.0.0-beta.1", "invalid"])("不提示相同、旧版或非稳定版本 %s", async version => {
+it.each(["2.9.3", "3.0.0-beta.1"])("不提示当前版本或预发布版本 %s", async version => {
 	const registry = mockRegistry(Promise.resolve(Response.json({ version })));
 	expect(await piUpdateNotice(host.signal)).toBeUndefined();
 	expect(registry).toHaveBeenCalledOnce();

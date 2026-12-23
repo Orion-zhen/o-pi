@@ -73,8 +73,8 @@ it("并行写入和读取结束后，历史沿用完整差异和图片引用", (
 	for (const message of [saved, loaded]) {
 		transcript.accept({ type: "message_start", message });
 		const current = transcript.snapshot().streamingMessage;
-		manager.appendMessage(message);
 		transcript.accept({ type: "message_end", message });
+		manager.appendMessage(message);
 		expect(transcript.snapshot().entries.at(-1)?.messages[0]).toEqual(current);
 	}
 	const { entries, liveTools } = transcript.snapshot();

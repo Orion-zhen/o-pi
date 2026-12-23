@@ -4,8 +4,7 @@ import {
 } from "../app-fixture.ts";
 import { readDialogs, readSnapshot } from "../read-snapshot.ts";
 import path from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { execGit } from "../../helpers/git.ts";
 import { copyFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { expect, it, vi } from "vitest";
@@ -55,7 +54,7 @@ it("SSH 离线时仍可查看历史附件和改名，但不能发送命令或预
 	await host.dispatch({ action: "observe", visible: false }, null);
 	if (!host.selected) throw new Error("缺少离线会话");
 	await host.selected.release();
-	expect(host.selected.offline).toBeUndefined();
+	await host.dispatch({ action: "observe", visible: true }, null);
 	await expect(transcript()).resolves.toEqual(saved);
 	expect(connect).toHaveBeenCalledTimes(1);
 });
@@ -68,7 +67,7 @@ it("删除当前离线历史后，不回滚到已注销的会话", async () => {
 	await openSession(file);
 	await deleteSession(file);
 	await expectMissing(file);
-	expect(host.selected).toBeUndefined();
+	expect(events.findLast(event => event.type === "selected")?.session).toBeNull();
 	await dispatch({ action: "workspace", path: cwd });
 	expect(snapshot().cwd).toBe(cwd);
 });
@@ -76,25 +75,27 @@ it("删除当前离线历史后，不回滚到已注销的会话", async () => {
 it("JSONL 导入保留原 SSH 工作区，原目录缺失时也可以回退到当前 SSH 工作区", async () => {
 	const dir = await remoteDirectory("/archive");
 	using _connect = vi.spyOn(ssh, "openRemoteWorkspace").mockRejectedValue(new Error("主机不可达"));
-	for (const original of [dir, path.join(cwd, "missing")]) {
-		const header = { type: "session", version: 3, id: "source", timestamp: new Date().toISOString(), cwd: original };
-		await dispatch({ action: "import", content: JSON.stringify(header) });
-		expect(host.selected?.cwd).toBe("ssh://fixture/archive");
-		expect(host.selected?.sdkCwd).toBe(dir);
-		expect(host.selected?.offline).toBeDefined();
-	}
+	const header = { type: "session", version: 3, id: "source", timestamp: new Date().toISOString(), cwd: dir };
+	await dispatch({ action: "import", content: JSON.stringify(header) });
+	expect(events.findLast(event => event.type === "selected")?.session?.cwd).toBe("ssh://fixture/archive");
+	expect(events.findLast(event => event.type === "offlineHistory")?.value.connectionError).toBe("主机不可达");
+	const imported = sessionFile(host);
+	const file = path.join(cwd, "archive.jsonl");
+	await writeFile(file, JSON.stringify({ ...header, cwd: path.join(cwd, "missing") }));
+	await dispatch({ action: "import", path: file });
+	expect(sessionFile(host)).not.toBe(imported);
+	expect(path.dirname(sessionFile(host))).toBe(dir);
 });
 
 it("本地历史目录中的 SSH 会话副本不会列为本机项目", async () => {
-	const local = host.selected;
-	if (!local) throw new Error("缺少本机会话");
+	const local = snapshot().sessionId;
 	const dir = await remoteDirectory("/archive");
-	const copy = path.join(path.dirname(local.file), "copied.jsonl");
+	const copy = path.join(path.dirname(sessionFile(host)), "copied.jsonl");
 	await mkdir(path.dirname(copy), { recursive: true });
 	await writeFile(copy, JSON.stringify({ type: "session", version: 3, id: "copied", timestamp: new Date().toISOString(), cwd: dir }) + "\n");
 	expect((await readSessionIndex()).map(entry => entry.path)).not.toContain(copy);
 	await expect(openSession(copy)).rejects.toThrow("工作区不匹配");
-	expect(host.selected).toBe(local);
+	expect(snapshot().sessionId).toBe(local);
 });
 
 const sshTest = it.runIf(process.env.OPI_TEST_SSHD === "1");
@@ -200,11 +201,10 @@ sshTest("复制会话到 SSH 目录后释放临时连接，保留当前会话", 
 	using connect = vi.spyOn(ssh, "openRemoteWorkspace");
 	const file = await store();
 	await openSession(file);
-	const source = host.selected;
 	await dispatch({ action: "restoreSession", path: location });
 	const temporary = await connect.mock.results[0]?.value;
 	expect(temporary?.disconnected()).toBe(true);
-	expect(host.selected).toBe(source);
+	expect(sessionFile(host)).toBe(file);
 	expect((await readSessionIndex([location])).filter(entry => entry.summary)).toHaveLength(1);
 });
 
@@ -254,14 +254,14 @@ sshTest("SSH 工作区与本机会话隔离执行，可恢复会话，读取远�
 	await mkdir(path.join(sshd.root, "docs"));
 	expect(await remote.query({ query: "previewFile", cwd: location, path: "docs" }, null)).toMatchObject({ content: { kind: "unavailable" } });
 	await writeFile(path.join(sshd.root, "docs", "tracked.txt"), "tracked\n");
-	const git = (...args: string[]) => promisify(execFile)("git", args, { cwd: sshd.root });
+	const git = (...args: string[]) => execGit(sshd.root, args);
 	await git("add", "docs");
 	await git("-c", "user.name=GUI Test", "-c", "user.email=gui@example.invalid", "commit", "--no-gpg-sign", "-m", "Track docs");
 	await rm(path.join(sshd.root, "docs"), { recursive: true });
 	const deleted = { query: "previewFile", cwd: location, path: "docs/tracked.txt" } as const;
-	await expect(queryCurrent(remote, deleted)).resolves.toMatchObject({ content: { kind: "deleted" }, diffs: [{ title: "未暂存" }] });
+	await expect(remote.query(deleted, null)).resolves.toMatchObject({ content: { kind: "deleted" }, diffs: [{ title: "未暂存" }] });
 	await symlink(cwd, path.join(sshd.root, "docs"));
-	await expect(queryCurrent(remote, deleted)).rejects.toThrow("超出");
+	await expect(remote.query(deleted, null)).rejects.toThrow("超出");
 	await copyFile("tests/harness/tools/files/fixtures/read/two-page.pdf", path.join(sshd.root, "test.pdf"));
 	const link = path.join(sshd.root, "linked.pdf");
 	await symlink("test.pdf", link);

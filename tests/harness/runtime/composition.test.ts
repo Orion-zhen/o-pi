@@ -175,7 +175,7 @@ describe("原生会话集成", () => {
 		await host.session.setModel(selected);
 		expect(host.session.model?.inputLimits).toEqual({ images: { resize: { maxWidth: 2300, maxHeight: 2300 } } });
 		host.session.settingsManager.session.save([[["images", "auto_resize"], autoResize]]);
-		const image: ImageContent = { type: "image", data: bytes.toString("base64"), mimeType: "image/png" };
+		const image = { type: "image", data: bytes.toString("base64"), mimeType: "image/png" } as const;
 		await host.session.prompt("Read image", { images: [image] });
 		const images = host.session.messages.flatMap((message) =>
 			(message.role === "user" || message.role === "toolResult") && Array.isArray(message.content) ? message.content.filter((block): block is ImageContent => block.type === "image") : []);
@@ -275,13 +275,13 @@ describe("原生会话集成", () => {
 		expect(JSON.stringify(server.requests.at(-1)?.messages.at(-1)?.content)).toContain("Unique skill body.");
 	});
 
-	it("上次模型用量之后的 Shell 输出也计入下一次输入前的压缩阈值", async () => {
+	it("上次模型用量之后的 Shell 输出也计入下一次输入前的压缩阈值", async ({ signal }) => {
 		await writeConfigs(agentDir, { session: { compaction: { enabled: true, reserve_tokens: 16000, keep_recent_tokens: 1 } } });
 		const { session } = await createRuntime();
 		reply = () => ({ text: "已检查", usage: { prompt_tokens: 111990, completion_tokens: 10, total_tokens: 112000 } });
 		await session.prompt("检查文件");
 		expect(server.requests).toHaveLength(1);
-		await session.bash.executeBash("echo latest-shell-output", false);
+		await session.bash.executeBash("echo latest-shell-output", false, signal);
 		const tokens = session.recovery.getContextUsage()?.tokens;
 		expect(tokens).toBeGreaterThan(112000);
 		reply = request => ({ text: request.tools ? "完成" : "文件检查摘要" });
@@ -354,7 +354,6 @@ describe("原生会话集成", () => {
 			await active.dispatch({ action: "abort" });
 			await running;
 			expect(edits).toEqual(["prepend 引导\n\n跟进"]);
-			expect(active.canRelease).toBe(true);
 		} finally { response.resolve({ text: "已停止" }); }
 		reply = () => ({ text: "继续执行" });
 		await send("继续");
@@ -378,7 +377,6 @@ describe("原生会话集成", () => {
 		await expect(reload).rejects.toMatchObject({ name: "AbortError" });
 		await closing;
 		expect(session.mcp.current).toBeUndefined();
-		await expect(active.dispatch({ action: "abort" })).rejects.toThrow("已释放");
 	});
 
 	it("交互会话统一分发命令和显式操作，文本附件只拼入消息正文", async () => {

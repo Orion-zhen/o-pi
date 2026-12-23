@@ -15,6 +15,7 @@ async function directories(root: string): Promise<Dirent[]> {
 interface IndexedSession { path: string; cwd: string; mtime: number; summary: SessionInfo | undefined }
 interface SummarySlot { version: string; value?: IndexedSession }
 export type SessionSummaryCache = Map<string, SummarySlot>;
+interface IndexOptions { cache?: SessionSummaryCache; read?: typeof readSessionFile }
 
 async function finishAll<T>(tasks: Promise<T>[]): Promise<T[]> {
 	const results = await Promise.allSettled(tasks);
@@ -105,9 +106,11 @@ async function historyFiles({ directory, remote, linked }: HistoryDirectory) {
 }
 
 /** 始终枚举磁盘并复核文件版本。只为当前范围解析摘要，其他工作区在文件头结束读取。 */
+export function readSessionIndex(workspaces?: undefined, signal?: AbortSignal, options?: IndexOptions): Promise<(IndexedSession & { summary: SessionInfo })[]>;
+export function readSessionIndex(workspaces?: readonly string[], signal?: AbortSignal, options?: IndexOptions): Promise<IndexedSession[]>;
 export async function readSessionIndex(
 	workspaces?: readonly string[], signal?: AbortSignal,
-	{ cache, read = readSessionFile }: { cache?: SessionSummaryCache; read?: typeof readSessionFile } = {},
+	{ cache, read = readSessionFile }: IndexOptions = {},
 ) {
 	signal?.throwIfAborted();
 	const scope = workspaces === undefined ? undefined : new Set(workspaces);

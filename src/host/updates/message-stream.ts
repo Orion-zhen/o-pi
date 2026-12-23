@@ -1,10 +1,11 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { MessageUpdateEvent } from "../../harness/session/events.ts";
 import type { ChildEvent } from "../../harness/tools/subagent/process/protocol.ts";
 import type { ChatMessage } from "../../protocol/messages.ts";
 import type { AttachmentStore } from "../history/attachment-store.ts";
 
-type ContentEvent = Extract<AssistantMessageEvent, { contentIndex: number }>;
+type ContentEvent = MessageUpdateEvent["assistantMessageEvent"];
 type Block = AssistantMessage["content"][number];
 
 type ChildChange = Extract<ChildEvent, { type: "message_update" }>["assistantMessageEvent"];
@@ -71,7 +72,7 @@ export class MessageStream {
 
 	project(): ChatMessage | null {
 		if (!this.message || this.projected && !this.pending.size) return this.projected;
-		if (this.message.role !== "assistant") this.projected = this.payloads.message(structuredClone(this.message));
+		if (this.message.role !== "assistant") this.projected = structuredClone(this.payloads.message(this.message));
 		else {
 			const content = this.projected?.role === "assistant" ? [...this.projected.content] : [];
 			for (const [index, block] of this.pending) content[index] = block.type === "toolCall" ? structuredClone(block) : block;

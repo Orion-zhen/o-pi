@@ -1,3 +1,4 @@
+import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import type { ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExecutionEndEvent } from "../../harness/session/events.ts";
 import type { LiveTool } from "../../protocol/session-snapshot.ts";
 import type { NestedCallView, ToolOutputView } from "../../protocol/messages.ts";
@@ -19,7 +20,7 @@ export class LiveTools {
 		if (parent === undefined) {
 			if (event.type === "tool_execution_end") {
 				const { result, isError, durationMs } = event;
-				const output = this.payloads.retainResult(id, name, structuredClone(result), isError);
+				const output = this.payloads.complete(id, name, structuredClone(result), isError);
 				this.tools.set(id, { toolCallId: id, output, isError, ...(durationMs !== undefined && { durationMs }) });
 			} else {
 				const output = event.type === "tool_execution_update" ? this.payloads.progress(id, name, structuredClone(event.partialResult)) : undefined;
@@ -48,6 +49,11 @@ export class LiveTools {
 		if (isError) return this.payloads.progress(id, toolName, structuredClone(result), true);
 		const mutation = nestedMutation(id, toolName, result);
 		if (mutation) return this.payloads.progress(id, toolName, { content: [], details: { diff: mutation.diff } });
+	}
+
+	bind(message: ToolResultMessage): void {
+		const tool = this.tools.get(message.toolCallId);
+		if (tool?.isError !== undefined) this.payloads.results.set(message, tool.output);
 	}
 
 	retainNestedOutput(id: string): ToolOutputView | undefined {

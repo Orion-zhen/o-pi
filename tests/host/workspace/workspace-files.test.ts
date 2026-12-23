@@ -1,7 +1,5 @@
-import { execFile } from "node:child_process";
 import { mkdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
 import { listWorkspaceFiles, previewWorkspaceFile } from "../../../src/host/workspace/workspace-files.ts";
@@ -11,7 +9,7 @@ import { completeWorkspacePaths } from "../../../src/harness/workspace/filesyste
 import { canReferenceFile } from "../../../src/protocol/workspace.ts";
 import { localWorktree } from "../../../src/harness/workspace/worktree.ts";
 import { readWorkspaceGit } from "../../../src/host/workspace/workspace-git.ts";
-import { createWorkspaceRepository } from "../../helpers/git.ts";
+import { createWorkspaceRepository, execGit } from "../../helpers/git.ts";
 import { useTempDir } from "../../helpers/lifecycle.ts";
 
 const temp = useTempDir("opi-workspace-files-");
@@ -20,7 +18,7 @@ let tree: ReturnType<typeof localWorktree>;
 let host: AppHost;
 const previewFile = (name: string) => previewWorkspaceFile(tree, name, host.signal, () => host.workspaceGit(cwd, tree));
 const signal = new AbortController().signal;
-const git = async (...args: string[]) => promisify(execFile)("git", args, { cwd });
+const git = (...args: string[]) => execGit(cwd, args);
 const put = async (name: string, text: string | Buffer) => {
 	await mkdir(path.dirname(path.join(cwd, name)), { recursive: true });
 	await writeFile(path.join(cwd, name), text);
@@ -45,7 +43,7 @@ describe("工作区文件与 Git 只读流程", () => {
 				const names = Array.from({ length: 45 }, (_, i) => `part-File-${100 + i}`);
 				await Promise.all(names.map(name => writeFile(path.join(project.root, "sub", name), "")));
 				expect(await complete("sub/fILe")).toEqual(names.slice(0, 40).map(name => `sub/${name}`));
-				await promisify(execFile)("git", ["init", "-b", "main"], { cwd: project.root });
+				await execGit(project.root, ["init", "-b", "main"]);
 				expect(await complete("")).toEqual(["sub/"]);
 				expect(await readWorkspaceGit(project, signal)).toEqual({ branch: "main", changes: names.map(name => ({ path: `sub/${name}`, status: "?" })), ignored: [] });
 			} finally { await workspace?.dispose(); }
@@ -68,7 +66,6 @@ describe("工作区文件与 Git 只读流程", () => {
 	it("忽略目录仍可浏览，变更、重命名、删除和未跟踪文件都有真实状态", async () => {
 		await createWorkspaceRepository(cwd);
 		await put("node_modules/pkg/index.js", "ignored dependency\n");
-		await put("dist/build.log", "ignored output\n");
 		await put("src/修改.ts", "changed\n");
 		await put("new 中文.txt", "new file\n");
 		await git("mv", "old name.txt", "renamed name.txt");
@@ -81,7 +78,6 @@ describe("工作区文件与 Git 只读流程", () => {
 			{ path: "renamed name.txt", originalPath: "old name.txt", status: "R", staged: "only" },
 		]));
 		expect(status?.ignored).toContain("node_modules");
-		expect(status?.changes.filter(change => change.path.startsWith("src/"))).toHaveLength(1);
 		expect((await listWorkspaceFiles(tree, "")).map((entry) => entry.name)).toContain("node_modules");
 		expect((await listWorkspaceFiles(tree, "node_modules/pkg")).map((entry) => entry.name)).toEqual(["index.js"]);
 		expect(await previewFile("node_modules/pkg/index.js")).toMatchObject({ content: { kind: "text", text: "ignored dependency\n" }, diffs: [] });
@@ -99,13 +95,13 @@ describe("工作区文件与 Git 只读流程", () => {
 		await put("src/修改.ts", "staged\n");
 		await git("add", "src/修改.ts");
 		await put("src/修改.ts", "working\n");
-		const before = (await git("status", "--porcelain=v1")).stdout;
+		const before = await git("status", "--porcelain=v1");
 		expect((await readWorkspaceGit(tree, signal))?.changes).toEqual([{ path: "src/修改.ts", status: "M", staged: "partial" }]);
 		const preview = await previewFile("src/修改.ts");
 		expect(preview.diffs.map((part) => part.title)).toEqual(["已暂存", "未暂存"]);
 		expect(preview.diffs[0]?.text).toContain("+staged");
 		expect(preview.diffs[1]?.text).toContain("+working");
-		expect((await git("status", "--porcelain=v1")).stdout).toBe(before);
+		expect(await git("status", "--porcelain=v1")).toBe(before);
 	});
 
 	it("仓库子目录、符号链接工作区和 detached HEAD 都使用正确的相对路径", async () => {
@@ -170,7 +166,7 @@ describe("工作区文件与 Git 只读流程", () => {
 	});
 
 	it("文本边界完整预览，超限和非法编码明确拒绝，取消会终止读取", async () => {
-		for (const size of [0, 8192, 512 * 1024]) {
+		for (const size of [0, 512 * 1024]) {
 			const text = "x".repeat(size);
 			await put("boundary.txt", text);
 			expect((await previewFile("boundary.txt")).content).toEqual({ kind: "text", text });

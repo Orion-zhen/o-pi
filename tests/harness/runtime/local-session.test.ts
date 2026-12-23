@@ -11,7 +11,6 @@ import { defaultModelsPath } from "../../../src/harness/models/config/loader.ts"
 import type { WorkspaceSession } from "../../../src/harness/session/workspace-session.ts";
 import { startModelServer, type ModelResponse } from "../../helpers/model-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
-import { withInitialSession } from "../../../src/host/startup.ts";
 
 const temp = useTempDir("opi-native-");
 preserveEnv("HOME", "USERPROFILE", "PI_CODING_AGENT_DIR", "PI_CACHE_RETENTION", "PI_OFFLINE", "PI_SUBAGENT_CHILD");
@@ -175,8 +174,8 @@ it.each(["发送", "取回后取消"])("真实 read 执行期间排队，%s时�
 		expect(queued).toMatchObject({ steering: [{ text: "now" }], followUp: [{ text: "later" }] });
 		expect(server.requests).toHaveLength(1);
 		if (operation === "取回后取消") {
-			expect(session.input.clearQueue().map(message => message.content)).toEqual([
-				[{ type: "text", text: "now" }], [{ type: "text", text: "later" }],
+			expect(session.input.clearQueue()).toEqual([
+				{ text: "now", images: [] }, { text: "later", images: [] },
 			]);
 			const stopped = session.abort();
 			release.resolve();
@@ -360,7 +359,7 @@ it.each(["继续", "改发消息"])("生成工具调用时暂停，重开后%s�
 	expect(session.getLastAssistantText()).toBe("done");
 });
 
-it("继续时保留用户在模型请求期间执行的 Bash 输出", async () => {
+it("继续时保留用户在模型请求期间执行的 Bash 输出", async ({ signal }) => {
 	await writeFile(path.join(cwd, "source"), "file-content");
 	await open(SessionManager.create(cwd));
 	session.loadout.setActiveToolsByName(["read"]);
@@ -369,7 +368,7 @@ it("继续时保留用户在模型请求期间执行的 Bash 输出", async () =
 	const running = session.prompt("原任务");
 	try {
 		await expect.poll(() => server.requests.length).toBe(1);
-		await session.bash.executeBash("echo shell-note", false);
+		await session.bash.executeBash("echo shell-note", false, signal);
 		session.pause();
 	} finally {
 		release.resolve({ tool: "read", args: { path: "source" } });
@@ -465,7 +464,7 @@ it.each([true, false])("信任=%s 时按作用域读取指令和技能，项目�
 	});
 	const signal = new AbortController().signal;
 	const ask = vi.fn(async () => trusted ? "仅本次信任" : "仅本次不信任");
-	await withInitialSession(cwd, signal, manager => attach(manager, signal, ask));
+	await attach(SessionManager.create(cwd), signal, ask);
 	const preview = await session.readSystemPrompt();
 	await session.prompt("check resource scope");
 	expect(ask).toHaveBeenCalledOnce();

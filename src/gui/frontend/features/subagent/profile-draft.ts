@@ -1,6 +1,7 @@
 import {
 	newAgentDocument, parseAgentDocument, updateAgentDocument, validNewProfileFile, type AgentDocument, type AgentFile, type AgentProfile,
 } from "../../../../harness/context/resources/agent-profile.ts";
+import type { SaveSubagentProfileAction } from "../../../../protocol/actions.ts";
 
 type Form = { mode: "form"; base: AgentDocument; text: string; fields: AgentProfile; error: string };
 type Source = (AgentDocument & { mode: "source" }) | { mode: "error"; text: string; error: string };
@@ -43,24 +44,27 @@ export function profileRows(drafts: ProfileDraft[]) {
 	const piNames = new Set<string>();
 	const rows = drafts.map(item => {
 		const { editor, original, deleted } = item;
-		const source = original?.source ?? "pi";
 		const fields = editor.mode === "error" ? undefined : editor.fields;
 		const name = fields?.name.trim() ?? "";
 		const description = fields?.description.trim() ?? "";
 		const file = original?.file ?? `${name || "新预设"}.md`;
+		const action = "saveSubagentProfile";
+		const edit: SaveSubagentProfileAction = original
+			? { action, source: original.source, file, original: original.content, content: deleted ? null : editor.text }
+			: { action, source: "pi", file, original: null, content: editor.text };
 		let nameError = "";
 		if (!name) nameError = "请填写名称";
 		else if (!original && !validNewProfileFile(file)) nameError = "名称包含文件名不支持的字符";
 		else if (!original && files.has(file)) nameError = `文件 ${file} 已存在`;
 		if (!deleted && !nameError) {
-			const counts = names[source];
+			const counts = names[edit.source];
 			counts.set(name, (counts.get(name) ?? 0) + 1);
-			if (source === "pi" && description) piNames.add(name);
+			if (edit.source === "pi" && description) piNames.add(name);
 		}
-		return { item, source, name, description, file, nameError };
+		return { item, edit, name, description, nameError };
 	});
 	return rows.map(row => {
-		const { item, source, name } = row;
+		const { item, edit: { source }, name } = row;
 		const duplicate = (names[source].get(name) ?? 0) > 1;
 		const nameError = row.nameError || (duplicate ? "预设名称重复" : "");
 		const invalid = !!nameError || !row.description;

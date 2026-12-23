@@ -78,7 +78,6 @@ export const sessionActions = [
 		creditId: str({ minLength: 1, maxLength: 4096 }),
 		requestId: str({ minLength: 1, maxLength: 128 }),
 	}),
-	obj({ action: lit("compact"), instructions: short }),
 	obj({
 		action: lit("login"),
 		provider: short,

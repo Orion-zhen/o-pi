@@ -1,13 +1,11 @@
-import { stat } from "node:fs/promises";
 import path from "node:path";
 import { contentText } from "@earendil-works/pi-ai";
 import { CODEX_SPEED_ENTRY, getCodexSpeed } from "../../harness/models/codex-speed/state.ts";
 import { SessionManager } from "../../harness/session/history/manager.ts";
 import { parseSessionEntries } from "../../harness/session/history/jsonl.ts";
 import type { WorkspaceSession } from "../../harness/session/workspace-session.ts";
-import { isRemoteLocation } from "../../harness/workspace/remote/connections/target.ts";
 import { createWorkspaceManager, isRemoteHistoryDir, openHistoryManager, storedWorkspace, type WorkspaceLocation } from "../../harness/session/history/location.ts";
-import { withWorkspaceLocation } from "../workspace/open.ts";
+import { requireLocalDirectory, withWorkspaceLocation } from "../workspace/open.ts";
 
 interface SessionLocation extends WorkspaceLocation { file: string }
 
@@ -39,16 +37,14 @@ export function forkSession(source: SessionLocation, session: WorkspaceSession, 
 }
 
 export function prepareRestore(source: SessionLocation, target: string, signal: AbortSignal) {
-	return withWorkspaceLocation(target, source.cwd, signal, async ({ cwd, sdkCwd }) => {
-		if (!(await stat(sdkCwd)).isDirectory()) throw new Error("工作目录不是文件夹。");
-		signal.throwIfAborted();
-		return { cwd, write: () => SessionManager.forkFrom(source.file, sdkCwd, isRemoteLocation(cwd) ? sdkCwd : undefined) };
-	});
+	return withWorkspaceLocation(target, source.cwd, signal, "create", async ({ cwd, sdkCwd }, takeRemote) => ({
+		cwd, write: () => SessionManager.forkFrom(source.file, sdkCwd, takeRemote ? sdkCwd : undefined),
+	}));
 }
 
 async function importWorkspace(sdkCwd: string, current: WorkspaceLocation): Promise<WorkspaceLocation> {
 	try {
-		if (!(await stat(sdkCwd)).isDirectory()) throw new Error("工作目录不是文件夹。");
+		await requireLocalDirectory(sdkCwd);
 	} catch (error) {
 		if (error instanceof Error && "code" in error && error.code === "ENOENT") return current;
 		throw error;

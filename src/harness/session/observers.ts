@@ -1,7 +1,6 @@
-import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { WorkspaceCommand } from "./tools/execution.ts";
 import type { SessionConfig } from "./options.ts";
-import type { SessionStartEvent } from "./events.ts";
+import type { AgentLoopEvent, SessionStartEvent } from "./events.ts";
 import { DiscordPresenceService } from "../integrations/discord-presence/service.ts";
 import { presenceCommand, presenceMessageEnd, presenceMessageUpdate, startContext } from "../integrations/discord-presence/session.ts";
 import { openPet } from "../integrations/o-pet/session.ts";
@@ -68,7 +67,7 @@ export class SessionBindings {
 
 	notify(message: string, level: "warning" | "error") { this.config.host.ui.notify(message, level); }
 
-	async forward(event: AgentEvent) {
+	async forward(event: AgentLoopEvent) {
 		if (event.type === "agent_start") this.turn = 0;
 		await this.session.tools.observe(event, this.turn);
 		if (event.type === "turn_end") this.turn++;

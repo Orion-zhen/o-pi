@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
+import type { ImageContent, TextContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import { payloadKey } from "../../protocol/output-reference.ts";
 import { type MessageContent, type MessageImage, type ChatMessage, type ToolOutputView, type ToolResultView, type ToolOutput } from "../../protocol/messages.ts";
 import { projectToolOutput } from "./tool-output.ts";
@@ -38,7 +38,8 @@ export class AttachmentStore {
 	/** 各进程的工具调用 ID 独立，延迟读取的载荷归同一会话。 */
 	child(): AttachmentStore { return new AttachmentStore(this.images, this.outputs); }
 	private progressSlots = new Map<string, ProgressSlot>();
-	private pendingResults = new Map<string, ToolOutputView>();
+	/** 恢复暂停的调用时会复用调用 ID，结果跟随各自的消息。 */
+	readonly results = new WeakMap<ToolResultMessage, ToolOutputView>();
 
 	image(id: string): string {
 		const data = this.images.get(id);
@@ -80,19 +81,10 @@ export class AttachmentStore {
 		this.outputs.delete(slot.id);
 		for (const id of slot.images) this.images.delete(id);
 	}
-	private complete(toolCallId: string, name: string, output: ToolOutput, isError: boolean): ToolOutputView {
+	complete(toolCallId: string, name: string, output: ToolOutput, isError: boolean): ToolOutputView {
 		const slot = this.detachProgress(toolCallId);
 		if (slot) slot.version++;
 		return this.output(name, output, isError, slot);
-	}
-	/** 顶层结果供实时消息和历史共用，历史接管后释放暂存。 */
-	retainResult(toolCallId: string, name: string, output: ToolOutput, isError: boolean): ToolOutputView {
-		const value = this.complete(toolCallId, name, output, isError);
-		this.pendingResults.set(toolCallId, value);
-		return value;
-	}
-	releaseResult(toolCallId: string): void {
-		this.pendingResults.delete(toolCallId);
 	}
 	output(name: string, output: ToolOutput, isError = false, slot?: ProgressSlot): ToolOutputView {
 		// 工具结果的 content 是扩展边界，只识别顶层的标准图片块。
@@ -141,8 +133,12 @@ export class AttachmentStore {
 			}
 			case "toolResult": {
 				const { content, details, ...fields } = message;
-				return { ...fields, output: this.pendingResults.get(message.toolCallId)
-					?? this.complete(message.toolCallId, message.toolName, { content, details }, message.isError) };
+				let output = this.results.get(message);
+				if (!output) {
+					output = this.output(message.toolName, { content, details }, message.isError);
+					this.results.set(message, output);
+				}
+				return { ...fields, output };
 			}
 			default: return message;
 		}

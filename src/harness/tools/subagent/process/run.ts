@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { resolve as resolvePath } from "node:path";
+import { isRecord } from "../../../platform/record.ts";
 import { getAgentDir } from "../../../platform/storage/agent-paths.ts";
-import type { ChildEvent, ChildFrame, ChildTask } from "./protocol.ts";
+import type { ChildFrame, ChildTask, ObservedChildEvent } from "./protocol.ts";
 import { hostServices, type HostServices } from "../../../platform/process/host-services.ts";
 import { childInvocation } from "../../../platform/process/invocation.ts";
 import type { ModelUsage } from "../../../observability/stats/background-usage.ts";
@@ -16,7 +17,7 @@ export interface ProcessRunOptions {
 	pause: AbortSignal;
 	onUpdate?: (progress: ProcessRunProgress) => void;
 	onUsage: (message: ModelUsage) => void;
-	onEvent: (event: ChildEvent) => void;
+	onEvent: (event: ObservedChildEvent) => void;
 }
 
 function localAgentSpawner(): HostServices["spawnAgent"] {
@@ -87,12 +88,13 @@ export async function runAgentProcess(timeoutMs: number, cwd: string, task: Chil
 		}
 		function processJsonLine(line: string) {
 			if (callbackError || !line.trim()) return;
-			let event: ChildFrame, updated: boolean;
+			let result;
 			try {
-				event = parseJsonEvent(line);
-				if (event.type === "paused") { paused = event; return; }
-				updated = progress.consume(event);
+				const frame = parseJsonEvent(line);
+				if (frame.type === "paused") { paused = frame; return; }
+				result = progress.consume(frame);
 			} catch { parseErrors++; return; }
+			const { event, updated } = result;
 			deliver(() => {
 				onEvent(event);
 				if (event.type === "message_end" && event.message.role === "assistant") onUsage(event.message);
@@ -167,8 +169,9 @@ function buildChildEnv(inherit: readonly string[]): NodeJS.ProcessEnv {
 
 function parseJsonEvent(line: string): ChildFrame {
 	const value: unknown = JSON.parse(line);
-	if (typeof value !== "object" || value === null || Array.isArray(value) || typeof Reflect.get(value, "type") !== "string") {
-		throw new Error("Subagent event must be an object with a type");
+	if (!isRecord(value) || typeof value.type !== "string") throw new Error("Subagent event must be an object with a type");
+	if (value.type === "message_start" && (!isRecord(value.message) || value.message.role !== "assistant")) {
+		throw new Error("Expected assistant message_start");
 	}
 	return value as ChildFrame;
 }

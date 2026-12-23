@@ -2,7 +2,7 @@ import path from "node:path";
 import os from "node:os";
 import { lstat, readdir } from "node:fs/promises";
 import { getAgentDir, getSessionsDir, getDebugLogPath } from "../../harness/platform/storage/agent-paths.ts";
-import { shellOutputDirectory, exportDirectoryPrefix, resourceCacheDirectory, subagentRunsDirectory, telemetryReportDirectory, telemetryRunsDirectory, userHistoryPath } from "../../harness/platform/storage/paths.ts";
+import { shellOutputDirectory, resourceCacheDirectory, subagentRunsDirectory, telemetryReportDirectory, telemetryRunsDirectory, userHistoryPath } from "../../harness/platform/storage/paths.ts";
 import { missingStorage, storageChildren } from "../../harness/platform/storage/tree.ts";
 import type { StorageSourceId } from "../../protocol/storage.ts";
 import { historyRoot, remoteHistoryRoots } from "../../harness/session/history/location.ts";
@@ -25,7 +25,6 @@ export function storageSources(): StorageSource[] {
 	const resources = resourceCacheDirectory();
 	const shell = shellOutputDirectory();
 	const temporary = os.tmpdir();
-	const exportPrefix = path.basename(exportDirectoryPrefix());
 	const agent = getAgentDir();
 	const subagents = subagentRunsDirectory(agent);
 	return [
@@ -33,7 +32,7 @@ export function storageSources(): StorageSource[] {
 			id: "sessions", title: "会话历史",
 			paths: [getSessionsDir(), ...remoteHistoryRoots()], async candidates(signal) {
 				const entries = await readSessionIndex(undefined, signal);
-				return entries.flatMap(({ path: file, summary }) => summary ? [candidate(historyRoot(path.dirname(file)), file, summary.title)] : []);
+				return entries.map(({ path: file, summary }) => candidate(historyRoot(path.dirname(file)), file, summary.title));
 			},
 		},
 		{
@@ -74,7 +73,7 @@ export function storageSources(): StorageSource[] {
 					for (const file of await storageChildren(directory, (name) => name.endsWith(".log"))) result.push(candidate(shell, file));
 				}
 				// SDK 暂未提供输出文件的枚举接口，只识别其生成的随机文件名。
-				result.push(...await children(temporary, (name) => name.startsWith(exportPrefix) || /^pi-(?:bash-[a-f\d]{16}\.log|codemode-[a-f\d]{16}\.txt|mcp-[a-f\d]{16}(?:\.[\w-]+)?|clipboard-[a-f\d-]{36}\.[\w]+)$/u.test(name)));
+				result.push(...await children(temporary, (name) => /^pi-(?:bash-[a-f\d]{16}\.log|codemode-[a-f\d]{16}\.txt|mcp-[a-f\d]{16}(?:\.[\w-]+)?|clipboard-[a-f\d-]{36}\.[\w]+)$/u.test(name)));
 				return result;
 			},
 		},

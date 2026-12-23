@@ -31,16 +31,14 @@ it("检查全部有效配置的命令，包含禁用项和项目覆盖，不启�
 		local: { languages: { javascript: "*.js" } },
 		remote: { tcp: { host: "127.0.0.1", port: fake.port }, languages: { go: "*.go" } },
 	} }));
-	for (let i = 0; i < 2; i++) {
-		expect(await readLspServers(localWorktree(fixture.workspace))).toEqual({
-			path: path.join(project, "lsp.jsonc"),
-			servers: [
-				{ id: "local", languages: ["typescript", "javascript"], transport: { type: "stdio", command: process.execPath, args: command.slice(1), executable: process.execPath } },
-				{ id: "missing", languages: ["python"], transport: { type: "stdio", command: "definitely-missing-lsp", args: [], executable: null } },
-				{ id: "remote", languages: ["go"], transport: { type: "tcp", host: "127.0.0.1", port: fake.port } },
-			],
-		});
-	}
+	expect(await readLspServers(localWorktree(fixture.workspace))).toEqual({
+		path: path.join(project, "lsp.jsonc"),
+		servers: [
+			{ id: "local", languages: ["typescript", "javascript"], transport: { type: "stdio", command: process.execPath, args: command.slice(1), executable: process.execPath } },
+			{ id: "missing", languages: ["python"], transport: { type: "stdio", command: "definitely-missing-lsp", args: [], executable: null } },
+			{ id: "remote", languages: ["go"], transport: { type: "tcp", host: "127.0.0.1", port: fake.port } },
+		],
+	});
 	expect(fake.connections).toBe(0);
 	await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 });
@@ -97,7 +95,6 @@ it.skipIf(process.platform === "win32")("非可执行文件和目录不算找到
 });
 
 it("配置损坏向查询边界报错，不伪装成命令未找到", async () => {
-	const file = await configure({});
-	await writeFile(file, "{broken");
+	await writeFile(path.join(fixture.configDir, "lsp.jsonc"), "{broken");
 	await expect(readLspServers(localWorktree(fixture.workspace))).rejects.toThrow();
 });

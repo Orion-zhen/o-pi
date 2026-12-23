@@ -27,7 +27,7 @@ describe("消息队列同步", () => {
 		}
 	});
 
-	it.each([false, true])("普通停止按投递顺序取回队列且仅回填发起客户端，queued=%s", async (queued) => {
+	it("普通停止按投递顺序取回队列且仅回填发起客户端", async () => {
 		const id = snapshot().sessionId;
 		const start = events.length;
 		const other = host.host.createClient(id);
@@ -35,10 +35,8 @@ describe("消息队列同步", () => {
 		const task = send("读取文件并写入结果");
 		try {
 			await expect.poll(() => readDialogs(host).length).toBe(1);
-			if (queued) {
-				await send("下一条跟进");
-				for (const text of ["第一条引导", "第二条引导"]) await dispatch({ ...prompt(text), behavior: "steer" });
-			}
+			await send("下一条跟进");
+			for (const text of ["第一条引导", "第二条引导"]) await dispatch({ ...prompt(text), behavior: "steer" });
 			await dispatch({ action: "abort" });
 			await task;
 			expect(snapshot()).toMatchObject({ running: false, compacting: false,
@@ -46,7 +44,7 @@ describe("消息队列同步", () => {
 			expect(snapshot().messages.filter((message) => message.role === "user")).toHaveLength(1);
 			const text = "第一条引导\n\n第二条引导\n\n下一条跟进";
 			const restored = events.slice(start).filter(event => event.type === "editor");
-			expect(restored).toEqual(queued ? [{ type: "editor", sessionId: id, text, mode: "prepend" }] : []);
+			expect(restored).toEqual([{ type: "editor", sessionId: id, text, mode: "prepend" }]);
 			expect(otherEvents.filter((event) => event.type === "editor")).toEqual([]);
 		} finally {
 			other.close();

@@ -45,13 +45,13 @@ function ProfileList({ initial, settings: props }: EditorProps<"subagentProfiles
 function ProfileRow({ row, open, toggle, update, send, disabled, models, tools }: Props & {
 	row: ReturnType<typeof profileRows>[number]; open: boolean; toggle: (expanded: boolean) => void; update: (next: ProfileDraft | null) => void;
 }) {
-	const { item, name, source, description, file, nameError, invalid, overridden } = row;
+	const { item, edit, name, description, nameError, invalid, overridden } = row;
 	const { id, original, editor, deleted } = item;
+	const { source, file, content } = edit;
 	const origin = source === "pi" ? ".pi" : ".agents";
 	const present = useIsPresent();
 	async function save() {
-		const content = deleted ? null : editor.text;
-		await send({ action: "saveSubagentProfile", source, file, original: original?.content ?? null, content });
+		await send(edit);
 		update(content === null ? null : {
 			id, original: { source, file, content, link: false }, deleted: false,
 			editor: editor.mode === "source" ? editor : formEditor(parseAgentDocument(content)),

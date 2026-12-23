@@ -3,29 +3,37 @@ import { executeSkillLoad, findSkill } from "../../context/skills/executor.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "../../models/auth/guidance.ts";
 import { expandPromptTemplate, expandTemplate, type PromptTemplate } from "../../context/templates/template.ts";
 import { processImage } from "../../platform/media/image/process.ts";
-import type { PromptOptions } from "../options.ts";
+import type { PromptImage, PromptOptions } from "../options.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 
 export type ResolvedPrompt = string
 	| { kind: "skill"; name: string; task: string }
 	| { kind: "template"; template: PromptTemplate; args: string };
 export type QueuedMessage = Readonly<{ id: number; text: string }>;
+type QueuedPrompt = { preview: QueuedMessage; images: PromptImage[] };
 
 export class SessionInput {
 	constructor(private session: WorkspaceSession) {}
 
 	// SDK 负责投递，界面需要显示两条队列的全部内容。相同文本也按消息对象区分。
-	private readonly steer = new Map<UserMessage, QueuedMessage>();
-	private readonly followUp = new Map<UserMessage, QueuedMessage>();
+	private readonly steer = new Map<UserMessage, QueuedPrompt>();
+	private readonly followUp = new Map<UserMessage, QueuedPrompt>();
 	private nextId = 0;
 
 	get queue() {
-		return { steering: [...this.steer.values()], followUp: [...this.followUp.values()] };
+		return {
+			steering: Array.from(this.steer.values(), item => item.preview),
+			followUp: Array.from(this.followUp.values(), item => item.preview),
+		};
 	}
 
-	queuePrompt(message: UserMessage, mode: PromptOptions["streamingBehavior"]) {
+	stagePrompt(text: string, { images = [], streamingBehavior: mode }: PromptOptions = {}) {
+		const message: UserMessage = {
+			role: "user", timestamp: Date.now(), content: [{ type: "text", text }, ...images],
+		};
+		if (!this.session.isStreaming) return message;
 		if (!mode) throw new Error("Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.");
-		this[mode].set(message, { id: this.nextId++, text: contentText(message.content, "") });
+		this[mode].set(message, { preview: { id: this.nextId++, text }, images });
 		this.session.agent[mode](message);
 		this.session.emit({ type: "queue_update" });
 	}
@@ -39,12 +47,15 @@ export class SessionInput {
 	}
 
 	clearQueue() {
-		const messages = [...this.steer.keys(), ...this.followUp.keys()];
+		const messages = [...this.steer.values(), ...this.followUp.values()];
 		this.steer.clear();
 		this.followUp.clear();
 		this.session.agent.clearAllQueues();
 		this.session.emit({ type: "queue_update" });
-		return messages;
+		return messages.map(({ preview, images }) => ({
+			text: preview.text,
+			images: images.map(({ data, mimeType }) => ({ data, mimeType })),
+		}));
 	}
 
 	async preparePrompt(prompt: ResolvedPrompt): Promise<string | undefined> {
