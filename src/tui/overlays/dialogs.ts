@@ -65,7 +65,7 @@ export function dialogContent(dialog: SessionDialog, auth: string, send: (reply:
 		const details: string[] = [];
 		if (dialog.deadline) details.push(theme.warning(`${new Date(dialog.deadline).toLocaleTimeString()} 超时`));
 		if (review?.kind === "running") details.push(theme.teal("正在审查…"));
-		if (review?.kind === "unavailable") details.push(theme.warning("审查暂不可用"));
+		if (review?.kind === "unavailable") details.push(review.retryable ? theme.warning("审查失败：") + plain(review.error) : theme.warning("审查暂不可用"));
 		if (review?.kind === "ready") {
 			const decision = review.decision === "allow" ? theme.good(bold("建议允许")) : theme.danger(bold("建议拒绝"));
 			const auto = review.end ? theme.warning(` · ${new Date(review.end).toLocaleTimeString()} 自动执行`) : "";

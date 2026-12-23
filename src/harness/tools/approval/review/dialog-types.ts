@@ -21,4 +21,8 @@ export type ApprovalOptions = readonly [ApprovalChoice, ...ApprovalChoice[]];
 export type ApprovalVariable = { name: string } & ({ kind: "value"; value: string } | { kind: "hidden" | "unset" });
 
 export interface ReviewOpinion { decision: "allow" | "deny"; reason: string }
-export type ReviewState = { kind: "running" } | { kind: "unavailable"; retryable: boolean } | ({ kind: "ready"; start: number; end: number | null } & ReviewOpinion);
+export type ReviewState =
+	| { kind: "running" }
+	| { kind: "unavailable"; retryable: false }
+	| { kind: "unavailable"; retryable: true; error: string }
+	| ({ kind: "ready"; start: number; end: number | null } & ReviewOpinion);

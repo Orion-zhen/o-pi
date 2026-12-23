@@ -57,9 +57,9 @@ it("评审失败保留原截止时间", async () => {
 	const { dialogs, result, pending } = open(200);
 	const deadline = dialogs.list()[0]?.deadline;
 	await vi.advanceTimersByTimeAsync(75);
-	result.reject(new Error("model unavailable"));
+	result.reject(new Error("\x1b[31mmodel unavailable\x1b[0m"));
 	await vi.advanceTimersByTimeAsync(0);
-	expect(dialogs.list()[0]).toMatchObject({ stage: { kind: "choose", review: { kind: "unavailable" } }, deadline });
+	expect(dialogs.list()[0]).toMatchObject({ stage: { kind: "choose", review: { kind: "unavailable", retryable: true, error: "model unavailable" } }, deadline });
 	await vi.advanceTimersByTimeAsync(125);
 	await expect(pending).resolves.toEqual({ kind: "denied" });
 });
