@@ -98,7 +98,7 @@ export interface ClientQueryResults {
 	files: { label: string; value: string }[];
 	workspaceFiles: WorkspaceEntry[];
 	workspaceGit: WorkspaceGit | null;
-	workspaceBranch: string;
+	workspaceBranch: string | null;
 	lspServers: LspServers;
 	previewFile: FilePreview;
 	complete: { value: string; label: string; description?: string }[];

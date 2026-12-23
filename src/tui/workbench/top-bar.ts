@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { sep } from "node:path";
 import { HStack, MouseRegion, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { canResumeSession } from "../../client/interrupt.ts";
+import { readResult } from "../../client/latest-request.ts";
 import { bold, branchIcon, line, type Theme } from "../ui/theme.ts";
 import type { Workbench } from "./workbench.ts";
 
@@ -28,7 +29,7 @@ function button(label: (width: number) => string, click: () => void) {
 }
 
 export class TopBar extends HStack {
-	private branch = "";
+	private branch: string | null = null;
 
 	constructor(private ui: Workbench) {
 		super([], { gap: 1 });
@@ -52,14 +53,14 @@ export class TopBar extends HStack {
 		return muted("…" + tail.replace(/^[^/\\]+(?=[/\\])/, "")) + branch;
 	}
 
-	resetBranch() { this.branch = ""; }
+	resetBranch() { this.branch = null; }
 
-	async refreshBranch() {
+	async refreshBranch(cwd: string) {
 		const { client, requests, session } = this.ui;
-		if (!session || client.closed) return;
-		const branch = await requests.workspace.query({ query: "workspaceBranch", cwd: session.cwd }).catch(() => "");
+		const branch = await readResult(() => requests.workspace.query({ query: "workspaceBranch", cwd }));
 		if (this.ui.session !== session || client.closed) return;
-		this.branch = branch;
+		this.branch = branch.state === "ready" ? branch.value : null;
+		if (branch.state === "error") this.ui.flash(line(branch.message));
 		this.ui.requestRender();
 	}
 }

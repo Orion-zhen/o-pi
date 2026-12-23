@@ -6,10 +6,10 @@ import { commandUsage, draftCommand } from "../../client/draft.ts";
 import { interruptAction } from "../../client/interrupt.ts";
 import { toolStatus } from "../../client/tool-status.ts";
 import { isLocal } from "../commands/catalog.ts";
+import { cycleModel, cycleThinking } from "../commands/models.ts";
 import { ButtonRow } from "../ui/button-row.ts";
 import { contextIcon, line, toolIcons } from "../ui/theme.ts";
 import type { Action, Workbench } from "../workbench/workbench.ts";
-import { ImageClipboard } from "./clipboard.ts";
 import { Completion } from "./completion.ts";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
@@ -56,11 +56,6 @@ export type Draft = Pick<PromptInput, "text" | "images">;
 export class Composer extends Editor {
 	images: Draft["images"] = [];
 	private imageButtons: ButtonRow<number> | undefined;
-	readonly clipboard = new ImageClipboard(result => {
-		if (typeof result === "string") this.ui.flash(result);
-		else this.images.push(result);
-		this.ui.requestRender();
-	});
 	private loader: Progress | undefined;
 	private statusWidth = 0;
 	private listWidth = 0;
@@ -76,7 +71,7 @@ export class Composer extends Editor {
 		this.onSubmit = text => ui.submit(text, this.followUp ? "followUp" : "steer");
 	}
 
-	get input() {
+	private get input() {
 		const text = this.getExpandedText().trim();
 		return { text, shell: parseShellCommand(text) };
 	}
@@ -87,13 +82,53 @@ export class Composer extends Editor {
 
 	set draft({ text, images }: Draft) {
 		this.setText(text);
-		this.images = images;
+		this.images = [...images];
+	}
+
+	clear() {
+		this.ui.clipboard.cancel();
+		this.draft = { text: "", images: [] };
+	}
+
+	dispose() {
+		this.stop();
+		// setText 同时取消编辑器的补全请求。
+		this.clear();
+	}
+
+	shortcut(key: string | undefined) {
+		const { snapshot, activate, send } = this.ui;
+		if (key === "ctrl+d" && !this.getText() && !this.images.length && !this.ui.clipboard.pending) activate("quit");
+		else if (key === "ctrl+x" && snapshot) activate("copy");
+		else if (key === "ctrl+r") activate("history");
+		else if (key === "alt+up" || key === "alt+q") activate("restore");
+		else if (snapshot && (key === "ctrl+p" || key === "shift+ctrl+p" || key === "alt+p")) {
+			const model = cycleModel(snapshot, key === "ctrl+p" ? 1 : -1);
+			if (model) send({ action: "model", provider: model.provider, id: model.id });
+			else this.ui.flash("没有其他可切换的模型");
+		} else if (key === "shift+tab") {
+			const level = cycleThinking(snapshot);
+			if (level) send({ action: "thinking", level });
+			else this.ui.flash("当前模型没有其他思考级别");
+		} else return false;
+		return true;
+	}
+
+	handleEscape() {
+		const { snapshot, activate } = this.ui;
+		if (this.ui.clipboard.pending) this.ui.clipboard.cancel();
+		else if (snapshot?.running) activate(interruptAction(snapshot));
+		else {
+			const { text, shell } = this.input;
+			if (!text && !this.images.length) return false;
+			if (shell) this.setText("");
+		}
+		return true;
 	}
 
 	override handleInput(data: string) {
 		if (matchesKey(data, "ctrl+v")) {
-			this.clipboard.start(this.ui.terminal);
-			return;
+			return this.ui.clipboard.start();
 		}
 		if (this.images.length && matchesKey(data, "backspace")) {
 			const { line, col } = this.getCursor();
@@ -102,7 +137,7 @@ export class Composer extends Editor {
 				return;
 			}
 		}
-		this.disableSubmit = this.clipboard.pending;
+		this.disableSubmit = this.ui.clipboard.pending;
 		// 让 Editor 统一处理候选确认、长粘贴展开与提交后的撤销栈清理。
 		this.followUp = matchesKey(data, "alt+enter") || matchesKey(data, "ctrl+q");
 		const key = this.followUp ? "\r" : data;
@@ -130,7 +165,7 @@ export class Composer extends Editor {
 		this.loader ??= new Progress(this.ui);
 	}
 
-	stop() {
+	private stop() {
 		this.loader?.stop();
 		this.loader = undefined;
 	}
@@ -163,7 +198,7 @@ export class Composer extends Editor {
 		const { muted, danger, warning, accent, teal } = this.ui.theme;
 		const { snapshot } = this.ui;
 		const model = snapshot?.model;
-		const level = model && snapshot ? ":" + snapshot.thinking : "";
+		const level = snapshot?.model ? ":" + snapshot.thinking : "";
 		const space = width - level.length - 1;
 		let label = model ? line(model.provider + "/" + model.id) : "选择模型";
 		const row = new ButtonRow<Action>(space - 2);
@@ -204,7 +239,7 @@ export class Composer extends Editor {
 	private imageRow(width: number) {
 		const row = new ButtonRow<number>(width, 1);
 		this.imageButtons = row;
-		const pending = this.clipboard.pending ? "读取图片…" : "";
+		const pending = this.ui.clipboard.pending ? "读取图片…" : "";
 		let room = width - (pending ? visibleWidth(pending) + 1 : 0);
 		let start = this.images.length;
 		while (start > 0) {
@@ -232,7 +267,7 @@ export class Composer extends Editor {
 		if (command?.argumentHint && !isLocal(command.name)) {
 			rows.push(theme.muted(truncateToWidth("  " + line(commandUsage(command)), width, "…")));
 		}
-		if (this.images.length || this.clipboard.pending) rows.push(this.imageRow(width));
+		if (this.images.length || this.ui.clipboard.pending) rows.push(this.imageRow(width));
 		this.footerRow = rows.length;
 		rows.push(this.footer(width));
 		return rows;

@@ -1,10 +1,10 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import { expect, it, vi } from "vitest";
+import { assert, expect, it, vi } from "vitest";
 import { SessionManager } from "../../src/harness/session/history/manager.ts";
-import { assistant, billedReply } from "../helpers/transcript-fixtures.ts";
+import { assistant, billedReply, user } from "../helpers/transcript-fixtures.ts";
 import { storeSession } from "../helpers/session-fixture.ts";
-import { agentDir, click, cwd, model, quit, reply, screen, shown, start, terminal, ui } from "./helpers.ts";
+import { agentDir, click, cwd, hidden, model, quit, reply, screen, shown, start, terminal } from "./helpers.ts";
 
 it("跟进和引导分开排队，取回时按投递顺序放在最新草稿前，当前回复继续", async () => {
 	const pending = Promise.withResolvers<{ text: string }>();
@@ -50,17 +50,16 @@ it("空闲时 Alt+Enter 正常提交，Ctrl+X 复制最后回复，Ctrl+R 连续
 it("粘贴长 Shell 命令后可用 Esc 清空，再次粘贴提交时执行完整命令", async () => {
 	terminal.resize(80);
 	await start();
-	const command = "echo " + "x".repeat(1024);
+	const command = "echo " + "x".repeat(1024) + " paste-complete";
 	const paste = `\x1b[200~  !!${command}\n\x1b[201~`;
 	terminal.input(paste);
 	await shown("!! 结果不计入上下文");
 	terminal.input("\x1b");
-	await expect.poll(() => screen().join("")).not.toContain("结果不计入上下文");
+	await hidden("结果不计入上下文");
 	terminal.input(paste);
 	terminal.input("\r");
-	await expect.poll(() => ui.snapshot?.entries.at(-1)?.messages.at(-1)).toMatchObject({
-		role: "bashExecution", command, excludeFromContext: true, exitCode: 0,
-	});
+	await shown("paste-complete");
+	await shown("不计入上下文");
 	expect(model.requests).toHaveLength(0);
 });
 
@@ -71,12 +70,12 @@ it("只在空编辑器连续按 Esc 打开分支，Ctrl+C 清空草稿并防止�
 	terminal.type("!pwd");
 	await shown("!! 结果不计入上下文");
 	terminal.input("\x1b");
-	await expect.poll(() => screen().join("")).not.toContain("结果不计入上下文");
+	await hidden("结果不计入上下文");
 	terminal.type("/sta");
 	await shown("/stats");
 	terminal.input("\x1b");
 	terminal.input("\x1b");
-	await expect.poll(() => screen().join("")).not.toContain("/stats");
+	await hidden("/stats");
 	expect(screen().at(-3)).toContain("/sta");
 	terminal.input("\x03");
 	terminal.input("\x1b");
@@ -136,7 +135,7 @@ it("按 Ctrl+方向键跳到相邻提问，独立于输入历史和滚动行数"
 it("底栏按宽度展示上下文容量和统计用量，紧凑时保留模型和用量入口", async () => {
 	const manager = SessionManager.create(cwd);
 	manager.appendSessionInfo("检查消耗");
-	manager.appendMessage({ role: "user", timestamp: 1, content: "继续" });
+	manager.appendMessage(user);
 	manager.appendMessage(billedReply);
 	await start();
 	await click("检查消耗");
@@ -156,6 +155,7 @@ it("底栏按宽度展示上下文容量和统计用量，紧凑时保留模型�
 it.each([false, true])("底栏和统计页区分未定价与零费用，服务商返回费用：%s", async totalFromProvider => {
 	const manager = SessionManager.create(cwd);
 	manager.appendSessionInfo("费用检查");
+	manager.appendMessage(user);
 	const message = assistant([{ type: "text", text: "完成" }], "stop");
 	message.usage.cost.totalFromProvider = totalFromProvider;
 	manager.appendMessage(message);
@@ -242,7 +242,9 @@ it("从窄屏帮助筛选并执行导出命令，将对话保存到启动目录"
 	await shown("/export jsonl");
 	terminal.input("\r");
 	await shown("已导出");
-	const content = await readFile(join(launchDir, `${ui.sessionId}.jsonl`), "utf8");
+	const file = (await readdir(launchDir)).find(name => name.endsWith(".jsonl"));
+	assert.isDefined(file);
+	const content = await readFile(join(launchDir, file), "utf8");
 	expect(content).toContain("检查日志");
 	expect(content).toContain("已收到问题");
 	terminal.type("/export html\r");

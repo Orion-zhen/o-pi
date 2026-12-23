@@ -34,7 +34,7 @@ function openBranch(ui: Workbench, { entry: { id: entryId, label }, text, user }
 }
 
 export function branchRows(ui: Workbench, questions: boolean, query: string | undefined, selected: string | undefined) {
-	if (!ui.history) return { rows: [], index: 0 };
+	if (!ui.history) return { rows: [] };
 	const { entries, leafId } = ui.history;
 	const { accent, muted, rule, teal, warning } = ui.theme;
 	const parents = new Map(entries.map(entry => [entry.id, entry.parentId]));

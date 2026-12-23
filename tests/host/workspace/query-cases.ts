@@ -31,6 +31,7 @@ describe("工作区查询边界", () => {
 	});
 
 	it("模型运行期间并发读取文件树、Git 状态和预览，刷新后可见外部变更", async () => {
+		expect(await api.workspace.query({ query: "workspaceBranch", cwd })).toBeNull();
 		await execGit(cwd, ["init", "-b", "main"]);
 		expect(await api.workspace.query({ query: "workspaceBranch", cwd })).toBe("main");
 		await writeFile(path.join(cwd, "other.txt"), "other\n");

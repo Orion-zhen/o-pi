@@ -14,9 +14,9 @@ import type { StatsSnapshot } from "../../harness/observability/stats/types.ts";
 import type { LiveTelemetryReport } from "../../harness/observability/telemetry/report/types.ts";
 import { editDraft } from "../../client/draft.ts";
 import { fileReference } from "../../client/file-reference.ts";
-import { canResumeSession, interruptAction } from "../../client/interrupt.ts";
+import { canResumeSession } from "../../client/interrupt.ts";
 import { localCommand, runLocal } from "../commands/catalog.ts";
-import { cycleModel, cycleThinking } from "../commands/models.ts";
+import { ImageClipboard } from "../composer/clipboard.ts";
 import { Composer, type Draft } from "../composer/composer.ts";
 import { Popups } from "../overlays/popups.ts";
 import { SidePanel } from "../sidebar/side-panel.ts";
@@ -39,6 +39,11 @@ export class Workbench extends TuiAltScreen {
 	private readonly bar = new TopBar(this);
 	private readonly transcript = new Transcript(this);
 	private readonly main: VStack;
+	readonly clipboard = new ImageClipboard(this.terminal, result => {
+		if (typeof result === "string") this.flash(result);
+		else this.composer.images.push(result);
+		this.requestRender();
+	});
 	private composer = new Composer(this);
 	private panel: "auto" | "open" | "closed" = "auto";
 	private floating: OverlayHandle | undefined;
@@ -72,7 +77,7 @@ export class Workbench extends TuiAltScreen {
 		this.setFocus(this.composer);
 		this.onTerminalColorSchemeChange(() => this.refreshTheme());
 		this.addInputListener(data => {
-			if (this.composer.clipboard.consume(data)) return { consume: true };
+			if (this.clipboard.consume(data)) return { consume: true };
 			if (isKeyRelease(data) || !this.shortcut(data)) return;
 			this.requestRender();
 			return { consume: true };
@@ -83,8 +88,6 @@ export class Workbench extends TuiAltScreen {
 		});
 		connection.attend({ focused: true, destination: null });
 	}
-
-	get sessionId() { return this.session?.id ?? null; }
 
 	get snapshot() {
 		return this.history && "canSubmit" in this.history ? this.history : null;
@@ -98,8 +101,8 @@ export class Workbench extends TuiAltScreen {
 
 	protected override beforeTerminalStop(options: TuiStopOptions) {
 		this.side.endSearch();
-		this.composer.clipboard.cancel();
-		this.composer.stop();
+		this.composer.dispose();
+		this.clipboard.clearFragment();
 		super.beforeTerminalStop(options);
 	}
 
@@ -133,7 +136,7 @@ export class Workbench extends TuiAltScreen {
 			case "telemetry": return this.popups.show({
 				kind: "text", title: "遥测", preferredWidth: 68,
 				text: (theme, width) => this.telemetry ? telemetryText(this.telemetry, theme, width) : theme.muted("暂无数据"),
-			}, "telemetry");
+			}, { report: "telemetry" });
 			default: return this.popups.panel({ kind: name });
 		}
 	};
@@ -179,13 +182,13 @@ export class Workbench extends TuiAltScreen {
 				return this.flash("命令不支持附件，请移除附件后再执行。");
 			}
 			this.composer.addToHistory(text);
-			return runLocal(this, command);
+			return void runLocal(this, command);
 		}
 		if (!this.snapshot?.canSubmit) {
 			this.composer.setText(text);
 			return this.flash("当前会话暂时无法发送");
 		}
-		if (text) this.composer.addToHistory(text);
+		this.composer.addToHistory(text);
 		this.composer.images = [];
 		this.transcript.scrollToEnd();
 		this.send({ action: "prompt", text, behavior, images, files: [] });
@@ -211,7 +214,7 @@ export class Workbench extends TuiAltScreen {
 	};
 
 	private writeDraft(id: string, text: string, mode: "replace" | "prepend", images: Draft["images"] = []) {
-		const current = id === this.sessionId;
+		const current = id === this.session?.id;
 		const draft = current ? this.composer.draft : this.drafts.get(id);
 		const value = {
 			text: editDraft(draft?.text ?? "", text, mode),
@@ -224,10 +227,8 @@ export class Workbench extends TuiAltScreen {
 	private select({ session, draftFrom }: Selection) {
 		if (this.session) {
 			this.drafts.set(this.session.id, this.composer.draft);
-			// 取消旧补全，替换编辑器以隔离撤销记录和粘贴缓冲区。
-			this.composer.clipboard.cancel();
-			this.composer.stop();
-			this.composer.setText("");
+			// 替换编辑器以隔离撤销记录和粘贴缓冲区。
+			this.composer.dispose();
 			this.main.removeChild(this.composer);
 			this.composer = new Composer(this);
 			this.main.addChild(this.composer);
@@ -243,7 +244,7 @@ export class Workbench extends TuiAltScreen {
 		if (session) {
 			// 首次绑定沿用加载期间的输入，切换会话时新编辑器本身就是空的。
 			const draft = this.drafts.get(draftFrom ?? session.id);
-			if (draft) this.composer.draft = { text: draft.text, images: [...draft.images] };
+			if (draft) this.composer.draft = draft;
 			this.drafts.delete(session.id);
 		}
 		this.setFocus(this.composer);
@@ -257,33 +258,27 @@ export class Workbench extends TuiAltScreen {
 			case "selected": return this.select(event);
 			case "stream": {
 				const snapshot = this.snapshot;
-				if (snapshot?.sessionId === event.sessionId) this.history = { ...snapshot, streamingMessage: event.value };
+				if (snapshot) this.history = { ...snapshot, streamingMessage: event.value };
 				return;
 			}
 			case "snapshot": case "offlineHistory": {
 				const previous = this.snapshot;
-				if (!this.history && event.type === "snapshot" && event.value) {
-					for (const item of event.value.inputHistory) this.composer.addToHistory(item);
-				}
 				this.history = event.value;
+				if (!this.stopped) this.composer.update();
 				const next = this.snapshot;
-				if (!next) this.bar.resetBranch();
-				else if (!previous || previous.running && !next.running || previous.bashCommand !== null && next.bashCommand === null) {
-					void this.bar.refreshBranch();
+				if (!next) return;
+				if (!previous) for (const item of next.inputHistory) this.composer.addToHistory(item);
+				if (!previous || previous.running && !next.running || previous.bashCommand !== null && next.bashCommand === null) {
+					void this.bar.refreshBranch(next.cwd);
 					if (this.panel === "open") this.side.refreshFiles();
 				}
-				if (!this.stopped) this.composer.update();
-				return this.popups.update();
+				return this.popups.update(next);
 			}
 			case "editor": return this.writeDraft(event.sessionId, event.text, event.mode, event.images);
-			case "sessionStats":
-				if (event.sessionId === this.sessionId) this.stats = event.value;
-				return;
+			case "sessionStats": this.stats = event.value; return;
 			case "sessionsDeleted": for (const id of event.ids) this.drafts.delete(id); return;
 			case "notices": this.notices = event.value; return;
-			case "telemetry":
-				if (event.sessionId === this.sessionId) this.telemetry = event.value;
-				return;
+			case "telemetry": this.telemetry = event.value; return;
 			case "dialogs": return this.popups.updateDialog(event.value[0]);
 			case "auth": return this.popups.updateAuth(event.value);
 			case "feedback": return event.tone === "error" ? this.error(event.message) : this.flash(line(event.message));
@@ -335,8 +330,7 @@ export class Workbench extends TuiAltScreen {
 	protected override doRender() {
 		// pi-tui 通过请求重绘通知缩放和上层浮窗关闭。
 		this.syncPanel();
-		const report = this.popups.kind === "telemetry" ? "telemetry"
-			: this.panel === "open" && this.side.tab === "stats" ? "sessionStats" : undefined;
+		const report = this.popups.activeReport ?? (this.panel === "open" && this.side.tab === "stats" ? "sessionStats" : undefined);
 		if (this.report !== report) {
 			this.report = report;
 			void this.requests.global.dispatch({ action: "observe", visible: true, ...(report && { report }) }).catch(this.error);
@@ -356,7 +350,7 @@ export class Workbench extends TuiAltScreen {
 	}
 
 	protected override dispatchMouseToOverlay(event: TuiMouseEvent) {
-		const bounds = this.popups.kind ? this.popups.bounds : this.floating?.getBounds();
+		const bounds = this.popups.open ? this.popups.bounds : this.floating?.getBounds();
 		if (!bounds || event.x >= bounds.col && event.x < bounds.col + bounds.width && event.y >= bounds.row && event.y < bounds.row + bounds.height) {
 			return super.dispatchMouseToOverlay(event);
 		}
@@ -369,58 +363,52 @@ export class Workbench extends TuiAltScreen {
 		const last = this.lastPress;
 		this.lastPress = undefined;
 		const { composer, side, snapshot } = this;
-		if (this.popups.kind || !composer.focused && !side.focused) return false;
+		if (this.popups.open || !composer.focused && !side.focused) return false;
 		// 旧终端的 ESC p 同时匹配 Alt+↑，优先作为反向切换模型。
 		const key = matchesKey(data, "alt+p") ? "alt+p" : parseKey(data);
 		if ((key === "ctrl+c" || key === "ctrl+x") && this.hasActiveSelection()) {
 			void this.copyActiveSelectionToClipboard();
 			this.resetTextSelection();
-		} else if (key === "ctrl+c") {
+			return true;
+		}
+		if (key === "ctrl+c") {
 			if (isKeyRepeat(data)) return true;
 			if (side.focused) this.leavePanel();
 			else if (snapshot?.running) this.activate("abort");
 			else if (last?.key === key && Date.now() - last.time < 1000) this.quit();
 			else {
-				composer.clipboard.cancel();
-				composer.draft = { text: "", images: [] };
+				composer.clear();
 				this.lastPress = { key, time: Date.now() };
 				this.flash("再按 Ctrl+C 退出", 1000);
 			}
-		} else if (key === "f1") this.activate("help");
-		else if (key === "ctrl+b") this.activate("panel");
-		else if (key === "ctrl+o") this.flash(this.transcript.toggleTools() ? "已展开工具输出" : "已收起工具输出");
-		else if (key === "ctrl+t") this.flash(this.transcript.toggleThinking() ? "已显示思考" : "已隐藏思考");
-		else if (key === "ctrl+l") this.activate("model");
-		else if (key === "f6" || key === "shift+f6") {
-			if (side.focused) this.leavePanel();
-			else this.openPanel(side.tab);
-		} else if (side.focused) {
+			return true;
+		}
+		if (this.globalShortcut(key)) return true;
+		if (side.focused) {
 			if (!side.acceptsSearchInput(key) && (decodePrintableKey(data) || data.startsWith("\x1b[200~") || /^[^\x00-\x1f\x7f]+$/.test(data))) this.leavePanel();
 			return false;
-		} else if (key === "ctrl+d" && !composer.getText() && !composer.images.length && !composer.clipboard.pending) this.quit();
-		else if (key === "ctrl+x" && snapshot) {
-			this.activate("copy");
-		} else if (snapshot && (key === "ctrl+p" || key === "shift+ctrl+p" || key === "alt+p")) {
-			const model = cycleModel(snapshot, key === "ctrl+p" ? 1 : -1);
-			if (model) this.send({ action: "model", provider: model.provider, id: model.id });
-			else this.flash("没有其他可切换的模型");
-		} else if (key === "shift+tab") {
-			const level = cycleThinking(snapshot);
-			if (level) this.send({ action: "thinking", level });
-			else this.flash("当前模型没有其他思考级别");
-		} else if (key === "ctrl+r") this.activate("history");
-		else if (key === "alt+up" || key === "alt+q") this.activate("restore");
-		else if (key === "escape" && !composer.isShowingAutocomplete()) {
-			if (isKeyRepeat(data)) return true;
-			const { text, shell } = composer.input;
-			if (composer.clipboard.pending) composer.clipboard.cancel();
-			else if (snapshot?.running) this.activate(interruptAction(snapshot));
-			else if (shell) composer.setText("");
-			else if (!text && !composer.images.length) {
-				if (last?.key === key && Date.now() - last.time < 500) this.openPanel("tree");
-				else this.lastPress = { key, time: Date.now() };
-			}
-		} else return false;
+		}
+		if (key !== "escape") return composer.shortcut(key);
+		if (composer.isShowingAutocomplete()) return false;
+		if (isKeyRepeat(data) || composer.handleEscape()) return true;
+		if (last?.key === key && Date.now() - last.time < 500) this.openPanel("tree");
+		else this.lastPress = { key, time: Date.now() };
+		return true;
+	}
+
+	private globalShortcut(key: string | undefined) {
+		switch (key) {
+			case "f1": this.activate("help"); break;
+			case "ctrl+b": this.activate("panel"); break;
+			case "ctrl+l": this.activate("model"); break;
+			case "ctrl+o": this.flash(this.transcript.toggleTools() ? "已展开工具输出" : "已收起工具输出"); break;
+			case "ctrl+t": this.flash(this.transcript.toggleThinking() ? "已显示思考" : "已隐藏思考"); break;
+			case "f6": case "shift+f6":
+				if (this.side.focused) this.leavePanel();
+				else this.openPanel(this.side.tab);
+				break;
+			default: return false;
+		}
 		return true;
 	}
 }

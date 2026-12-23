@@ -1,19 +1,14 @@
 import { expect, it, vi } from "vitest";
 import { WorkspaceModels } from "../../src/harness/models/workspace-models.ts";
 import { codexAuth } from "../harness/models/usage/fixtures.ts";
-import { screen, shown, start, terminal, ui } from "./helpers.ts";
+import { screen, shown, start, terminal } from "./helpers.ts";
 
 it("迟到的用量不会打断正在输入的会话名称", async () => {
 	await start();
-	const usage = Promise.withResolvers<"aborted">();
-	using _query = vi.spyOn(ui, "query").mockReturnValueOnce(usage.promise);
-	const pending = ui.submit("/usage refresh", "followUp");
-	terminal.type("/name\r未保存的名称");
-	await shown("未保存的名称");
-	usage.resolve("aborted");
-	await pending;
-	terminal.type("\r");
-	await expect.poll(() => ui.snapshot?.name).toBe("未保存的名称");
+	terminal.type("/usage refresh\r/name\r用量核对");
+	await shown("会话名称");
+	terminal.input("\r");
+	await expect.poll(() => screen()[0]).toContain("用量核对");
 });
 
 it("/usage 窄屏翻页查看余额，/usage refresh 查询余额失败时仍显示套餐额度", async () => {

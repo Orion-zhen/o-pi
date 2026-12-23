@@ -1,4 +1,4 @@
-import { SelectList, fuzzyFilter, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { SelectList, fuzzyFilter, truncateToWidth, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { line, type Theme } from "./theme.ts";
 
 export type Choice = {
@@ -24,7 +24,7 @@ export interface ChoiceMenu {
 	initialId?: string;
 	spaceInSearch?: boolean;
 	manage?(focus?: string): void;
-	shortcut?(key: string, list: ChoiceList): boolean;
+	shortcut?(key: string, id: string, choices: Choice[]): boolean;
 	hint?: string;
 	save?: { label: string; run(): void };
 }
@@ -41,40 +41,52 @@ export function measure(choices: Choice[], suffix = "  · 默认") {
 	return { primary, secondary, width: Math.max(primary + secondary + 10, detail + 6) };
 }
 
-// SelectList 处理翻页、鼠标按下与松开的配对。搜索时选最佳结果，后台更新时保留同一项。
-export class ChoiceList extends SelectList {
-	readonly choices: Choice[];
+// 列表可能在按下和松开之间重建。新列表不能用旧坐标重新命中选项。
+export class ClickList extends SelectList {
+	private pressed = false;
 
-	constructor(theme: Theme, readonly menu: ChoiceMenu, query: string, scoped: boolean, width: number, readonly page: number, preferred?: string) {
-		const source = scoped && menu.scoped ? menu.scoped : menu.choices;
-		const choices = fuzzyFilter(source, query, item => [
-			item.id, item.label, item.description, item.detail, item.isDefault ? "默认 default" : "",
-		].join(" "), item => (item.rank ?? 0) * 5);
+	override handleMouse(event: TuiMouseEvent) {
+		if (event.type === "click" && !this.pressed) return;
+		const result = super.handleMouse(event);
+		if (event.type === "press") this.pressed = !!result;
+		if (event.type === "click") this.pressed = false;
+		return result;
+	}
+}
+
+export function filterChoices(menu: ChoiceMenu, query: string, scoped: boolean) {
+	const source = scoped && menu.scoped ? menu.scoped : menu.choices;
+	return fuzzyFilter(source, query, item => [
+		item.id, item.label, item.description, item.detail, item.isDefault ? "默认 default" : "",
+	].join(" "), item => (item.rank ?? 0) * 5);
+}
+
+export class ChoiceList extends ClickList {
+	constructor(theme: Theme, readonly choices: Choice[], width: number, readonly page: number, select: (choice: Choice) => void) {
 		const suffix = width < 46 ? " 默认" : "  · 默认";
 		const { primary, secondary } = measure(choices, suffix);
 		// 宽度不足时给名称分配约四成空间，短名称可以让出空白给服务名。
 		const column = Math.min(primary, Math.max(Math.floor(width * 0.4), width - 6 - secondary));
-		const items = choices.map((item, index) => {
+		const render = (item: Choice) => {
 			const { label, value, description, isDefault } = item;
 			const mark = value !== undefined || item.kind === "action" ? ""
 				: item.checked ? theme.good("✓ ") : item.kind === "toggle" ? theme.muted("○ ") : "  ";
 			const name = mark + line(label);
 			const badge = isDefault ? theme.warning(suffix) : "";
 			const extra = line(value ?? description ?? "");
-			if (!extra) return { value: String(index), label: name + badge };
+			if (!extra) return name + badge;
 			const tone = value === undefined || item.kind === "toggle" && !item.checked ? theme.muted : theme.teal;
 			const room = width - 6 - visibleWidth(badge);
 			const split = Math.min(Math.max(visibleWidth(name), column), Math.max(1, room - Math.min(14, visibleWidth(extra))));
 			const left = truncateToWidth(name, split, "…", true);
 			const right = truncateToWidth(extra, room - split, "…");
-			return { value: String(index), label: left + "  " + tone(right) + badge };
-		});
+			return left + "  " + tone(right) + badge;
+		};
+		const items = choices.map((choice, index) => ({ value: String(index), label: render(choice), choice }));
 		super(items, page, theme.listTheme(() => width), {
 			truncatePrimary: ({ text, maxWidth }) => truncateToWidth(text, maxWidth, "…"),
 		});
-		this.choices = choices;
-		if (preferred) this.setSelectedIndex(choices.findIndex(item => (item.id ?? item.label) === preferred));
-		else if (!query) this.setSelectedIndex(choices.findIndex(item => item.kind === "pick" && item.checked));
+		this.onSelect = item => select((item as typeof items[number]).choice);
 	}
 
 	get index() { return Number(this.getSelectedItem()?.value ?? -1); }

@@ -47,7 +47,7 @@ export function completeLocal(snapshot: SessionSnapshot, name: string, prefix: s
 }
 
 export function localCommand(text: string, snapshot: SessionSnapshot | null) {
-	const command = parseCommand(text.trim());
+	const command = parseCommand(text);
 	if (!command) return;
 	const { name } = command;
 	const args = command.args.trimStart();
@@ -84,12 +84,21 @@ export function runLocal(ui: Workbench, { name, args }: NonNullable<ReturnType<t
 		case "codex-speed": return isCodexSpeed(args) ? send({ action: "codexSpeed", speed: args }) : ui.flash("用法: /codex-speed normal|fast|ultrafast");
 		case "login": case "logout": return popups.panel({ kind: "auth" });
 		case "mcp": return popups.panel({ kind: "settings", category: "mcp" });
-		case "system": return popups.report({ query: "systemPrompt" }).catch(ui.error);
+		case "system": return popups.report({ query: "systemPrompt" });
 		case "usage":
 			if (args && args !== "refresh") return ui.flash("用法: /usage [refresh]");
-			return popups.report({ query: "usage", refresh: !!args }).catch(ui.error);
+			return popups.report({ query: "usage", refresh: !!args });
 		case "export": return args === "jsonl" ? ui.exportSession().catch(ui.error) : ui.flash("终端仅支持 /export jsonl。");
-		case "import": return args ? send({ action: "import", path: args }) : popups.panel({ kind: "import" });
+		case "import":
+			if (args) return send({ action: "import", path: args });
+			if (!snapshot) return ui.flash("会话尚未就绪");
+			return popups.show({
+				kind: "field", title: "导入会话", placeholder: "JSONL 路径",
+				submit: value => {
+					const path = value.trim();
+					if (path) send({ action: "import", path });
+				},
+			});
 	}
 	name satisfies never;
 }

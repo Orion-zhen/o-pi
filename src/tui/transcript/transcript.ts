@@ -4,7 +4,6 @@ import { locateTranscript } from "../../client/chat/locate.ts";
 import { prepareTranscript, type TranscriptRow } from "../../client/chat/replies.ts";
 import { line } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
-import { toolOutputText } from "./content.ts";
 import { InlineImages } from "./images.ts";
 import { MessageLayout } from "./layout.ts";
 import { toolCard } from "./tool-card.ts";
@@ -157,7 +156,7 @@ export class Transcript extends ScrollView {
 					layout.append(card.lines);
 					if (card.fullOutput) {
 						const { row, id } = card.fullOutput;
-						button(from + row, () => showToolOutput(ui, id));
+						button(from + row, () => ui.popups.report({ query: "toolOutput", id }));
 					}
 					fold(key, from, card.open);
 					for (const value of card.images) {
@@ -217,11 +216,4 @@ export class Transcript extends ScrollView {
 		if (lines.length) layout.gap();
 		return lines;
 	}
-}
-
-function showToolOutput(ui: Workbench, id: string) {
-	const { sessionId } = ui;
-	void ui.query({ query: "toolOutput", id }).then(result => {
-		if (ui.sessionId === sessionId) ui.popups.show({ kind: "text", title: "工具输出", text: toolOutputText(result) });
-	}).catch(ui.error);
 }

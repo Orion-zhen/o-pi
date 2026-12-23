@@ -8,9 +8,13 @@ export async function gitOutput(cwd: Worktree, args: string[], signal: AbortSign
 	return result.output;
 }
 
+function notRepository({ code, output }: { code: number; output: string }) {
+	return code === 128 && output.includes("not a git repository");
+}
+
 export async function gitOutputIfRepository(cwd: Worktree, args: string[], signal: AbortSignal): Promise<string | null> {
 	const result = await cwd.worktreeGit(args, signal);
-	if (result.code === 128 && result.output.includes("not a git repository")) return null;
+	if (notRepository(result)) return null;
 	if (result.code !== 0) throw new Error(result.output.trim());
 	return result.output;
 }
@@ -19,14 +23,15 @@ export async function readWorkspaceBranch(cwd: Worktree, signal: AbortSignal) {
 	const branch = await cwd.worktreeGit(["symbolic-ref", "--quiet", "--short", "HEAD"], signal);
 	if (branch.code === 0) return branch.output.trimEnd();
 	if (branch.code === 1) return `detached ${(await gitOutput(cwd, ["rev-parse", "--short", "HEAD"], signal)).trimEnd()}`;
+	if (notRepository(branch)) return null;
 	throw new Error(branch.output.trim());
 }
 
 export async function readWorkspaceGit(cwd: Worktree, signal: AbortSignal): Promise<WorkspaceGit | null> {
-	const prefix = await gitOutputIfRepository(cwd, ["rev-parse", "--show-prefix"], signal);
-	if (prefix === null) return null;
-	const [branch, output] = await Promise.all([
-		readWorkspaceBranch(cwd, signal),
+	const branch = await readWorkspaceBranch(cwd, signal);
+	if (branch === null) return null;
+	const [prefix, output] = await Promise.all([
+		gitOutput(cwd, ["rev-parse", "--show-prefix"], signal),
 		gitOutput(cwd, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--", "."], signal),
 	]);
 	const base = `/${prefix.trimEnd()}`;

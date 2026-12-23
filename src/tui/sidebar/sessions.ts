@@ -1,70 +1,76 @@
 import { sliceByColumn, truncateToWidth, visibleWidth, type SelectItem } from "@earendil-works/pi-tui";
 import { sessionList } from "../../client/session-list.ts";
 import { searchSessions } from "../../client/session-search.ts";
-import { compileSearchTerms, type SearchExcerpt } from "../../harness/session/history/match-search-terms.ts";
+import { compileSearchTerms, type SearchExcerpt, type SearchMatcher } from "../../harness/session/history/match-search-terms.ts";
 import type { SessionActivity } from "../../protocol/session-snapshot.ts";
 import type { SessionInfo } from "../../harness/session/history/types.ts";
 import type { SessionSearchHit } from "../../protocol/session-search.ts";
 import { bold, line, type Theme } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 
-interface PanelItem extends SelectItem {
+export interface PanelRow extends SelectItem {
 	modified?: number;
 	match?: SessionSearchHit;
-}
-
-export interface PanelRow extends PanelItem {
 	reference?(): void;
 	run(): void;
+}
+
+interface SessionSearch {
+	cancel(): void;
+	hits: Map<string, SessionSearchHit>;
+	matchTitle: SearchMatcher;
+	status: { progress: string } | { error: string } | undefined;
 }
 
 export class SessionList {
 	history: SessionInfo[] = [];
 	activity: SessionActivity[] = [];
-	status = "";
-	error = "";
-	private cancel: (() => void) | undefined;
-	private hits = new Map<string, SessionSearchHit>();
+	private search: SessionSearch | undefined;
 
 	constructor(private ui: Workbench, private changed: () => void) {}
 
-	filter(query: string | undefined) {
-		this.cancel?.();
-		this.cancel = undefined;
-		this.hits.clear();
-		this.error = this.status = "";
+	get status() { return this.search?.status; }
+
+	filter(query: string | undefined, workspaces?: string[] | null) {
 		const cwd = this.ui.session?.cwd;
-		if (!cwd || !query) return;
-		this.status = "搜索中…";
-		this.cancel = searchSessions(cwd, query, {
-			query: this.ui.requests.global.query,
-			cancel: id => this.ui.requests.global.dispatch({ action: "cancelSessionSearch", id }).catch(this.ui.error),
-			page: ({ hits, scanned, total, done }) => {
-				for (const hit of hits) this.hits.set(hit.path, hit);
-				this.status = done ? "" : `搜索中 ${scanned}/${total}`;
-				this.changed();
-			},
-			error: message => {
-				this.error = line(message);
-				this.status = "";
-				this.changed();
-			},
-		});
+		if (!cwd || workspaces && !workspaces.includes(cwd)) return false;
+		this.search?.cancel();
+		this.search = undefined;
+		if (!query) return false;
+		const search: SessionSearch = {
+			hits: new Map(),
+			matchTitle: compileSearchTerms(query),
+			status: { progress: "搜索中…" },
+			cancel: searchSessions(cwd, query, {
+				query: this.ui.requests.global.query,
+				cancel: id => this.ui.requests.global.dispatch({ action: "cancelSessionSearch", id }).catch(this.ui.error),
+				page: ({ hits, scanned, total, done }) => {
+					for (const hit of hits) search.hits.set(hit.path, hit);
+					search.status = done ? undefined : { progress: `搜索中 ${scanned}/${total}` };
+					this.changed();
+				},
+				error: message => {
+					search.status = { error: line(message) };
+					this.changed();
+				},
+			}),
+		};
+		this.search = search;
+		return true;
 	}
 
-	rows(query: string | undefined, current: string | undefined) {
-		const { history, activity, ui } = this;
+	rows(query: string | undefined) {
+		const { history, activity, search, ui } = this;
 		const { accent, good, muted, warning } = ui.theme;
 		const items = ui.session ? sessionList(ui.session.cwd, history, activity, ui.session.id) : [];
-		const matchTitle = query ? compileSearchTerms(query) : undefined;
 		const titles: PanelRow[] = [], messages: PanelRow[] = [];
 		// 未打开搜索框时显示新建入口，搜索框为空时仅显示已有会话。
 		if (query === undefined) titles.push({ value: "new", label: accent("+") + " 新建会话", run: () => ui.navigate({ action: "new" }) });
 		for (const item of items) {
 			const title = line(item.title).trim();
-			const excerpt = matchTitle?.([title]);
-			const match: SessionSearchHit | undefined = excerpt ? { path: item.key, source: "title", excerpt } : this.hits.get(item.key);
-			if (query && !match) continue;
+			const excerpt = search?.matchTitle([title]);
+			const match: SessionSearchHit | undefined = excerpt ? { path: item.key, source: "title", excerpt } : search?.hits.get(item.key);
+			if (search && !match) continue;
 			const state = item.activity?.state;
 			const icon = state === "waiting" ? warning("!") : state === "running" ? good("●") : item.selected ? accent("●") : muted("·");
 			const rows = match && match.source !== "title" ? messages : titles;
@@ -74,8 +80,7 @@ export class SessionList {
 				run: () => ui.navigate({ action: "openSession", ...item.target }),
 			});
 		}
-		const rows = titles.concat(messages);
-		return { rows, index: rows.findIndex(row => row.value === current) };
+		return titles.concat(messages);
 	}
 }
 
@@ -105,12 +110,12 @@ function excerptText({ text, ranges }: SearchExcerpt, width: number, theme: Them
 	return truncateToWidth(result + line(text.slice(last)), width, "…");
 }
 
-export function panelLabel(item: PanelItem, width: number, theme: Theme) {
+export function panelLabel(item: PanelRow, width: number, theme: Theme) {
 	const { label, match, modified } = item;
 	if (match) {
 		const prefix = match.source === "title" ? sliceByColumn(label, 0, 2, true)
 			: truncateToWidth(label, Math.floor(width * 0.4), "…") + theme.muted(match.source === "user" ? "  你 " : "  助手 ");
-		return prefix + excerptText(match.excerpt, Math.max(0, width - visibleWidth(prefix)), theme);
+		return prefix + excerptText(match.excerpt, width - visibleWidth(prefix), theme);
 	}
 	if (width < 20 || modified === undefined) return truncateToWidth(label, width, "…");
 	const time = age(modified);

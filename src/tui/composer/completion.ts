@@ -1,6 +1,7 @@
 import { fuzzyFilter, type AutocompleteItem, type AutocompleteProvider, type AutocompleteSuggestions } from "@earendil-works/pi-tui";
 import type { Workbench } from "../workbench/workbench.ts";
 import { completeFileReference, parseFileReference } from "../../client/file-reference.ts";
+import { isNativeError } from "../../harness/workspace/filesystem/kernel/native-error.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import { commands, completeLocal } from "../commands/catalog.ts";
 
@@ -42,11 +43,12 @@ export class Completion implements AutocompleteProvider {
 				suggestions = await this.command(text, snapshot);
 			} else return null;
 		} catch (error) {
-			// 输入中的目录可能暂时不存在，只在主动请求补全时提示。
-			if ((!reference || force) && !signal.aborted && this.ui.snapshot?.sessionId === snapshot?.sessionId) this.ui.error(error);
+			if (signal.aborted) return null;
+			if (reference && !force && (isNativeError(error, "not-found") || isNativeError(error, "not-directory"))) return null;
+			this.ui.error(error);
 			return null;
 		}
-		if (!suggestions?.items.length || signal.aborted || this.ui.snapshot?.sessionId !== snapshot?.sessionId) return null;
+		if (!suggestions?.items.length || signal.aborted) return null;
 		this.suggested = { text, row, column };
 		return suggestions;
 	}

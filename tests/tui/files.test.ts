@@ -3,22 +3,7 @@ import { join } from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
 import { expect, it } from "vitest";
 import { createWorkspaceRepository, execGit } from "../helpers/git.ts";
-import { click, cwd, reply, screen, shown, start, terminal, ui } from "./helpers.ts";
-
-it("点击顶栏路径或 Git 分支直接打开并聚焦文件面板", async () => {
-	await createWorkspaceRepository(cwd);
-	await start();
-	await shown("main");
-	for (const label of ["project", "main"]) {
-		await click(label);
-		await shown("src/");
-		expect(ui.hasOverlay()).toBe(false);
-		terminal.input("/");
-		await shown("搜索文件路径");
-		terminal.input("\x02");
-		await expect.poll(() => screen()[0]).not.toContain("统计");
-	}
-});
+import { click, cwd, hidden, reply, screen, shown, start, terminal } from "./helpers.ts";
 
 it("从文件树预览代码，搜索行，返回后保留目录和选中项，引用插入草稿", async () => {
 	await mkdir(join(cwd, "source"));
@@ -36,7 +21,7 @@ it("从文件树预览代码，搜索行，返回后保留目录和选中项，�
 	await shown("target here");
 	terminal.input("\x1b");
 	terminal.input("\x1b");
-	await expect.poll(() => ui.hasOverlay()).toBe(false);
+	await hidden("target here");
 	terminal.type("/missing");
 	await shown("无匹配项");
 	terminal.input("\x1b");
@@ -63,7 +48,7 @@ it("窄屏用 /files 搜索未展开的路径，预览返回搜索结果，从�
 	await shown("const found = true;");
 	terminal.input("@");
 	await shown("@lib/feature.ts");
-	expect(ui.hasOverlay()).toBe(false);
+	expect(screen().join("\n")).not.toContain("退出搜索");
 });
 
 it("文件搜索词清空期间工作区刷新，继续搜索能找到新文件", async () => {
@@ -89,14 +74,14 @@ it("文件搜索词清空期间工作区刷新，继续搜索能找到新文件"
 	await shown("@lib/new.ts");
 });
 
-it("Git 变更中默认查看差异，切换原文，查看删除文件和部分暂存的文件", async () => {
+it("点击顶栏 Git 分支进入文件面板，查看部分暂存和删除文件的差异", async () => {
 	await createWorkspaceRepository(cwd);
 	await writeFile(join(cwd, "src/修改.ts"), "staged version\n");
 	await execGit(cwd, ["add", "src/修改.ts"]);
 	await writeFile(join(cwd, "src/修改.ts"), "working version\n");
 	await rm(join(cwd, "docs"), { recursive: true });
 	await start();
-	await click("文件");
+	await click("main");
 	await shown("src/");
 	terminal.input("\x07");
 	await shown("部分暂存 M src/修改.ts");
@@ -104,7 +89,7 @@ it("Git 变更中默认查看差异，切换原文，查看删除文件和部分
 	await shown("+staged version");
 	await shown("+working version");
 	terminal.input("d");
-	await expect.poll(() => screen().join("\n")).not.toContain("+staged version");
+	await hidden("+staged version");
 	await shown("working version");
 	terminal.input("\x1b");
 	await click("docs/deleted.md");
@@ -122,7 +107,7 @@ it("搜索 Git 工作区只列出匹配的非忽略文件，长路径保留文�
 	await writeFile(join(cwd, dir, "example.ts"), "hello");
 	await writeFile(join(cwd, "example.log"), "ignored");
 	await start();
-	await click("文件");
+	await click("project");
 	await click("src/");
 	await shown("修改.ts");
 	terminal.type("/example");

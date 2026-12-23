@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { writeModel } from "../host/fixtures.ts";
 import { agentDir, click, cwd, model, screen, shown, start, terminal } from "./helpers.ts";
 
 it("多行草稿中逐级补全含空格的 @ 路径，保留光标后的文字", async () => {
@@ -80,10 +81,7 @@ it("模板补全显示参数提示，只插入命令名和空格", async () => {
 });
 
 it("模糊查找命令和模型，先补全服务与 ID 再回车切换", async () => {
-	await writeFile(join(agentDir, "models.json"), JSON.stringify({ providers: {
-		"tui-fixture": { api: "openai-completions", baseUrl: model.url, apiKey: "fixture",
-			models: [{ id: "test" }, { id: "alpha" }] },
-	} }));
+	await writeModel(agentDir, model.url, "tui-fixture", { models: [{ id: "test" }, { id: "alpha" }] });
 	await start();
 	await shown("test:off");
 	terminal.type("/model alp");

@@ -38,6 +38,10 @@ function markdownTheme(theme: Theme, cwd: string | undefined): MarkdownTheme {
 	return markdown;
 }
 
+export function transcriptPadding(width: number) {
+	return width >= 8 ? 2 : 0;
+}
+
 type Tone = (text: string) => string;
 type TextStyle = Tone | "thinking" | "prompt" | "custom";
 
@@ -57,7 +61,7 @@ export class MessageLayout {
 		private theme: Theme, private width: number, private images: InlineImages,
 		private previous: Map<string, Block>, cwd: string | undefined,
 	) {
-		this.padding = width >= 8 ? 2 : 0;
+		this.padding = transcriptPadding(width);
 		this.inner = width - 2 * this.padding;
 		this.margin = " ".repeat(this.padding);
 		this.markdown = markdownTheme(theme, cwd);
