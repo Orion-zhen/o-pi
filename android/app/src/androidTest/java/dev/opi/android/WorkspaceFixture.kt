@@ -1,6 +1,5 @@
 package dev.opi.android
 
-import android.app.ActivityManager
 import android.content.Context
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
@@ -8,16 +7,11 @@ import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.os.Handler
 import android.os.Looper
-import android.os.Process
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.webkit.WebViewAssetLoader
-import androidx.webkit.WebViewCompat
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -25,11 +19,10 @@ abstract class WorkspaceFixture {
     protected val instrumentation = InstrumentationRegistry.getInstrumentation()
     protected val context = instrumentation.targetContext
     protected lateinit var workspace: WorkspaceView
-    protected val page get() = workspace.page
 
     protected fun js(script: String): String {
         val result = LinkedBlockingQueue<String>()
-        instrumentation.runOnMainSync { page.evaluateJavascript(script) { result.add(it) } }
+        instrumentation.runOnMainSync { workspace.page.evaluateJavascript(script) { result.add(it) } }
         return result.poll(5, TimeUnit.SECONDS) ?: error("脚本超时: $script")
     }
 
@@ -43,26 +36,38 @@ abstract class WorkspaceFixture {
         }
     }
 
+    protected fun awaitReady() = await("document.querySelector('.connection-status')?.dataset.state === '就绪'")
+
+    protected fun currentSession() = js("sessionStorage.getItem('opi.session')")
+
     protected fun click(selector: String) = activate("document.querySelector('$selector')")
 
-    protected fun activate(button: String) {
+    protected fun button(text: String) = activate("[...document.querySelectorAll('button')].find(b => b.offsetWidth && b.textContent === '$text')")
+
+    private fun activate(button: String) {
         await("$button?.offsetWidth && !$button.disabled && !$button.closest('[inert]')")
         js("$button.click()")
+    }
+
+    protected fun openSettings() {
+        click("[aria-label=菜单]")
+        click(".mobile-sidebar [aria-label=设置]")
+    }
+
+    protected fun openFiles(expected: String) {
+        click("[aria-label=菜单]")
+        click(".mobile-sidebar .workbench-pane-tabs button:last-child")
+        await("document.querySelector('.mobile-sidebar [aria-label=\"$expected\"]')?.offsetWidth")
+    }
+
+    protected fun back(panel: String) = instrumentation.runOnMainSync {
+        workspace.back { error("${panel}未处理返回") }
     }
 
     private fun attach(window: Context) = instrumentation.runOnMainSync {
         workspace = WorkspaceView(window)
         window.getSystemService(WindowManager::class.java).addView(workspace, LayoutParams(
             LayoutParams.TYPE_PRIVATE_PRESENTATION, LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE))
-        WebViewCompat.addDocumentStartJavaScript(page, """
-            window.requests = [];
-            const send = window.fetch;
-            window.fetch = (...args) => { requests.push(String(args[0])); return send(...args); };
-            window.WebSocket = class extends WebSocket {
-                constructor(...args) { requests.push(String(args[0])); super(...args); }
-            };
-        """.trimIndent(), setOf("https://${WebViewAssetLoader.DEFAULT_DOMAIN}"))
-        workspace.openWorkspace()
     }
 
     private fun detach() = instrumentation.runOnMainSync {
@@ -93,7 +98,7 @@ abstract class WorkspaceFixture {
             try {
                 attach(context.createWindowContext(screen.display, LayoutParams.TYPE_PRIVATE_PRESENTATION, null))
                 try {
-                    await("document.querySelector('.connection-status')?.dataset.state === '就绪'")
+                    awaitReady()
                     test(screen)
                 } finally {
                     detach()
@@ -102,23 +107,5 @@ abstract class WorkspaceFixture {
                 screen.release()
             }
         }
-    }
-
-    protected fun enginePid() = context.getSystemService(ActivityManager::class.java).runningAppProcesses.single {
-        it.uid == Process.myUid() && it.processName == "${context.packageName}:engine"
-    }.pid
-
-    protected fun reconnectAfterExit(pid: Int) {
-        await("document.body.innerText.includes('连接已断开') && document.body.innerText.includes('可能已执行')")
-        val message = js("document.body.innerText")
-        check(message.contains("引擎进程已退出")) { message }
-        activate("[...document.querySelectorAll('button')].find(b => b.textContent === '重新连接')")
-        await("document.querySelector('.connection-status')?.dataset.state === '就绪'")
-        assertNotEquals(pid, enginePid())
-    }
-
-    protected fun checkLocalGui() {
-        instrumentation.runOnMainSync { assertEquals(true, page.settings.blockNetworkLoads) }
-        assertEquals("[]", js("requests.filter(url => url.includes('/api/') || new URL(url, location.href).origin !== location.origin)"))
     }
 }

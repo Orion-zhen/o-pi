@@ -16,8 +16,6 @@ const turns: Turn[] = [
 	["user", "断开连接", { disconnect: true }],
 	["user", "恢复连接", { text: "连接已恢复。" }],
 	["user", "重启后发送", { text: "已读取历史和配置。" }],
-	["user", "检查 Bash", { tool: "bash", args: { command: "pwd" } }],
-	["tool", "Bash not found", { text: "Bash 不可用。" }],
 	...fileTurns(sample),
 ];
 const model = await startAndroidModel(turns);

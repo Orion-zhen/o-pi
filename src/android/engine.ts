@@ -45,7 +45,7 @@ export function startEngine(cwd: string, post: (json: string) => void) {
 
 	function receive(json: string) {
 		const command: unknown = JSON.parse(json);
-		if (!isCommand(command)) throw new Error("无效引擎消息。");
+		if (!isCommand(command)) throw new SyntaxError("无效引擎消息。");
 		switch (command.kind) {
 			case "subscribe":
 				connection = connectGuiClient(client, value => send({ kind: "delivery", value }), serverId);
@@ -66,5 +66,5 @@ export function startEngine(cwd: string, post: (json: string) => void) {
 
 	// 启动可能等待项目信任答复，不能等 start 完成才把收件入口交给宿主。
 	void host.start(cwd).catch(error => host.reportStartupError(error));
-	return { receive, dispose: () => host.dispose() };
+	return receive;
 }

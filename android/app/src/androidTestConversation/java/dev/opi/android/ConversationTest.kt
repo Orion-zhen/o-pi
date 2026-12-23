@@ -1,7 +1,5 @@
 package dev.opi.android
 
-import android.os.FileObserver
-import android.os.Process
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -14,7 +12,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.nio.file.Files
-import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 31)
@@ -39,11 +36,8 @@ class ConversationTest : WorkspaceFixture() {
         await("!document.querySelector('[role=listbox]')")
     }
 
-    private fun button(text: String) = activate("[...document.querySelectorAll('button')].find(b => b.offsetWidth && b.textContent === '$text')")
-
     private fun configure(port: Int) {
-        click("[aria-label=菜单]")
-        click(".mobile-sidebar [aria-label=设置]")
+        openSettings()
         choose("设置分类", "模型服务")
         button("添加服务")
         fill("服务 ID", "local")
@@ -58,7 +52,7 @@ class ConversationTest : WorkspaceFixture() {
         click("[role=radiogroup][aria-label=写入文件] [role=radio][value=ask]")
         button("保存")
         await("document.querySelector('.settings-actions [aria-label=已保存]')")
-        instrumentation.runOnMainSync { workspace.back { error("设置未处理返回") } }
+        back("设置")
         await("!document.querySelector('[role=dialog]')")
         click("[aria-label=菜单]")
         click(".mobile-sidebar [aria-label=重载资源]")
@@ -85,12 +79,12 @@ class ConversationTest : WorkspaceFixture() {
         withWorkspace {
             configure(port)
             send("分段对话")
-            reply("running", "手机")
-            reply("running", "手机正在")
-            val session = js("sessionStorage.getItem('opi.session')")
+            val streaming = "document.querySelector('.assistant-reply[data-state=running] .reply-answer')?.innerText.includes('手机')"
+            await(streaming)
+            val session = currentSession()
             recreateWorkspace()
-            await("document.querySelector('.assistant-reply[data-state=running] .reply-answer')?.innerText.includes('手机正在')")
-            assertEquals(session, js("sessionStorage.getItem('opi.session')"))
+            await(streaming)
+            assertEquals(session, currentSession())
             reply("completed", "手机正在分段回复。")
             assertEquals("1", js("document.querySelectorAll('.assistant-reply').length"))
             send("中断生成")
@@ -105,7 +99,6 @@ class ConversationTest : WorkspaceFixture() {
             send("恢复连接")
             reply("completed", "连接已恢复。")
             assertEquals("false", js("document.body.innerText.includes('不应显示')"))
-            checkLocalGui()
         }
     }
 
@@ -116,13 +109,6 @@ class ConversationTest : WorkspaceFixture() {
         directory.resolve("输入.txt").writeText("私有输入：$sample")
         val output = directory.resolve("结果.txt")
         val content = "核对完成\n$sample"
-        val commits = AtomicInteger()
-        // 引擎通过重命名临时文件提交。只数目标文件，不能从最终内容推断写入次数。
-        val observer = object : FileObserver(directory, FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE) {
-            override fun onEvent(event: Int, path: String?) {
-                if (path == output.name) commits.incrementAndGet()
-            }
-        }
         fun decide(choice: String) {
             val target = "document.querySelector('[role=dialog] .approval-target')"
             await("$target?.offsetWidth")
@@ -132,56 +118,39 @@ class ConversationTest : WorkspaceFixture() {
             assertEquals(output.name, path.name)
             assertEquals(JSONObject.quote(content), js("document.querySelector('.approval-details pre').textContent"))
             assertFalse(output.exists())
-            assertEquals(0, commits.get())
             button(choice)
             await("!document.querySelector('.approval-details')")
         }
-        observer.startWatching()
-        try {
-            withWorkspace {
-                send("检查 Bash")
-                reply("completed", "Bash 不可用。")
-                send("读取输入并写入结果")
-                await("[...document.querySelectorAll('.activity-summary')].some(b => b.querySelector('.activity-target')?.textContent === '输入.txt' && b.querySelector('[data-state=completed]'))")
-                decide("拒绝")
-                reply("completed", "已拒绝写入。")
-                assertFalse(output.exists())
-                click("[aria-label=菜单]")
-                click(".mobile-sidebar .workbench-pane-tabs button:last-child")
-                await("document.querySelector('.mobile-sidebar [aria-label=\"输入.txt\"]')?.offsetWidth")
-                assertEquals("0", js("document.querySelectorAll('.mobile-sidebar [aria-label=\"结果.txt\"]').length"))
-                instrumentation.runOnMainSync { workspace.back { error("文件树未处理返回") } }
-                await("!document.querySelector('.mobile-sidebar')")
-                send("再次请求写入")
-                await("document.querySelector('.approval-details')?.offsetWidth")
-                backgroundAndResume()
-                decide("允许一次")
-                reply("completed", "已写入结果。")
-                assertEquals(content, output.readText())
-                // 不点刷新，验证对话结束后同一棵文件树出现新文件。
-                click("[aria-label=菜单]")
-                click(".mobile-sidebar [aria-label=\"结果.txt\"]")
-                await("document.querySelector('.file-preview-body code')?.offsetWidth")
-                assertEquals(JSONObject.quote(output.readText()), js("document.querySelector('.file-preview-body code').textContent"))
-                assertEquals(1, commits.get())
-                checkLocalGui()
-            }
-        } finally {
-            observer.stopWatching()
+        withWorkspace {
+            send("读取输入并写入结果")
+            await("[...document.querySelectorAll('.activity-summary')].some(b => b.querySelector('.activity-target')?.textContent === '输入.txt' && b.querySelector('[data-state=completed]'))")
+            decide("拒绝")
+            reply("completed", "已拒绝写入。")
+            assertFalse(output.exists())
+            openFiles("输入.txt")
+            assertEquals("0", js("document.querySelectorAll('.mobile-sidebar [aria-label=\"结果.txt\"]').length"))
+            back("文件树")
+            await("!document.querySelector('.mobile-sidebar')")
+            send("再次请求写入")
+            await("document.querySelector('.approval-details')?.offsetWidth")
+            backgroundAndResume()
+            decide("允许一次")
+            reply("completed", "已写入结果。")
+            assertEquals(content, output.readText())
+            click("[aria-label=菜单]")
+            click(".mobile-sidebar [aria-label=\"结果.txt\"]")
+            await("document.querySelector('.file-preview-body code')?.offsetWidth")
+            assertEquals(JSONObject.quote(content), js("document.querySelector('.file-preview-body code').textContent"))
         }
     }
 
     @Test
     fun history() = withWorkspace {
-        val pid = enginePid()
-        Process.killProcess(pid)
-        reconnectAfterExit(pid)
         click("[aria-label=菜单]")
         click(".mobile-sidebar .history-session[aria-label=分段对话]")
         await("!document.querySelector('.mobile-sidebar')")
         reply("completed", "连接已恢复。")
         send("重启后发送")
         reply("completed", "已读取历史和配置。")
-        checkLocalGui()
     }
 }

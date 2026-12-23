@@ -17,6 +17,7 @@ import androidx.webkit.WebViewCompat
 import org.json.JSONObject
 import java.io.FileNotFoundException
 
+private const val CONNECT = "connect:"
 private const val ORIGIN = "https://${WebViewAssetLoader.DEFAULT_DOMAIN}"
 private const val CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; " +
     "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; " +
@@ -32,8 +33,7 @@ private class GuiAssets(context: Context) : WebViewClient() {
             return@addPathHandler null
         }
         val mime = when (val extension = file.substringAfterLast('.')) {
-            "js", "mjs" -> "text/javascript"
-            "wasm" -> "application/wasm"
+            "js" -> "text/javascript"
             "webmanifest" -> "application/manifest+json"
             else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
         }
@@ -62,7 +62,6 @@ private class GuiAssets(context: Context) : WebViewClient() {
 class WorkspaceView(context: Context) : FrameLayout(context) {
     val page = WebView(context)
     private var engine: EngineConnection? = null
-    private var ready = false
 
     init {
         ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
@@ -81,24 +80,22 @@ class WorkspaceView(context: Context) : FrameLayout(context) {
         page.webViewClient = GuiAssets(context)
         WebViewCompat.addWebMessageListener(page, "opiEngine", setOf(ORIGIN)) { _, message, _, main, reply ->
             if (!main) return@addWebMessageListener
-            val json = message.data ?: return@addWebMessageListener
-            if (json.startsWith("""{"kind":"connect",""")) {
-                val channel = JSONObject(json).getInt("channel")
-                fun post(data: String) = reply.postMessage("""{"channel":$channel,"message":$data}""")
-                engine?.close()
-                ready = false
-                engine = EngineConnection(context, onReady = {
-                    ready = true
-                    post("""{"kind":"ready"}""")
-                }, onMessage = ::post, onError = { error ->
-                    ready = false
-                    post(JSONObject().put("kind", "disconnected").put("message", error).toString())
-                })
-            } else if (ready) engine?.send(json)
+            val data = message.data ?: return@addWebMessageListener
+            if (!data.startsWith(CONNECT)) {
+                engine?.sendIfReady(data)
+                return@addWebMessageListener
+            }
+            val channel = data.removePrefix(CONNECT).toIntOrNull() ?: return@addWebMessageListener
+            fun post(json: String) = reply.postMessage("""{"channel":$channel,"message":$json}""")
+            engine?.close()
+            engine = EngineConnection(context,
+                onReady = { post("""{"kind":"ready"}""") },
+                onMessage = ::post,
+                onError = { post(JSONObject().put("kind", "disconnected").put("message", it).toString()) },
+            )
         }
+        page.loadUrl("$ORIGIN/")
     }
-
-    fun openWorkspace() = page.loadUrl("$ORIGIN/")
 
     fun back(leave: () -> Unit) {
         // 让共享界面先按 Escape 关闭最上层的菜单、设置或预览。

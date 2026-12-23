@@ -1,8 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
-        <service
-            android:name=".MissingRuntimeService"
-            android:exported="false"
-            android:process=":missing" />
-    </application>
-</manifest>

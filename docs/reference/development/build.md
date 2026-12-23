@@ -42,21 +42,21 @@ Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scr
 
 `bun run build:android-engine [输出目录]` 替换输出目录下的 `app/`，默认输出目录为 `dist/android`。部署时复制整个 `app/`。目录不含 Node 运行时、React GUI 或原生 Canvas，当前用于文本工作区。它不是独立可执行程序，不启动 Web 服务。
 
-宿主设置私有 `HOME`、`TMPDIR` 和工作目录后，导入 `engine.mjs`，调用 `const engine = startEngine(cwd, post)`。`post(json)` 和 `engine.receive(json)` 每次传递一条 JSON 字符串。入口立即返回，先发 `subscribe`，启动过程中可能需要回复项目信任对话框。
+宿主设置私有 `HOME`、`TMPDIR` 和工作目录后，导入 `engine.mjs`，调用 `const receive = startEngine(cwd, post)`。引擎通过 `post(json)` 发送消息，宿主通过 `receive(json)` 提交消息，每次传递一条 JSON 字符串。入口立即返回，先发 `subscribe`，启动过程中可能需要回复项目信任对话框。
 
 - 请求：`{ kind: "action" | "query", id, value: { sessionId, value } }`。`id` 是正整数，全局请求的 `sessionId` 为 `null`。按 `id` 匹配 `result` 或 `error`，不要依赖返回顺序。
 - 事件：`{ kind: "delivery", value: GuiDelivery }`。沿用 GUI 的 `ack`、`observe`、`attention` 控制消息。处理完一批帧后确认最后一个帧 ID，否则发送窗口满后会暂停推送。
-- 页面离开发送 `unsubscribe`。引擎保留 `AppHost` 和当前会话。再次订阅时，首帧从 ID 1 开始，包含 `client` 握手和当前完整状态。每次订阅使用新的 `GuiReceiver`，不沿用旧帧的确认和请求回调。仅在关闭引擎时调用 `await engine.dispose()`。宿主负责关闭消息通道。
+- 页面离开发送 `unsubscribe`。引擎保留 `AppHost` 和当前会话。再次订阅时，首帧从 ID 1 开始，包含 `client` 握手和当前完整状态。每次订阅使用新的 `GuiReceiver`，不沿用旧帧的确认和请求回调。宿主负责关闭消息通道。
 
 ### ARM64 Android 宿主
 
-`android/` 用 Kotlin 绑定未导出的 `:engine` 服务。`EngineConnection` 的 `onReady` 触发后可用 `send(json)` 发送单行 JSON。`onMessage` 和 `onError` 在主线程回调。Binder 只递交本地套接字描述符，消息以 UTF-8 换行分帧，不监听网络端口。`close()` 释放连接，重绑复用同一进程内的 Node。运行时退出时结束服务进程。
+`android/` 用 Kotlin 绑定未导出的 `:engine` 服务。`EngineConnection` 在主线程回调 `onReady`、`onMessage` 和 `onError`。`sendIfReady(json)` 仅在握手完成后发送单行 JSON，不缓存未就绪时的消息。Binder 只递交本地套接字描述符，不监听网络端口。套接字双向传输 UTF-8 文本，每帧以 LF 结束。断开时丢弃未以 LF 结束的尾段，即使它是完整的 JSON。`close()` 释放连接，重绑复用同一进程内的 Node。运行时退出时结束服务进程。
 
-服务根据 APK 的 `lastUpdateTime` 判断是否需要重新解包 `noBackupFilesDir/runtime` 下的脚本和资源。`HOME` 为 `noBackupFilesDir/home`，配置和工作区分别在其下的 `.pi/agent` 和 `workspace`。首次创建工作区时写入 `示例.txt`，更新应用不覆盖工作区。`TMPDIR` 指向 `cacheDir`。
+服务根据 APK 的 `lastUpdateTime` 判断是否需要重新解包 `noBackupFilesDir/runtime` 下的脚本和资源。服务将 `HOME` 设为 `noBackupFilesDir/home`，将 `TMPDIR` 设为 `cacheDir`。`bridge.mjs` 在导入引擎前创建 `$HOME/.pi/agent` 和 `$HOME/workspace` 并切换到工作区。仅在首次创建工作区时写入 `示例.txt`，更新应用不覆盖工作区。
 
 启动应用后，WebView 从 `https://appassets.androidplatform.net/` 读取 APK 内的共享 GUI。`window.opiEngine` 只接受该源主框架的消息。WebView 禁止网络加载，外链交给系统处理。当前支持文本预览，不提供 `/api/file` 媒体通路。
 
-页面发出 `{ kind: "connect", channel }`，宿主用 `{ channel, message }` 回传消息。页面只处理当前连接的消息，收到 `ready` 后订阅引擎，处理首帧握手后才可提交请求。引擎进程退出时，`disconnected` 结束待处理请求。点击「重新连接」在新进程启动引擎，可从历史列表打开已保存的会话。未完成的任务不会继续，未确认的操作可能已执行，应用不会自动重发。
+页面用 `connect:<channel>` 建立连接，`channel` 为递增的整数。后续发往引擎的消息均为单行 JSON，宿主用 `{ channel, message }` 回传消息。页面只处理当前连接的消息，收到 `ready` 后订阅引擎，处理首帧握手后才可提交请求。引擎进程退出时，`disconnected` 结束待处理请求。点击「重新连接」在新进程启动引擎，可从历史列表打开已保存的会话。未完成的任务不会继续，未确认的操作可能已执行，应用不会自动重发。
 
 APK 声明 `android.permission.INTERNET`，由 `:engine` 中的 Node 请求模型服务。在「菜单 → 设置 → 模型服务」中添加服务和模型，保存后回到菜单点击「重载资源」。从输入框选择模型并发送消息。生成期间点击「暂停」，再点「停止」可立即中断。模型配置、凭据和会话保存在手机应用的私有目录，不读取电脑上的 `~/.pi`。
 
@@ -66,7 +66,7 @@ APK 声明 `android.permission.INTERNET`，由 `:engine` 中的 Node 请求模�
 
 安装 [nodejs-mobile Android full](https://github.com/digidem/nodejs-mobile/releases/latest)，保留同一发行包的 `include/node` 和 `bin/arm64-v8a/libnode.so`。可用 `NODEJS_MOBILE_DIR` 指定安装根目录，否则依次查找 `/opt/nodejs-mobile-android`、`/usr/share/nodejs-mobile-android` 和 `~/.local/share/nodejs-mobile-android`。
 
-从仓库根目录运行 `bun run build:android`。该命令调用 `android/gradlew :app:assembleDebug`，由 Gradle 串联引擎、`buildGui()` 和 APK 打包，再复制调试包到 `dist/android/opi.apk`。构建不读取开发机的 `.pi`。安装用 `adb install -r dist/android/opi.apk`。
+从仓库根目录运行 `bun run build:android`。该命令调用 `android/gradlew :app:assembleDebug`，由 Gradle 串联引擎、`buildGui()` 和 APK 打包，再复制调试包到 `dist/android/opi.apk`。同一次 Gradle 构建中，所有变体共用 `buildAndroidAssets` 生成的引擎和 GUI。构建不读取开发机的 `.pi`。安装用 `adb install -r dist/android/opi.apk`。
 
 ```bash
 bun run build:android
@@ -80,44 +80,34 @@ rm -r "$libs"
 
 确认 APK 只有 `arm64-v8a` 的 `libnode.so`、`libopi.so` 和 `libc++_shared.so`，每个 `LOAD` 段的对齐值至少为 `0x4000`。`zipalign` 检查 APK 内偏移，不代替 ELF 检查或真机验证。
 
-`probe` 使用独立包名 `dev.opi.android.probe`，仅该构建携带测试脚本和缺库测试服务。没有设备时可先编译测试包。上机前只连接一台已授权的隔离 ARM64 设备。以下命令在 `android/` 中运行：
+### Android 测试
+
+在仓库根目录运行 `bun run test tests/android`。测试用系统 Node 在临时目录中启动打包引擎，覆盖项目信任、文件预览、停止生成后继续对话和写入审批。
+
+仪器测试使用独立包名、正式 GUI 和本机引擎。测试将 WebView 绘制到不接收焦点的私有虚拟显示器，不启动前台 Activity，不唤起系统键盘。没有设备时可先编译测试包：
 
 ```bash
-./gradlew :app:assembleProbe :app:assembleProbeAndroidTest
+android/gradlew :app:assembleWorkspace :app:assembleWorkspaceAndroidTest
+android/gradlew -PtestBuildType=conversation :app:assembleConversation :app:assembleConversationAndroidTest
+```
+
+上机前只连接一台已授权的隔离 ARM64 设备，要求 API 31 以上。对话测试还需要 Node 22.19 以上。
+
+```bash
 adb devices -l
-adb shell getprop ro.product.cpu.abilist
-adb shell getprop ro.build.version.sdk
-adb shell getconf PAGE_SIZE
-./gradlew :app:connectedProbeAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.opi.android.EngineServiceTest
-adb logcat -d -s opi-test:I
-```
-
-仪器测试检查跨进程中文大消息、重绑读回、私有目录、随包资源、Worker、WASM 和加载失败。`opi-test` 日志记录设备 API、页大小、架构和 Node 版本。
-
-要离线验证真实 GUI 与引擎，在 `android/` 中换用不带联网权限的独立测试包 `dev.opi.android.workspace`。测试要求 API 31 以上、支持文档启动脚本的 WebView 和已授权的 ARM64 设备。测试将 WebView 绘制到不接收焦点的私有虚拟显示器，不启动前台 Activity，不更改设备网络。测试覆盖无模型启动、设置、连续切换会话、页面可见性、文本预览、返回操作和异源页面隔离。输入法测试注入窗口遮挡高度，不会实际唤起系统键盘。
-
-`WorkspaceTest#rotationAndRebind` 需要 API 36 以上。测试切换会话后旋转虚拟显示器，重建 WebView，核对会话标识和引擎进程号。`WorkspaceTest#restartDuringQuery` 在读取文件期间结束测试包的 `:engine` 进程，验证断开提示、手动重连和再次预览。
-
-```bash
-./gradlew -PtestBuildType=workspace :app:connectedWorkspaceAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.opi.android.WorkspaceTest
-```
-
-### Android 对话测试
-
-在仓库根目录运行以下命令。第一条在临时目录中用系统 Node 测试引擎包。第二条还需要 Node 22.19 以上、`adb` 和一台满足上述 WebView 测试条件的设备。
-
-```bash
-bun run test tests/android/engine.test.ts
+android/gradlew :app:connectedWorkspaceAndroidTest
 bun run test:android
 ```
+
+`dev.opi.android.workspace` 不带联网权限。测试覆盖无模型启动、键盘遮挡、设置、创建会话、文本预览、返回操作和引擎退出后手动重连。API 36 以上还会旋转虚拟显示器，确认重建 WebView 后仍在原会话中。
 
 `test:android` 安装独立包 `dev.opi.android.conversation` 及其仪器测试包。脚本用 `adb reverse` 将手机的临时端口转发到电脑回环地址上的模拟模型服务。GUI 和引擎仍走应用内通道。测试关闭更新检查和模型自动重试，核对每次发送和工具调用对应的请求。脚本退出时移除本次转发并卸载本次安装的测试包及其数据。无需真实密钥，不启动前台 Activity。
 
 三个阶段共用测试包的私有目录。脚本在相邻阶段之间强制停止测试包：
 
 1. 通过共享设置表单配置模型和写入审批，在中文流式回复期间重建 WebView，验证回复、停止、断线错误和恢复后发送。
-2. 单独终止引擎进程，手动重连，从历史列表打开先前的会话，继续对话并核对发给模型的上下文。
-3. 在没有 Bash 的设备上验证工具错误。模拟模型收到从 `输入.txt` 读出的随机标记后请求写入 `结果.txt`。拒绝后文件不存在。再次请求时隐藏并恢复页面。允许一次后，测试统计目标文件的写入次数，验证文件树自动刷新，并逐字比较预览和磁盘正文。
+2. 重启后从历史列表打开先前的会话，继续对话并核对发给模型的上下文。
+3. 读取 `输入.txt` 后请求写入 `结果.txt`。拒绝后文件不存在。再次请求时隐藏并恢复页面，选择「允许一次」，确认文件树自动刷新、预览和磁盘正文都与审批内容一致。
 
 ## 前端分块
 

@@ -5,11 +5,11 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.webkit.WebViewFeature
 
 class MainActivity : ComponentActivity() {
-    private var workspace: WorkspaceView? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -18,24 +18,12 @@ class MainActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         val view = WorkspaceView(this)
-        workspace = view
         setContentView(view)
-        view.openWorkspace()
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onResume(owner: LifecycleOwner) = view.page.onResume()
+            override fun onPause(owner: LifecycleOwner) = view.page.onPause()
+            override fun onDestroy(owner: LifecycleOwner) = view.destroy()
+        })
         onBackPressedDispatcher.addCallback(this) { view.back { moveTaskToBack(true) } }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        workspace?.page?.onResume()
-    }
-
-    override fun onPause() {
-        workspace?.page?.onPause()
-        super.onPause()
-    }
-
-    override fun onDestroy() {
-        workspace?.destroy()
-        super.onDestroy()
     }
 }

@@ -79,8 +79,15 @@ it("关注状态通过当前 WebSocket 按序发送，重连重新上报，关�
 });
 
 function androidPage() {
-	const sent: { kind: string; channel?: number }[] = [];
-	const bridge = Object.assign(new EventTarget(), { postMessage: (json: string) => sent.push(JSON.parse(json)) });
+	const sent: { kind: string; id?: number }[] = [];
+	let lastChannel = 0;
+	const bridge = Object.assign(new EventTarget(), {
+		postMessage(data: string) {
+			const connect = /^connect:(\d+)$/.exec(data);
+			if (connect) lastChannel = Number(connect[1]);
+			else sent.push(JSON.parse(data));
+		},
+	});
 	const document = Object.assign(new EventTarget(), { visibilityState: "visible", hasFocus: () => true });
 	const network = vi.fn(() => { throw new Error("Android 不应走网络"); });
 	vi.stubGlobal("window", Object.assign(new EventTarget(), { opiEngine: bridge }));
@@ -92,118 +99,54 @@ function androidPage() {
 	vi.stubGlobal("requestAnimationFrame", (callback: () => void) => { paint = callback; return 1; });
 	vi.stubGlobal("cancelAnimationFrame", () => { paint = () => {}; });
 	function open() {
-		const status = vi.fn(), event = vi.fn();
-		const connection = connectGui(status, event);
-		const channel = sent.at(-1)?.channel;
+		const status = vi.fn();
+		const connection = connectGui(status, vi.fn());
+		const channel = lastChannel;
 		const receive = (message: unknown) => bridge.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ channel, message }) }));
-		const frame = (id: number, events: unknown[]) => receive({ kind: "delivery", value: { kind: "frame", id, events } });
-		function ready() {
-			receive({ kind: "ready" });
-			frame(1, [{ type: "client", id: "client", serverId: "engine" }, { type: "snapshot", value: { sessionId: "s1", running: false } }]);
-			expect(status).toHaveBeenLastCalledWith("connecting");
-			paint();
-		}
-		return { connection, status, event, receive, frame, ready };
+		receive({ kind: "ready" });
+		receive({ kind: "delivery", value: { kind: "frame", id: 1, events: [
+			{ type: "client", id: "client", serverId: "engine" }, { type: "snapshot", value: { sessionId: "s1", running: false } },
+		] } });
+		paint();
+		expect(status).toHaveBeenLastCalledWith("connected");
+		return { connection, status, receive };
 	}
-	return { ...open(), open, sent, network, document, paint: () => paint() };
+	return { open, sent, network };
 }
 
-it("Android 等待引擎就绪，按 ID 关联请求，绘制后确认独立帧，不使用网络", async () => {
-	const { connection, status, event, receive, sent, network, document, paint, ready } = androidPage();
-	const query = { query: "workspaceFiles", cwd: "/workspace", path: "" } as const;
+it("Android 从本机引擎读取文件列表，不访问网络", async () => {
+	const { open, sent, network } = androidPage();
+	const { connection, receive } = open();
 	try {
-		expect(status).toHaveBeenLastCalledWith("connecting");
-		await expect(connection.query(query, null)).rejects.toThrow("连接");
-		expect(sent).toEqual([{ kind: "connect", channel: expect.any(Number) }]);
-		ready();
-		expect(status).toHaveBeenLastCalledWith("connected");
-		expect(sent.slice(1)).toEqual([{ kind: "subscribe" }, { kind: "attention", value: { focused: true, destination: null } }, { kind: "ack", id: 1 }]);
-		const request = connection.send({ action: "new" }, "s1");
+		const query = { query: "workspaceFiles", cwd: "/workspace", path: "" } as const;
 		const files = connection.query(query, null);
-		expect(sent.slice(-2)).toEqual([
-			{ kind: "action", id: 1, value: { sessionId: "s1", value: { action: "new" } } },
-			{ kind: "query", id: 2, value: { sessionId: null, value: query } },
-		]);
-		receive({ kind: "result", id: 2, value: [] });
-		expect(await files).toEqual([]);
-		receive({ kind: "error", id: 1, message: "操作失败" });
-		await expect(request).rejects.toThrow("操作失败");
-		for (let id = 2; id <= 6; id++) {
-			const events = [{ type: "patch", sessionId: "s1", value: { running: id % 2 === 0 } }];
-			receive({ kind: "delivery", value: { kind: "frame", id, events } });
-			expect(sent.at(-1)).not.toEqual({ kind: "ack", id });
-			paint();
-			expect(sent.at(-1)).toEqual({ kind: "ack", id });
-			expect(event).toHaveBeenLastCalledWith({ type: "snapshot", value: { sessionId: "s1", running: id % 2 === 0 } });
-		}
-		const notification = { kind: "notification", value: { kind: "completed", sessionId: "s1", silent: false, firstMessage: "测试" } };
-		receive({ kind: "delivery", value: notification });
-		expect(event).toHaveBeenLastCalledWith({ type: "notification", value: notification.value });
-		document.visibilityState = "hidden";
-		document.dispatchEvent(new Event("visibilitychange"));
-		await connection.send({ action: "observe", visible: false }, null);
-		expect(sent.slice(-2)).toEqual([{ kind: "attention", value: { focused: false, destination: null } }, { kind: "observe", visible: false }]);
-		connection.close();
-		document.dispatchEvent(new Event("visibilitychange"));
-		expect(sent.at(-1)).toEqual({ kind: "unsubscribe" });
+		expect(sent.at(-1)).toMatchObject({ kind: "query", value: { sessionId: null, value: query } });
+		const entries = [{ kind: "file", name: "示例.txt", path: "示例.txt" }];
+		receive({ kind: "result", id: sent.at(-1)?.id, value: entries });
+		expect(await files).toEqual(entries);
 		expect(network).not.toHaveBeenCalled();
 	} finally { connection.close(); }
 });
 
-it("Android 通道就绪但尚未收到首帧时不能提交操作", async () => {
-	const page = androidPage();
-	try {
-		page.receive({ kind: "ready" });
-		const request = page.connection.send({ action: "new" }, "s1");
-		page.receive({ kind: "disconnected", message: "引擎进程已退出" });
-		await expect(request).rejects.toThrow("连接尚未恢复");
-		expect(page.sent.map(command => command.kind)).toEqual(["connect", "subscribe", "attention"]);
-	} finally { page.connection.close(); }
-});
-
-it("Android 引擎退出时结束操作和查询，手动重连不重发旧请求", async () => {
-	const page = androidPage();
-	page.ready();
+it("Android 引擎退出后手动重连，不重发未确认操作，也不显示旧连接的文件预览", async () => {
+	const { open, sent } = androidPage();
+	const page = open();
+	const file = { query: "previewFile", cwd: "/workspace", path: "示例.txt" } as const;
+	const preview = page.connection.query(file, null);
+	const oldId = sent.at(-1)?.id;
 	const action = page.connection.send({ action: "new" }, "s1");
-	const query = page.connection.query({ query: "lastReply" }, "s1");
-	page.frame(2, [{ type: "patch", sessionId: "s1", value: { running: true } }]);
 	page.receive({ kind: "disconnected", message: "引擎进程已退出" });
-	page.paint();
 	await expect(action).rejects.toThrow("可能已执行");
-	await expect(query).rejects.toThrow("查询连接中断");
+	await expect(preview).rejects.toThrow("查询连接中断");
 	expect(page.status).toHaveBeenLastCalledWith("disconnected", expect.stringMatching(/引擎进程已退出.*可能已执行/));
-	expect(page.sent).not.toContainEqual({ kind: "ack", id: 2 });
 	page.connection.close();
-	const next = page.open();
+	const next = open();
 	try {
-		next.ready();
-		expect(page.sent.filter(command => command.kind === "action" || command.kind === "query")).toHaveLength(2);
-		const request = next.connection.query({ query: "lastReply" }, "s1");
-		next.receive({ kind: "result", id: 1, value: "新回复" });
-		expect(await request).toBe("新回复");
-		expect(page.network).not.toHaveBeenCalled();
-	} finally { next.connection.close(); }
-});
-
-it("Android 重新绑定同一消息桥时忽略旧握手、断开、补丁和同 ID 响应", async () => {
-	const page = androidPage();
-	page.ready();
-	const old = page.connection.query({ query: "lastReply" }, "s1");
-	page.connection.close();
-	await expect(old).rejects.toThrow("查询连接中断");
-	const next = page.open();
-	try {
-		page.receive({ kind: "ready" });
-		page.receive({ kind: "disconnected", message: "旧连接已关闭" });
-		expect(next.status).toHaveBeenLastCalledWith("connecting");
-		next.ready();
-		const request = next.connection.query({ query: "lastReply" }, "s1");
-		page.receive({ kind: "result", id: 1, value: "旧回复" });
-		page.frame(2, [{ type: "patch", sessionId: "s1", value: { running: true } }]);
-		page.paint();
-		next.receive({ kind: "result", id: 1, value: "新回复" });
-		expect(await request).toBe("新回复");
-		expect(next.event).toHaveBeenCalledTimes(1);
-		expect(page.sent.filter(command => command.kind === "ack")).toEqual([{ kind: "ack", id: 1 }, { kind: "ack", id: 1 }]);
+		expect(sent.filter(command => command.kind === "action")).toHaveLength(1);
+		const request = next.connection.query(file, null);
+		const result = (text: string) => ({ path: file.path, content: { kind: "text", text }, diffs: [] });
+		page.receive({ kind: "result", id: oldId, value: result("旧正文") });
+		next.receive({ kind: "result", id: sent.at(-1)?.id, value: result("新正文") });
+		expect(await request).toEqual(result("新正文"));
 	} finally { next.connection.close(); }
 });

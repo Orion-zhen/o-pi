@@ -43,24 +43,24 @@ android {
     }
 
     buildTypes {
-        for (name in listOf("probe", "workspace", "conversation")) {
+        for (name in listOf("workspace", "conversation")) {
             create(name) {
                 initWith(getByName("debug"))
                 applicationIdSuffix = ".$name"
             }
         }
     }
-    testBuildType = providers.gradleProperty("testBuildType").orElse("probe").get()
+    testBuildType = providers.gradleProperty("testBuildType").orElse("workspace").get()
+}
+
+val bundle = tasks.register<BuildEngine>("buildAndroidAssets") {
+    workingDir(rootDir.parentFile)
+    outputs.upToDateWhen { false }
+    doFirst { commandLine("bun", "run", "build:android-engine", assets.get().asFile, "--gui") }
 }
 
 androidComponents.onVariants { variant ->
-    if (variant.buildType == "probe") return@onVariants
-    val bundle = tasks.register<BuildEngine>("build${variant.name.replaceFirstChar(Char::uppercase)}Engine") {
-        workingDir(rootDir.parentFile)
-        outputs.upToDateWhen { false }
-        doFirst { commandLine("bun", "run", "build:android-engine", assets.get().asFile, "--gui") }
-    }
-    variant.sources.assets?.addGeneratedSourceDirectory(bundle, BuildEngine::assets)
+    checkNotNull(variant.sources.assets).addGeneratedSourceDirectory(bundle, BuildEngine::assets)
 }
 
 dependencies {

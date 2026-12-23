@@ -7,12 +7,11 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Messenger
 import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
 import java.io.IOException
 import java.io.OutputStream
 
-open class EngineService : Service() {
-    protected open val library = "opi"
-
+class EngineService : Service() {
     override fun onBind(intent: Intent): IBinder = Messenger(Handler(dispatcher.looper) { message ->
         connect(message.obj as ParcelFileDescriptor)
         true
@@ -20,10 +19,12 @@ open class EngineService : Service() {
 
     private fun connect(peer: ParcelFileDescriptor) {
         val pipe = try {
-            control ?: NodeRuntime.launch(this, library).also { control = it }
-        } catch (error: LinkageError) {
+            control ?: NodeRuntime.launch(this).also { control = it }
+        } catch (error: UnsatisfiedLinkError) {
             return reject(peer, error)
-        } catch (error: Exception) {
+        } catch (error: IOException) {
+            return reject(peer, error)
+        } catch (error: ErrnoException) {
             return reject(peer, error)
         }
         // Binder 已把描述符复制到本进程。移交后只有 JS 负责关闭它。

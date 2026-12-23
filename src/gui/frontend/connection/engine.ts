@@ -50,7 +50,7 @@ export function connectEngine(bridge: EngineBridge, receive: (delivery: GuiDeliv
 		}
 	}
 	bridge.addEventListener("message", onMessage);
-	send({ kind: "connect", channel });
+	bridge.postMessage(`connect:${channel}`);
 	return {
 		get open() { return connected; },
 		control: send,
