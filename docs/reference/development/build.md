@@ -12,6 +12,7 @@
 | `bun run build:desktop` | Electron 应用和当前平台安装包 |
 | `bun run build:tui` | 全屏终端程序 `dist/tui/opi`，Windows 为 `opi.exe` |
 | `bun run build:gui` | 生成供源码开发使用的 `dist/gui/` 和 `dist/reader/` |
+| `bun run build:android-engine` | 供嵌入式 Node 加载的 `dist/android/app/engine.mjs`、Worker 和资源，不生成 APK |
 | `bun run tar:web`、`tar:tui`、`tar:remote-worker` | 依赖系统 Node 或 Bun 的 `.tar.zst` 包 |
 | `bun run tar:desktop` | 依赖系统 Electron 的 `.tar.zst` 包 |
 | `bun run tar:desktop --dir` | 只生成 `dist/desktop/app/` |
@@ -35,6 +36,16 @@ Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scr
 例如在空目录用 `tar --zstd -xf /path/to/opi-linux-x64.tar.zst` 解压，再运行 `./app/opi`。不要单独复制启动器。Unix 启动命令为 `opi`、`opi-web`、`opi-remote-worker` 和 `opi-desktop`，Windows 启动器带 `.cmd` 后缀。
 
 远程 worker 优先使用 `PATH` 中的 Bun，找不到时才使用 Node。Web 和 TUI 优先使用 Node，找不到时才使用 Bun。使用 Node 22.19 或更新版本，或 Bun 1.4 或更新版本。启动器使用 Bun 时不会加载当前目录的 `.env` 和 `bunfig.toml`。Desktop 使用 `PATH` 中的 `electron`，构建使用的版本记录在 `app/package.json` 的 `engines.electron` 中。
+
+## Android 本机引擎
+
+`bun run build:android-engine [输出目录]` 替换输出目录下的 `app/`，默认输出目录为 `dist/android`。部署时复制整个 `app/`。目录不含 Node 运行时、React GUI 或原生 Canvas，当前用于文本工作区。它不是独立可执行程序，不启动 Web 服务。
+
+宿主设置私有 `HOME`、`TMPDIR` 和工作目录后，导入 `engine.mjs`，调用 `const engine = startEngine(cwd, post)`。`post(json)` 和 `engine.receive(json)` 每次传递一条 JSON 字符串。入口立即返回，先发 `subscribe`，启动过程中可能需要回复项目信任对话框。
+
+- 请求：`{ kind: "action" | "query", id, value: { sessionId, value } }`。`id` 是正整数，全局请求的 `sessionId` 为 `null`。按 `id` 匹配 `result` 或 `error`，不要依赖返回顺序。
+- 事件：`{ kind: "delivery", value: GuiDelivery }`。沿用 GUI 的 `ack`、`observe`、`attention` 控制消息。处理完一批帧后确认最后一个帧 ID，否则发送窗口满后会暂停推送。
+- 页面离开发送 `unsubscribe`，再次订阅从完整快照开始。仅在关闭引擎时调用 `await engine.dispose()`。宿主负责关闭消息通道。
 
 ## 前端分块
 

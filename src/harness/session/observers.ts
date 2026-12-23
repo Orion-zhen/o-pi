@@ -5,6 +5,7 @@ import type { SessionStartEvent } from "./events.ts";
 import { DiscordPresenceService } from "../integrations/discord-presence/service.ts";
 import { presenceCommand, presenceMessageEnd, presenceMessageUpdate, startContext } from "../integrations/discord-presence/session.ts";
 import { openPet } from "../integrations/o-pet/session.ts";
+import { packaging } from "../platform/installation.ts";
 import { userPromptPaths } from "../context/templates/discovery.ts";
 import { pruneCommand } from "../context/prune/command.ts";
 import { observeAttention } from "../integrations/attention.ts";
@@ -21,10 +22,11 @@ export class SessionBindings {
 	constructor(private session: WorkspaceSession, private config: SessionConfig) {
 		const { host, workspace } = config;
 		if (host.kind === "subagent") return;
-		this.presence = new DiscordPresenceService();
+		if (packaging !== "embedded") this.presence = new DiscordPresenceService();
 		this.attention = observeAttention(session.sessionManager, host.attention, () => session.settingsManager.notices);
 		this.services = [
-			pruneCommand(session), presenceCommand(this.presence, session, workspace.site),
+			pruneCommand(session),
+			...(this.presence ? [presenceCommand(this.presence, session, workspace.site)] : []),
 			{ name: "compact", description: "压缩上下文", async handler(args: string) {
 				await session.recovery.compact(args.trim() || undefined);
 			} },

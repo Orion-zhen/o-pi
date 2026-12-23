@@ -1,6 +1,6 @@
 import path from "node:path";
 
-declare const OPI_PACKAGED: "binary" | "directory";
+declare const OPI_PACKAGED: "binary" | "directory" | "embedded";
 export const packaging = typeof OPI_PACKAGED === "undefined" ? "source" : OPI_PACKAGED;
 
 export function installationRoot(): string {

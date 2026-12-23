@@ -1,0 +1,19 @@
+import { mkdir, mkdtempDisposable } from "node:fs/promises";
+import path from "node:path";
+import { localAssets, sharedAssets, withWorkers, writeAssets } from "./assets.mjs";
+import { bundle } from "./bundle.mjs";
+import { publishDirectory } from "./tar.mjs";
+
+const root = path.resolve(import.meta.dirname, "../..");
+const output = path.resolve(process.argv[2] ?? path.join(root, "dist/android"));
+await mkdir(output, { recursive: true });
+await using staging = await mkdtempDisposable(path.join(output, ".build-"));
+const appDir = path.join(staging.path, "app");
+const platform = { os: "android" };
+const shared = await sharedAssets(root, staging.path, platform);
+const local = await localAssets(root, platform);
+await writeAssets(await withWorkers({ root, shared, local }, "node"), "android", appDir);
+const entry = await bundle(path.join(root, "src/android/engine.ts"), "node", { define: { OPI_PACKAGED: '"embedded"' } });
+await Bun.write(path.join(appDir, "engine.mjs"), entry);
+await Bun.write(path.join(appDir, "package.json"), JSON.stringify({ type: "module" }));
+await publishDirectory({ appDir, output });

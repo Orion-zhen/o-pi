@@ -16,6 +16,7 @@
 		"build:tui": "bun scripts/build.mjs tui",
 		"build:remote-worker": "bun scripts/build.mjs remote-worker",
 		"build:gui": "bun scripts/build.mjs gui",
+		"build:android-engine": "bun scripts/build/android-engine.mjs",
 
 		"tar:web": "bun scripts/build.mjs tar web",
 		"tar:desktop": "bun scripts/build.mjs tar desktop",

@@ -13,7 +13,7 @@ export function runtimePlugin() {
 	return {
 		name: "opi-runtime-assets",
 		setup(build) {
-			build.config.define = { OPI_PACKAGED: JSON.stringify(build.config.target === "node" ? "directory" : "binary") };
+			build.config.define = { OPI_PACKAGED: JSON.stringify(build.config.target === "node" ? "directory" : "binary"), ...build.config.define };
 			// UMD 工厂中的相对 require 无法在 Node 单文件产物中解析。
 			build.onResolve({ filter: /^jsonc-parser$/ }, () => ({ path: require.resolve("jsonc-parser/lib/esm/main.js") }));
 			build.onLoad({ filter: /[\\/]@napi-rs[\\/]canvas[\\/]js-binding\.js$/ }, () => ({
