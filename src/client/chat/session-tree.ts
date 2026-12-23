@@ -38,7 +38,7 @@ export function sessionTree(entries: HistoryEntry[], leafId: string | null): Ses
 export function buildSessionTree<T extends { children: T[] }>(entries: HistoryEntry[], leafId: string | null,
 	createNode: (entry: HistoryEntry, message: EntryMessage) => T | undefined): T[] {
 	const ids = new Set(entries.map(entry => entry.id));
-	const children = Map.groupBy(entries, ({ id, parentId }) => parentId && parentId !== id && ids.has(parentId) ? parentId : null);
+	const children = Map.groupBy(entries, ({ parentId }) => parentId && ids.has(parentId) ? parentId : null);
 	const result: T[] = [];
 	const pending = (children.get(null) ?? []).reverse().map(entry => ({ entry, target: result }));
 	// 用显式栈跳过长会话中的隐藏条目，其子节点仍挂到最近的可见祖先下。

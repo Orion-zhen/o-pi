@@ -2,7 +2,7 @@ import type { ModelInfo, SessionSnapshot } from "../../src/protocol/session-snap
 
 export function modelFixture(overrides: Partial<ModelInfo> = {}): ModelInfo {
 	return {
-		provider: "test", id: "test", name: "Test", contextWindow: 128000,
+		provider: "test", id: "test", name: "Test", rank: 0, contextWindow: 128000,
 		thinking: { levels: ["off"], resolved: { off: "off", minimal: "off", low: "off", medium: "off", high: "off", xhigh: "off", max: "off" } },
 		...overrides,
 	};

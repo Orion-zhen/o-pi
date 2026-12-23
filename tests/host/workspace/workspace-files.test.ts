@@ -57,10 +57,10 @@ describe("工作区文件与 Git 只读流程", () => {
 		await put("src/main.ts", text);
 		await put(".env", "EXAMPLE=1\n");
 		expect(await readWorkspaceGit(tree, signal)).toBeNull();
-		expect(await listWorkspaceFiles(tree, "")).toEqual([
+		expect(new Set(await listWorkspaceFiles(tree, ""))).toEqual(new Set([
 			{ name: "src", path: "src", kind: "directory" },
 			{ name: ".env", path: ".env", kind: "file" },
-		]);
+		]));
 		expect(await listWorkspaceFiles(tree, "src")).toEqual([{ name: "main.ts", path: "src/main.ts", kind: "file" }]);
 		expect(await previewFile("src/main.ts")).toEqual({ path: "src/main.ts", content: { kind: "text", text }, diffs: [] });
 	});

@@ -4,7 +4,6 @@ import {
 	HStack, TuiAltScreen, VStack, decodePrintableKey, isKeyRelease, isKeyRepeat, matchesKey, parseKey, sliceByColumn, visibleWidth,
 	type OverlayHandle, type Terminal, type TerminalColors, type TuiMouseEvent, type TuiStopOptions,
 } from "@earendil-works/pi-tui";
-import { canReferenceFile } from "../../protocol/workspace.ts";
 import type { HostConnection } from "../../protocol/connection.ts";
 import type { ClientAction, ReportKind } from "../../protocol/actions.ts";
 import type { SessionNotice } from "../../protocol/dialogs.ts";
@@ -13,6 +12,7 @@ import type { HostEvent } from "../../protocol/events.ts";
 import type { StatsSnapshot } from "../../harness/observability/stats/types.ts";
 import type { LiveTelemetryReport } from "../../harness/observability/telemetry/report/types.ts";
 import { editDraft } from "../../client/draft.ts";
+import { fileReference } from "../../client/file-reference.ts";
 import { canResumeSession, interruptAction } from "../../client/interrupt.ts";
 import { localCommand, runLocal } from "../commands/catalog.ts";
 import { cycleModel, cycleThinking } from "../commands/models.ts";
@@ -190,9 +190,11 @@ export class Workbench extends TuiAltScreen {
 	}
 
 	referenceFile(path: string) {
-		if (!canReferenceFile(path)) return this.flash("此文件名不能表示为 @ 引用。");
+		let reference: string;
+		try { reference = fileReference(path); }
+		catch (error) { return this.flash(error instanceof Error ? error.message : String(error)); }
 		this.leavePanel();
-		this.composer.startReference(path);
+		this.composer.startReference(reference);
 	}
 
 	readonly insert = (text: string) => {

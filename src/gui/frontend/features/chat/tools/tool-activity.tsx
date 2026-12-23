@@ -10,7 +10,7 @@ import { CodemodeActivity } from "./codemode-activity.tsx";
 import { ToolBody } from "./tool-body.tsx";
 import { ParameterValue } from "./tool-parameters.tsx";
 import { sameToolActivity, type ToolActivity as Activity } from "../../../../../client/chat/tool-activity.ts";
-import { toolTarget } from "../../../../../client/chat/tool-target.ts";
+import { skillName } from "../../../../../client/chat/tool-target.ts";
 import { SubagentProgress } from "./subagent-progress.tsx";
 import { useToolOutput } from "./use-tool-output.ts";
 import type { ToolResultView } from "../../../../../protocol/messages.ts";
@@ -25,7 +25,7 @@ export const ToolActivity = memo(function ToolActivity({ tool }: { tool: Activit
 			<Disclosure className="tool-raw" summary="完整卡片详情" lazy><FullCardDetails id={tool.output.fullId} preview={output} /></Disclosure>
 		</Reveal>}</AnimatePresence>
 	</>;
-	if (tool.name === "skill") return <SkillCard id={tool.id} name={output?.view === "skill" ? output.details.name : toolTarget(tool.name, tool.args)}
+	if (tool.name === "skill") return <SkillCard id={tool.id} name={skillName(tool)}
 		loadedBy="agent" state={tool.state} preview={output} fullId={tool.output?.fullId} />;
 	return tool.name === "codemode" ? <CodemodeActivity tool={tool} /> : <StandardToolActivity tool={tool} />;
 }, (before, after) => sameToolActivity(before.tool, after.tool));

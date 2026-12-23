@@ -1,8 +1,16 @@
 import { arr, bool, compile, lit, num, obj, oneOf, opt, str, union, unknown, type Static } from "@earendil-works/pi-schema";
 import { isSubagentCard, type SubagentCard } from "../harness/tools/subagent/card.ts";
-import type { SkillLoadDetails } from "../harness/context/skills/types.ts";
+import { isSkillLoadDetails, type SkillLoadDetails } from "../harness/context/skills/types.ts";
 
 // 只校验展示会读取的字段，扩展的其他数据原样保留。
+const skillContent = union([str(), arr(obj({ type: lit("text"), text: str() }, { open: true }))]);
+const isSkillContent = compile(skillContent).check;
+export interface SkillView { view: "skill"; content: Static<typeof skillContent>; details: SkillLoadDetails }
+
+export function skillView(content: unknown, details: unknown): SkillView | undefined {
+	if (isSkillLoadDetails(details) && isSkillContent(content)) return { view: "skill", content, details };
+}
+
 const searchNotes = {
 	truncated_by: opt(arr(unknown())),
 	scope_errors: opt(arr(obj({ path: str(), error: opt(obj({ message: str() }, { open: true })) }, { open: true }))),
@@ -54,7 +62,7 @@ export type WebFetchView = Static<typeof webFetch>;
 export type ToolDetails =
 	| { view: "raw" }
 	| { view: "progress" }
-	| { view: "skill"; details: SkillLoadDetails }
+	| SkillView
 	| { view: "read"; details: Static<typeof read> }
 	| { view: "diff"; details: Static<typeof diff> }
 	| { view: "grep"; details: Static<typeof grep> }

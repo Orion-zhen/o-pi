@@ -4,7 +4,7 @@ import {
 import { readSnapshot, replayEvents } from "../read-snapshot.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { sessionList } from "../../../src/client/session-list.ts";
 import { dispatchCurrent } from "../current-session.ts";
 import { sessionFile, expectMissing } from "../fixtures.ts";
@@ -14,7 +14,8 @@ function rows() {
 	const activity = events.find((event) => event.type === "activity")?.value ?? [];
 	const history = events.find((event) => event.type === "sessions")?.value ?? [];
 	const selected = events.find(event => event.type === "selected")?.session;
-	return sessionList(history, activity, selected?.id ?? null);
+	assert(selected);
+	return sessionList(selected.cwd, history, activity, selected.id);
 }
 
 describe("待发送会话", () => {

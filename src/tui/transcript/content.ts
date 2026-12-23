@@ -38,7 +38,7 @@ export function toolPreview(result: ToolResultView | undefined) {
 }
 
 export function toolOutputText(result: ToolResultView): string {
-	if (result.view === "skill") return skillMarkdown(result.content, result.details);
+	if (result.view === "skill") return skillMarkdown(result);
 	if (result.view === "subagent") {
 		const { task, warnings, output, error } = result.details;
 		return [task, ...warnings, output, error].filter(Boolean).join("\n");

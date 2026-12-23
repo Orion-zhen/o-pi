@@ -7,6 +7,6 @@ export function payloadKey(id: string): string {
 }
 
 /** 展示元数据不混入原始结果检查器。 */
-export function rawToolOutput({ view: _view, facts: _facts, error: _error, aborted: _aborted, ...output }: ToolResultView): ToolOutput {
+export function rawToolOutput({ view: _view, facts: _facts, error: _error, interruption: _interruption, ...output }: ToolResultView): ToolOutput {
 	return output;
 }

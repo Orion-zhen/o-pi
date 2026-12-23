@@ -12,12 +12,23 @@ describe("回复末尾活动标记", () => {
 		["生成工具参数", source({ messages: [user], streamingMessage: assistant([call], "pending"), streaming: true })],
 		["工具已完成但模型尚未继续输出", source({ messages: [user, assistant([call]), result], streaming: true })],
 		["流式正文", source({ messages: [user], streamingMessage: assistant([text("回答中")], "pending"), streaming: true })],
-		["重试间隙", source({ messages: [user, assistant([], "error")], retrying: true })],
 	])("%s 时在回复末尾显示活动标记", async (_, snapshot) => {
 		await mount(createElement(Transcript, { source: snapshot }));
 		const indicator = document.querySelector('.assistant-reply [role="status"][aria-label="正在处理"]');
 		expect(indicator?.textContent).toBe("正在处理");
 		expect(document.querySelector(".assistant-reply")?.textContent).toMatch(/正在处理$/);
+	});
+
+	it("重试时失败片段留在过程里，成功后只展示恢复的正文", async () => {
+		const failed = { ...assistant([text("中断的片段")], "error"), errorMessage: "Connection closed." };
+		const messages = [user, failed];
+		await mount(createElement(Transcript, { source: source({ messages, streaming: true, retrying: true }) }));
+		expect(document.querySelector(".reply-process-trigger")?.textContent).toContain("正在重试");
+		expect(document.querySelector(".reply-answer")).toBeNull();
+		await mount(createElement(Transcript, { source: source({ messages: [...messages, assistant([text("重试完成")], "stop")] }) }));
+		expect(document.querySelector(".reply-answer article")?.textContent).toBe("重试完成");
+		await clickButton(".reply-process-trigger");
+		expect(document.querySelector(".message.error")?.textContent).toBe("Connection closed.");
 	});
 
 	it("分支总结重试时保留尝试次数，区分等待和请求中", async () => {

@@ -3,7 +3,6 @@ import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import type { PromptInput } from "../../protocol/session-actions.ts";
 import { parseShellCommand } from "../../harness/context/commands.ts";
 import { commandUsage, draftCommand } from "../../client/draft.ts";
-import { fileReference } from "../../client/file-reference.ts";
 import { interruptAction } from "../../client/interrupt.ts";
 import { toolStatus } from "../../client/tool-status.ts";
 import { isLocal } from "../commands/catalog.ts";
@@ -27,7 +26,7 @@ function activity({ compacting, retrying, bashCommand, liveTools, streamingMessa
 	}
 	if (retrying) return "重试中";
 	if (bashCommand !== null) return "执行命令";
-	const tools = liveTools.filter(tool => !tool.completion).length;
+	const tools = liveTools.filter(tool => tool.isError === undefined).length;
 	if (tools) return `执行工具 ×${tools}`;
 	if (streamingMessage?.role === "assistant" && streamingMessage.content.at(-1)?.type === "thinking") return "思考中";
 	return "生成中";
@@ -118,10 +117,10 @@ export class Composer extends Editor {
 		super.handleInput(key);
 	}
 
-	startReference(path?: string) {
+	startReference(reference?: string) {
 		const { line, col } = this.getCursor();
 		const space = /\S$/.test(this.getLines()[line]?.slice(0, col) ?? "");
-		if (path) return this.insertTextAtCursor((space ? " " : "") + fileReference(path));
+		if (reference) return this.insertTextAtCursor((space ? " " : "") + reference);
 		if (space) this.insertTextAtCursor(" ");
 		this.handleInput("@");
 	}

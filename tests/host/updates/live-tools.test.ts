@@ -62,10 +62,10 @@ it("并行写入和读取结束后，历史沿用完整差异和图片引用", (
 		content: [{ type: "image", mimeType: "image/png", data: "aW1hZ2U=" }] };
 	transcript.accept({ type: "tool_execution_end", toolCallId: "save", toolName: "write",
 		result: { content: saved.content, details: saved.details }, isError: false, durationMs: 12 });
-	expect(running[0]?.completion).toBeUndefined();
+	expect(running[0]?.isError).toBeUndefined();
 	transcript.accept({ type: "tool_execution_end", toolCallId: "image", toolName: "read", result: { content: loaded.content }, isError: false });
 	const completed = transcript.snapshot().liveTools;
-	expect(completed[0]?.completion).toEqual({ isError: false, durationMs: 12 });
+	expect(completed[0]).toMatchObject({ isError: false, durationMs: 12 });
 	const full = completed[0]?.output?.fullId;
 	if (!full) throw new Error("缺少差异引用");
 	expect(payloads.toolOutput(progress)).toEqual(payloads.toolOutput(full));
@@ -113,7 +113,7 @@ it("脚本中的命令失败时保留错误输出，结果消息到达后释放�
 	if (!id) throw new Error("缺少错误输出");
 	expect(payloads.toolOutput(id)).toMatchObject(result);
 	tools.accept({ type: "tool_execution_end", toolCallId: "code", toolName: "codemode", result: { content: [{ type: "text", text: "Script failed" }] }, isError: true });
-	expect(tools.project()).toMatchObject([{ completion: { isError: true }, output: { preview: { error: "Script failed" } }, nestedCalls: { calls: [{ status: "error" }] } }]);
+	expect(tools.project()).toMatchObject([{ isError: true, output: { preview: { error: "Script failed" } }, nestedCalls: { calls: [{ status: "error" }] } }]);
 	tools.settle("code");
 	expect(tools.project()).toEqual([]);
 	expect(() => payloads.toolOutput(id)).toThrow("工具结果已失效");

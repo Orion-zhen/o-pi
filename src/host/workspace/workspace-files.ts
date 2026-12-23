@@ -15,7 +15,7 @@ export async function listWorkspaceFiles(cwd: Worktree, name: string): Promise<W
 	return entries.filter((entry) => entry.name !== ".git").map((entry): WorkspaceEntry => ({
 		path: path.posix.join(name, entry.name), name: entry.name,
 		kind: entry.kind === "directory" || entry.kind === "symlink" ? entry.kind : "file",
-	})).sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name));
+	}));
 }
 
 export async function workspacePaths(tree: Worktree, signal: AbortSignal) {

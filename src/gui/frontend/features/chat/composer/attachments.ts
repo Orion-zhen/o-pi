@@ -56,7 +56,7 @@ export async function prepareAttachments(inputs: File[] | AsyncIterable<NativeAt
 }
 
 export function appendAttachments(views: SessionViews, view: SessionViewState, additions: Awaited<ReturnType<typeof prepareAttachments>>, text = "") {
-	const references = additions.references.map(path => fileReference(path)).join("");
+	const references = additions.references.map(fileReference).join("");
 	views.update(view, draft => ({
 		text: [draft.text, text, references].filter(Boolean).join("\n"),
 		images: [...draft.images, ...additions.images],

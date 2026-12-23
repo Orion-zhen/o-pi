@@ -50,7 +50,7 @@ export class FilePreviewView implements Component {
 
 	dispose() {
 		this.image?.abort();
-		this.scope.selectPreview(undefined);
+		this.scope.closePreview();
 	}
 
 	invalidate() { this.inner = 0; }

@@ -130,7 +130,7 @@ it("调整搜索顺序、分组和启用状态后保存网络配置", async () =
 
 it("审批思考等级按审批模型显示，重置为当前模型时不改写等级配置", async () => {
 	const content = '{"ai_review":{"model":"local/review","thinking_level":"xhigh"}}';
-	const review: ModelInfo = { provider: "local", id: "review", name: "Review", contextWindow: 4096, thinking: { levels: ["low", "xhigh"], resolved: { xhigh: "xhigh" } } };
+	const review: ModelInfo = { provider: "local", id: "review", name: "Review", rank: 0, contextWindow: 4096, thinking: { levels: ["low", "xhigh"], resolved: { xhigh: "xhigh" } } };
 	const current: ModelInfo = { ...review, id: "session", name: "Session", thinking: { levels: ["off"], resolved: { xhigh: "off" } } };
 	const send = await renderModule("approvalGate", content, { models: [current, review], currentModel: current });
 	expect(button(reviewFields.thinking_level.title)?.textContent).toBe("xhigh");

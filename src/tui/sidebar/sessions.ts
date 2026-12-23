@@ -55,13 +55,12 @@ export class SessionList {
 	rows(query: string | undefined, current: string | undefined) {
 		const { history, activity, ui } = this;
 		const { accent, good, muted, warning } = ui.theme;
-		const items = sessionList(history, activity, ui.sessionId);
+		const items = ui.session ? sessionList(ui.session.cwd, history, activity, ui.session.id) : [];
 		const matchTitle = query ? compileSearchTerms(query) : undefined;
 		const titles: PanelRow[] = [], messages: PanelRow[] = [];
 		// 未打开搜索框时显示新建入口，搜索框为空时仅显示已有会话。
 		if (query === undefined) titles.push({ value: "new", label: accent("+") + " 新建会话", run: () => ui.navigate({ action: "new" }) });
 		for (const item of items) {
-			if (item.cwd !== ui.session?.cwd) continue;
 			const title = line(item.title).trim();
 			const excerpt = matchTitle?.([title]);
 			const match: SessionSearchHit | undefined = excerpt ? { path: item.key, source: "title", excerpt } : this.hits.get(item.key);

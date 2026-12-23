@@ -1,6 +1,6 @@
 import { fuzzyFilter, type AutocompleteItem, type AutocompleteProvider, type AutocompleteSuggestions } from "@earendil-works/pi-tui";
 import type { Workbench } from "../workbench/workbench.ts";
-import { fileReference, trailingFileReference } from "../../client/file-reference.ts";
+import { completeFileReference, parseFileReference } from "../../client/file-reference.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import { commands, completeLocal } from "../commands/catalog.ts";
 
@@ -31,14 +31,13 @@ export class Completion implements AutocompleteProvider {
 	async getSuggestions(lines: string[], row: number, column: number, { signal, force }: { signal: AbortSignal; force?: boolean }) {
 		const snapshot = this.ui.snapshot;
 		const text = lines.join("\n");
-		const reference = trailingFileReference.exec(lines[row]?.slice(0, column) ?? "")?.[0];
+		const reference = parseFileReference(lines[row]?.slice(0, column) ?? "");
 		let suggestions: AutocompleteSuggestions | null;
 		try {
 			if (reference && snapshot) {
-				const path = reference.replace(/^@["']?/, "");
-				const files = await this.ui.client.query({ query: "files", prefix: path }, snapshot.sessionId);
-				const items = files.map(({ label, value }) => ({ label, value: fileReference(value, value.endsWith("/")) }));
-				suggestions = { prefix: reference, items };
+				const files = await this.ui.client.query({ query: "files", prefix: reference.prefix }, snapshot.sessionId);
+				const items = files.map(({ label, value }) => ({ label, value: completeFileReference(value) }));
+				suggestions = { prefix: reference.raw, items };
 			} else if (lines.length === 1 && text.startsWith("/") && column === text.length) {
 				suggestions = await this.command(text, snapshot);
 			} else return null;

@@ -16,7 +16,7 @@ export interface ModelInfo {
 	id: string;
 	name: string;
 	label?: string;
-	rank?: number;
+	rank: number;
 	contextWindow: number;
 	thinking: {
 		levels: ModelThinkingLevel[];
@@ -41,12 +41,10 @@ export interface SessionActivity {
 	completedAt: number;
 	modified: string;
 }
-export interface LiveTool {
-	toolCallId: string;
-	output: ToolOutputView | undefined;
-	nestedCalls?: NestedCallsView;
-	completion?: { isError: boolean; durationMs?: number };
-}
+export type LiveTool = { toolCallId: string; nestedCalls?: NestedCallsView } & (
+	| { isError?: never; output: ToolOutputView | undefined; durationMs?: never }
+	| { isError: boolean; output: ToolOutputView; durationMs?: number }
+);
 
 export interface CommandInfo {
 	name: string;

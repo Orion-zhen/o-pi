@@ -36,7 +36,7 @@ function modelRow(model: ModelInfo, snapshot: SessionSnapshot) {
 	const { provider, id, label, name, contextWindow, rank } = model;
 	const detail = [name, label, "上下文 " + contextWindow.toLocaleString("en-US")].filter(Boolean).join("  ·  ");
 	return {
-		id: modelKey(model), label: id, description: `[${provider}]`, detail, rank: rank ?? 0,
+		id: modelKey(model), label: id, description: `[${provider}]`, detail, rank,
 		isDefault: sameModel(snapshot.defaultModel, model),
 	};
 }
@@ -57,7 +57,7 @@ export function modelSelector(snapshot: SessionSnapshot, send: Send, login: Choi
 }
 
 export function scopedModelSelector(snapshot: SessionSnapshot, send: Send): MenuContent {
-	const { ids, selected, others, change, toggleProvider } = modelScope(snapshot);
+	const { ids, selected, others, change, toggleProvider } = modelScope(snapshot, "original");
 	const update = (models: string[]) => send({ action: "scopeModels", models });
 	const choices = [...selected, ...others].map(({ id, model, index }): Choice => {
 		const checked = index !== undefined;

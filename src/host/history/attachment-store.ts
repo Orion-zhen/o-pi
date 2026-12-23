@@ -3,7 +3,8 @@ import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { payloadKey } from "../../protocol/output-reference.ts";
 import { type MessageContent, type MessageImage, type ChatMessage, type ToolOutputView, type ToolResultView, type ToolOutput } from "../../protocol/messages.ts";
 import { projectToolOutput } from "./tool-output.ts";
-import { isSkillLoadDetails, SKILL_CONTEXT_MESSAGE } from "../../harness/context/skills/types.ts";
+import { SKILL_CONTEXT_MESSAGE } from "../../harness/context/skills/types.ts";
+import { skillView } from "../../protocol/tool-details.ts";
 import { isRecord } from "../../harness/platform/record.ts";
 
 const INLINE_LIMIT = 64_000;
@@ -119,7 +120,7 @@ export class AttachmentStore {
 		return {
 			fullId: id,
 			preview: {
-				facts: value.facts, aborted: value.aborted, error: value.error, content: [],
+				facts: value.facts, interruption: value.interruption, error: value.error, content: [],
 				...(value.view === "skill" ? { view: "skill", details: value.details } : { view: "raw" }),
 			},
 		};
@@ -132,10 +133,11 @@ export class AttachmentStore {
 					timestamp: typeof timestamp === "number" && Number.isFinite(new Date(timestamp).getTime()) ? timestamp : null };
 			}
 			case "custom": {
-				const content = this.content(message.content);
-				return message.customType === SKILL_CONTEXT_MESSAGE && isSkillLoadDetails(message.details)
-					? { ...message, content, view: "skill", details: message.details }
-					: { ...message, content, view: "raw" };
+				if (message.customType === SKILL_CONTEXT_MESSAGE) {
+					const skill = skillView(message.content, message.details);
+					if (skill) return { ...message, ...skill };
+				}
+				return { ...message, content: this.content(message.content), view: "raw" };
 			}
 			case "toolResult": {
 				const { content, details, ...fields } = message;

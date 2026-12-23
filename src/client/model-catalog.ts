@@ -1,6 +1,6 @@
 import type { ModelInfo, SessionSnapshot } from "../protocol/session-snapshot.ts";
 
-export const modelKey = ({ provider, id }: ModelInfo) => `${provider}/${id}`;
+export const modelKey = ({ provider, id }: Pick<ModelInfo, "provider" | "id">) => `${provider}/${id}`;
 
 export function modelIndex(models: readonly ModelInfo[]) {
 	return new Map(models.map(model => [modelKey(model), model]));
@@ -10,7 +10,7 @@ type Catalog = Pick<SessionSnapshot, "models" | "scopedModels">;
 
 export function modelCatalog({ models, scopedModels }: Catalog) {
 	const available = modelIndex(models);
-	const scoped = scopedModels.map(id => available.get(id)).filter(model => model !== undefined);
+	const scoped = scopedModels.flatMap(id => available.get(id) ?? []);
 	return { available, scoped };
 }
 
@@ -23,16 +23,16 @@ export type ScopeRow =
 	| { id: string; index: undefined; model: ModelInfo };
 
 /** 管理列表保留不可用项和原始索引。快速切换只使用 modelCatalog 中可用的常用模型。 */
-export function modelScope(snapshot: Catalog, query?: string) {
-	const { scopedModels: ids, models } = snapshot;
+export function modelScope({ scopedModels: ids, models }: Catalog, view: "original" | ReturnType<typeof modelSearch>) {
 	const available = modelIndex(models);
 	const included = new Set(ids);
-	const search = query === undefined ? undefined : modelSearch(query);
-	const selected = ids.map((id, index) => ({ id, index, model: available.get(id) }))
-		.filter(({ id, model }) => !search || search.matches(id, model));
-	const remaining = models.filter(model => !included.has(modelKey(model)));
-	const others = (search ? search.catalog(remaining) : remaining)
-		.map(model => ({ id: modelKey(model), index: undefined, model }));
+	let selected = ids.map((id, index) => ({ id, index, model: available.get(id) }));
+	let remaining = models.filter(model => !included.has(modelKey(model)));
+	if (view !== "original") {
+		selected = selected.filter(({ id, model }) => view.matches(id, model));
+		remaining = view.catalog(remaining);
+	}
+	const others = remaining.map(model => ({ id: modelKey(model), index: undefined, model }));
 	function change(targets: string[], add: boolean) {
 		const selection = new Set(targets);
 		return [...(add ? included.union(selection) : included.difference(selection))];
@@ -62,7 +62,7 @@ export function modelSearch(query: string) {
 		if (!terms.every((term) => fields.some((field) => field.includes(term)))) return null;
 		return terms.every((term) => fields.some((field) => field.startsWith(term))) ? 2 : 3;
 	}
-	const byRank = (a: ModelInfo, b: ModelInfo) => (a.rank ?? 0) - (b.rank ?? 0);
+	const byRank = (a: ModelInfo, b: ModelInfo) => a.rank - b.rank;
 	return {
 		matches: (key: string, model?: ModelInfo) => relevance(key, model) !== null,
 		catalog(models: readonly ModelInfo[]): ModelInfo[] {

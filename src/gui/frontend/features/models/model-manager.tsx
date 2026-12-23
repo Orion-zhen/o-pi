@@ -9,7 +9,7 @@ import { MorphIcon } from "morphicons/react";
 import type { SessionFrame } from "@/features/sessions/session-state.ts";
 import type { Send } from "@/connection/connection.ts";
 import { useOperation } from "@/connection/use-operation.ts";
-import { modelScope, sameModel, type ScopeRow } from "../../../../client/model-catalog.ts";
+import { modelScope, modelSearch, sameModel, type ScopeRow } from "../../../../client/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import { ThinkingControl } from "./model-controls.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
@@ -27,7 +27,7 @@ export function ModelManager({ snapshot, send, disabled: blocked }: {
 	const [query, setQuery] = useState("");
 	const [saved, setSaved] = useState<string | null>(null);
 	const defaults = snapshot.defaultModel;
-	const { ids: scope, selected, others, change } = modelScope(snapshot, query);
+	const { ids: scope, selected, others, change } = modelScope(snapshot, modelSearch(query));
 	const signature = JSON.stringify(scope);
 	const { state, run, error } = useOperation((action: Parameters<Send>[0]) => send(action).then(() => signature), (saved, action) => {
 		if (action.action === "persistModels") setSaved(saved);

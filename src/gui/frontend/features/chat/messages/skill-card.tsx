@@ -47,7 +47,8 @@ function SkillBody({ preview, fullId }: Pick<SkillCardProps, "preview" | "fullId
 	const loaded = useToolOutput(fullId, preview);
 	if (loaded.state === "pending") return <p className="tool-note" role={loaded.error ? "alert" : "status"}>{loaded.error || "正在读取技能正文…"}</p>;
 	const resolved = loaded.value;
-	const details = resolved?.view === "skill" ? resolved.details : undefined;
+	const skill = resolved?.view === "skill" ? resolved : undefined;
+	const details = skill?.details;
 	const content = resolved?.content;
 	return <div className="activity-body">
 		{details && <dl className="skill-metadata">
@@ -55,7 +56,7 @@ function SkillBody({ preview, fullId }: Pick<SkillCardProps, "preview" | "fullId
 			<div><dt>根路径</dt><dd><code>{details.root}</code></dd></div>
 		</dl>}
 		{details?.deduplicated ? <p className="tool-note">已加载过，本次未重复注入正文。</p>
-			: <div className="message skill-body">{details ? <MarkdownText text={skillMarkdown(content, details)} /> : <Content value={content} />}</div>}
+			: <div className="message skill-body">{skill ? <MarkdownText text={skillMarkdown(skill)} /> : <Content value={content} />}</div>}
 		{resolved && <Disclosure className="tool-raw" summary="原始数据与内容哈希" lazy><pre>{pretty({ content, details: resolved.details })}</pre></Disclosure>}
 	</div>;
 }

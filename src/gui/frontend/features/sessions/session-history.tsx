@@ -38,7 +38,7 @@ export function useSessionHistory({ cwd, sessions, activity, selectedId, history
 	}, [send, setError]);
 	useWindowRefresh(connected, refresh);
 	const search = useSessionSearch(cwd, connected, globalQuery, send, setError, historyRevision);
-	const items = useMemo(() => sessionList(sessions ?? [], activity, selectedId).filter(row => row.cwd === cwd), [sessions, activity, selectedId, cwd]);
+	const items = useMemo(() => sessionList(cwd, sessions ?? [], activity, selectedId), [cwd, sessions, activity, selectedId]);
 	return {
 		text: search.text, setText: search.setText,
 		list: { items, loaded: sessions !== undefined, refreshState, refresh, connected, send, search: search.result },

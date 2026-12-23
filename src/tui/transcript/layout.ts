@@ -171,7 +171,7 @@ export class MessageLayout {
 		}
 		if (item.role === "custom") {
 			const title = label("skill") + " " + line(item.details.name);
-			custom(title, open ? skillMarkdown(item.content, item.details) : undefined);
+			custom(title, open ? skillMarkdown(item) : undefined);
 		} else {
 			const title = item.role === "branchSummary" ? label("分支摘要")
 				: label("压缩摘要") + muted(`  压缩前 ${item.tokensBefore.toLocaleString()} tokens`);

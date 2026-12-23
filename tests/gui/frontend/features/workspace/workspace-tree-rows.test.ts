@@ -29,6 +29,7 @@ it("文件树索引保留删除目录、祖先计数和忽略状态，只展开�
 	const directories = Object.fromEntries(await Promise.all(["", ...expanded].map(async path =>
 		[path, { state: "ready", value: await listWorkspaceFiles(tree, path) }] as const)));
 	const rows = workspaceTreeRows(directories, new Set(["docs", ...expanded]), index);
+	expect(rows.filter(row => row.depth === 0).map(row => row.key)).toEqual(["docs", "node_modules", "node_modules-other", "src", ".gitignore", "old name.txt"]);
 	expect(rows.find((row) => row.key === "docs/deleted.md")).toMatchObject({ kind: "entry", depth: 1, entry: { virtual: true }, state: { change: { status: "D" } } });
 	expect(rows.find((row) => row.key === "src")).toMatchObject({ state: { descendants: 2 } });
 	expect(rows.find((row) => row.key === "src/new/deep.ts")).toMatchObject({ depth: 2, state: { change: { status: "?" } } });

@@ -1,5 +1,5 @@
 import type { TranscriptItem } from "./items.ts";
-import { toolTarget } from "./tool-target.ts";
+import { skillName } from "./tool-target.ts";
 
 export function summarizeActivity(items: TranscriptItem[]) {
 	const skills = new Set<string>();
@@ -15,8 +15,7 @@ export function summarizeActivity(items: TranscriptItem[]) {
 		if (item.tool.state === "failed") failures++;
 		pruned ||= item.pruned;
 		if (item.tool.name === "skill") {
-			const preview = item.tool.output?.preview;
-			const name = preview?.view === "skill" ? preview.details.name : toolTarget("skill", item.tool.args);
+			const name = skillName(item.tool);
 			if (name) skills.add(name);
 		}
 	}

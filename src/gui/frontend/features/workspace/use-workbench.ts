@@ -7,7 +7,6 @@ import type { TreeEntry } from "../../../../client/workspace/workspace-tree-rows
 export function useWorkbench(cwd: string, enabled: boolean, running: boolean, query: Query<WorkspaceQuery>) {
 	const scope = useMemo(() => new WorkspaceState(cwd, query), [cwd, query]);
 	const state = useSyncExternalStore(scope.subscribe, scope.read);
-	const openFile = useCallback((path: string) => scope.openFile(path), [scope]);
 	const refresh = useCallback(() => {
 		if (enabled) scope.refresh();
 	}, [scope, enabled]);
@@ -19,14 +18,13 @@ export function useWorkbench(cwd: string, enabled: boolean, running: boolean, qu
 		if (wasRunning.current && !running) onRefresh();
 		wasRunning.current = running;
 	}, [running]);
-	const closePreview = useCallback(() => scope.selectPreview(undefined), [scope]);
 	const toggleDirectory = useCallback((entry: TreeEntry) => {
 		if (enabled) scope.toggleDirectory(entry);
 	}, [scope, enabled]);
 	return useMemo(() => ({
-		...state, canRead: enabled, refresh, openFile: enabled ? openFile : undefined, closePreview, toggleDirectory,
-		collapseAll: () => scope.update({ expanded: new Set() }),
-	}), [state, scope, enabled, refresh, openFile, closePreview, toggleDirectory]);
+		...state, canRead: enabled, refresh, openFile: enabled ? scope.openFile : undefined, toggleDirectory,
+		closePreview: scope.closePreview, collapseAll: scope.collapseAll,
+	}), [state, scope, enabled, refresh, toggleDirectory]);
 }
 export type WorkbenchView = ReturnType<typeof useWorkbench>;
 

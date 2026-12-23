@@ -24,7 +24,7 @@ export const idleTranscript = {
 
 export type TranscriptItem = { key: string; messageIndex: number } & (
 	| { kind: "message"; message: StandaloneMessage }
-	| { kind: "text"; message: AssistantMessage; model: string; text: string; blockIndex: number;
+	| { kind: "text"; message: AssistantMessage; model: string; text: string;
 		answer: boolean; active: boolean; speed: number | null }
 	| { kind: "thinking"; text: string; active: boolean }
 	| { kind: "tool"; tool: ToolActivity; pruned: boolean }

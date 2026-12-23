@@ -26,7 +26,7 @@ import { useComposerQueries } from "./use-composer-queries.ts";
 import { useFileDrop } from "./use-file-drop.ts";
 import { useAttachments } from "./use-attachments.ts";
 import { AttachmentPreviews } from "./attachment-previews.tsx";
-import { fileReference, trailingFileReference } from "../../../../../client/file-reference.ts";
+import { completeFileReference, fileReference, trailingFileReference } from "../../../../../client/file-reference.ts";
 
 export interface ComposerControls {
 	workspaceMissing: boolean;
@@ -109,7 +109,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 			const drop = await window.opi.prepareDrop(snapshot.cwd, files);
 			if (drop.kind === "cancel") return;
 			if (drop.kind === "workspace") { await send({ action: "workspace", path: drop.path }); return; }
-			const references = drop.references.map((path) => fileReference(path)).join("");
+			const references = drop.references.map(fileReference).join("");
 			if (references) views.appendReference(view, references);
 			if (drop.attachments.length) await attach(files.filter((_, index) => drop.attachments.includes(index)));
 		} catch (error) { reportError(error); }
@@ -174,7 +174,7 @@ export function Composer({ ref, style, gui, session, contextCount, preferences, 
 					{argumentChoices.map(({ label, value, description }) =>
 						suggestion(`argument:${value}`, label, () => `${draft.replace(/\s.*$/s, "")} ${value}`, { description: description || undefined }))}
 					{fileChoices.map(({ value: file }) => suggestion(`file:${file}`, file, () =>
-						view.draft.text.replace(trailingFileReference, () => fileReference(file, file.endsWith("/"))), { hint: file }))}
+						view.draft.text.replace(trailingFileReference, () => completeFileReference(file)), { hint: file }))}
 				</motion.ul>
 				</Reveal>}
 				</AnimatePresence>
