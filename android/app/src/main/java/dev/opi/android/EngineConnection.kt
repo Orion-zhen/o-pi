@@ -20,6 +20,8 @@ import java.io.IOException
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
+private const val ENGINE_EXITED = "引擎进程已退出，未完成的任务已中断"
+
 // 在主线程创建、发送和关闭。回调也在主线程执行，消息编解码和流读写在后台执行。
 class EngineConnection(
     private val context: Context,
@@ -31,8 +33,9 @@ class EngineConnection(
     private val main = Handler(Looper.getMainLooper())
     private val writer = Executors.newSingleThreadExecutor()
     private var socket: ParcelFileDescriptor? = null
+    private lateinit var peer: IBinder
     private var output: FileOutputStream? = null
-    private var closed = false
+    @Volatile private var closed = false
     private val bound = context.bindService(Intent(context, service), this, Context.BIND_AUTO_CREATE)
 
     init {
@@ -40,16 +43,21 @@ class EngineConnection(
     }
 
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-        if (closed) return
+        // 系统可能自动重绑。旧通道只负责报告断开，用户重连才创建新通道。
+        if (closed || socket != null) return
         val (local, remote) = try {
             ParcelFileDescriptor.createSocketPair()
         } catch (error: IOException) {
             return fail("无法创建引擎通道: ${error.message}")
         }
         socket = local
+        peer = binder
         thread(name = "opi-receive") {
             try {
-                remote.use { Messenger(binder).send(Message.obtain(null, 0, it)) }
+                remote.use {
+                    if (closed) return@thread
+                    Messenger(binder).send(Message.obtain(null, 0, it))
+                }
                 val input = FileInputStream(local.fileDescriptor).bufferedReader()
                 // 首行为空表示就绪，否则是启动错误。之后每行是一条紧凑 JSON。
                 val status = input.readLine() ?: throw EOFException("引擎启动时断开")
@@ -65,7 +73,7 @@ class EngineConnection(
                     main.post { if (!closed) onMessage(json) }
                 }
             } catch (error: Exception) {
-                fail("引擎连接失败: ${error.message}")
+                channelFailed(error)
             }
         }
     }
@@ -76,12 +84,17 @@ class EngineConnection(
             try {
                 stream.write("$json\n".toByteArray())
             } catch (error: IOException) {
-                fail("引擎发送失败: ${error.message}")
+                channelFailed(error)
             }
         }
     }
 
-    override fun onServiceDisconnected(name: ComponentName) = fail("引擎进程已退出")
+    // 读写失败可能早于系统的断开回调。只在 I/O 线程确认服务是否仍在运行。
+    private fun channelFailed(error: Exception) {
+        if (!closed) fail(if (peer.pingBinder()) "引擎通道已断开: ${error.message}" else ENGINE_EXITED)
+    }
+
+    override fun onServiceDisconnected(name: ComponentName) = fail(ENGINE_EXITED)
     override fun onBindingDied(name: ComponentName) = fail("引擎服务绑定已失效")
 
     private fun fail(message: String) {

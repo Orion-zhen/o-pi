@@ -82,15 +82,17 @@ class WorkspaceView(context: Context) : FrameLayout(context) {
         WebViewCompat.addWebMessageListener(page, "opiEngine", setOf(ORIGIN)) { _, message, _, main, reply ->
             if (!main) return@addWebMessageListener
             val json = message.data ?: return@addWebMessageListener
-            if (json == """{"kind":"connect"}""") {
+            if (json.startsWith("""{"kind":"connect",""")) {
+                val channel = JSONObject(json).getInt("channel")
+                fun post(data: String) = reply.postMessage("""{"channel":$channel,"message":$data}""")
                 engine?.close()
                 ready = false
                 engine = EngineConnection(context, onReady = {
                     ready = true
-                    reply.postMessage("""{"kind":"ready"}""")
-                }, onMessage = reply::postMessage, onError = { error ->
+                    post("""{"kind":"ready"}""")
+                }, onMessage = ::post, onError = { error ->
                     ready = false
-                    reply.postMessage(JSONObject().put("kind", "disconnected").put("message", error).toString())
+                    post(JSONObject().put("kind", "disconnected").put("message", error).toString())
                 })
             } else if (ready) engine?.send(json)
         }
@@ -105,6 +107,7 @@ class WorkspaceView(context: Context) : FrameLayout(context) {
     }
 
     fun destroy() {
+        WebViewCompat.removeWebMessageListener(page, "opiEngine")
         engine?.close()
         removeView(page)
         page.destroy()

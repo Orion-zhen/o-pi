@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it, onTestFinished } from "vitest";
 import type { EngineMessage } from "../../src/gui/shared/protocol/connection.ts";
-import { GuiReceiver, type GuiFrameEvent } from "../../src/gui/shared/protocol/sync.ts";
+import { GuiReceiver, type GuiFrame, type GuiFrameEvent } from "../../src/gui/shared/protocol/sync.ts";
 import { writeConfigs } from "../helpers/configs.ts";
 import { useTempDir } from "../helpers/lifecycle.ts";
 import { configureModel } from "../helpers/model-fixture.ts";
@@ -29,7 +29,7 @@ process.on("message", async message => {
 		await engine.dispose();
 		if (listening) throw new Error("嵌入式引擎不应监听网络端口");
 		process.disconnect();
-	} else engine.receive(JSON.stringify(message));
+	} else for (const command of [message].flat()) engine.receive(JSON.stringify(command));
 });`);
 	// 临时目录内的写入免审批，不能把整个工作区放在 TMPDIR 下。
 	const tmp = join(temp.path, "tmp");
@@ -39,12 +39,17 @@ process.on("message", async message => {
 		env: { PATH: temp.path, HOME: temp.path, USERPROFILE: temp.path, TMPDIR: tmp, TMP: tmp, TEMP: tmp, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: "1" },
 	});
 	const exited = once(child, "exit");
-	const receiver = new GuiReceiver();
+	let receiver = new GuiReceiver();
+	const starts: GuiFrame[] = [];
 	const events: GuiFrameEvent[] = [];
 	const replies = new Map<number, EngineMessage>();
 	child.on("message", (message: EngineMessage) => {
 		if (message.kind === "delivery") {
 			if (message.value.kind !== "frame") return;
+			if (message.value.events.some(event => event.type === "client")) {
+				starts.push(message.value);
+				receiver = new GuiReceiver();
+			}
 			for (const event of message.value.events) events.push(receiver.accept(event));
 			child.send({ kind: "ack", id: message.value.id });
 		} else replies.set(message.id, message);
@@ -52,7 +57,7 @@ process.on("message", async message => {
 	child.send({ kind: "subscribe" });
 	const snapshot = () => events.findLast(event => event.type === "snapshot")?.value;
 	return {
-		child, events, replies, snapshot,
+		child, starts, events, replies, snapshot,
 		dialog: () => events.findLast(event => event.type === "dialogs")?.value[0],
 		prompt: (id: number, text: string) => child.send({ kind: "action", id, value: { sessionId: snapshot()?.sessionId,
 			value: { action: "prompt", text, images: [], files: [], behavior: "steer" } } }),
@@ -72,7 +77,7 @@ it("仓库外的 Node 能在启动期间回应信任请求、浏览文件并重�
 	await writeFile(join(cwd, "示例.txt"), "来自手机的正文\n");
 	await writeFile(join(cwd, "示例.svg"), "<svg></svg>");
 	await using engine = await openEngine(cwd, agent);
-	const { child, events, replies, snapshot, dialog } = engine;
+	const { child, starts, events, replies, snapshot, dialog } = engine;
 	const files = await readdir(join(temp.path, "app"), { recursive: true });
 	expect(files.filter(file => file.endsWith(".node") || file === "node_modules")).toEqual([]);
 	await expect.poll(dialog).toMatchObject({ title: `信任项目：${cwd}` });
@@ -95,10 +100,28 @@ it("仓库外的 Node 能在启动期间回应信任请求、浏览文件并重�
 	}
 	query(10, { query: "previewFile", cwd, path: "示例.svg" });
 	await expect.poll(() => replies.get(10)).toMatchObject({ kind: "result", value: { content: { kind: "unavailable", reason: expect.stringContaining("图片") } } });
-	child.send({ kind: "unsubscribe" });
+	const client = events.find(event => event.type === "client");
+	expect(client).toBeDefined();
+	// 同一批命令跨过订阅边界，让旧查询的结果、错误和导航确认在新页面订阅后返回。
 	events.length = 0;
-	child.send({ kind: "subscribe" });
+	child.send([
+		{ kind: "query", id: 11, value: { sessionId: null, value: { query: "bashAvailable", config: "bash" } } },
+		{ kind: "query", id: 12, value: { sessionId: null, value: { query: "lastReply" } } },
+		{ kind: "action", id: 13, value: { sessionId, value: { action: "openSession", id: sessionId, navigationId: 13 } } },
+		{ kind: "unsubscribe" }, { kind: "subscribe" },
+	]);
 	await expect.poll(snapshot).toMatchObject({ sessionId, cwd });
+	query(14, { query: "previewFile", cwd, path: "示例.txt" });
+	await expect.poll(() => replies.get(14)).toMatchObject({ kind: "result" });
+	expect(replies.has(11)).toBe(false);
+	expect(replies.has(12)).toBe(false);
+	expect(starts.map(frame => frame.id)).toEqual([1, 1]);
+	expect(starts[1]?.events).toContainEqual(client);
+	expect(starts[1]?.events).toContainEqual({ type: "snapshot", value: expect.objectContaining({ sessionId, cwd }) });
+	child.send({ kind: "action", id: 15, value: { sessionId, value: { action: "workspace", path: cwd, navigationId: 15 } } });
+	await expect.poll(() => replies.get(15)).toMatchObject({ kind: "result" });
+	expect(replies.has(13)).toBe(false);
+	expect(events.filter(event => event.type === "navigationComplete")).toEqual([{ type: "navigationComplete", id: 15 }]);
 });
 
 it("打包引擎通过流式补丁输出中文，中断后可以继续对话", async () => {

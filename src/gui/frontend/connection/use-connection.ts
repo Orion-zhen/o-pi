@@ -8,13 +8,15 @@ export function useConnection(receive: (event: ClientEvent) => void) {
 	const onReceive = useEffectEvent(receive);
 	const connection = useRef<GuiConnection | undefined>(undefined);
 	const [status, setStatus] = useState<ConnectionStatus>("connecting");
+	const [failure, setFailure] = useState<string>();
 	const [revision, setRevision] = useState(0);
 	const nextNavigation = useRef(0);
 	const [navigation, setNavigation] = useState<number | null>(null);
 	const finishNavigation = useCallback((id: number) => setNavigation(current => current === id ? null : current), []);
 	useEffect(() => {
-		const client = connectGui(status => {
+		const client = connectGui((status, reason) => {
 			if (status !== "connected") setNavigation(null);
+			if (status !== "connecting") setFailure(reason);
 			setStatus(status);
 		}, (event) => {
 			if (event.type === "navigationComplete") finishNavigation(event.id);
@@ -41,5 +43,5 @@ export function useConnection(receive: (event: ClientEvent) => void) {
 	}, [current, finishNavigation]);
 	const query = useCallback<GuiConnection["query"]>(async (query, sessionId) => current().query(query, sessionId), [current]);
 	const reconnect = useCallback(() => setRevision((value) => value + 1), []);
-	return { status, navigating: navigation !== null, connected: status === "connected", send, query, reconnect };
+	return { status, failure, navigating: navigation !== null, connected: status === "connected", send, query, reconnect };
 }

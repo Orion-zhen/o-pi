@@ -1,17 +1,23 @@
 package dev.opi.android
 
+import android.app.ActivityManager
+import android.content.Context
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
+import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -44,7 +50,40 @@ abstract class WorkspaceFixture {
         js("$button.click()")
     }
 
-    protected fun withWorkspace(test: () -> Unit) {
+    private fun attach(window: Context) = instrumentation.runOnMainSync {
+        workspace = WorkspaceView(window)
+        window.getSystemService(WindowManager::class.java).addView(workspace, LayoutParams(
+            LayoutParams.TYPE_PRIVATE_PRESENTATION, LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE))
+        WebViewCompat.addDocumentStartJavaScript(page, """
+            window.requests = [];
+            const send = window.fetch;
+            window.fetch = (...args) => { requests.push(String(args[0])); return send(...args); };
+            window.WebSocket = class extends WebSocket {
+                constructor(...args) { requests.push(String(args[0])); super(...args); }
+            };
+        """.trimIndent(), setOf("https://${WebViewAssetLoader.DEFAULT_DOMAIN}"))
+        workspace.openWorkspace()
+    }
+
+    private fun detach() = instrumentation.runOnMainSync {
+        workspace.context.getSystemService(WindowManager::class.java).removeViewImmediate(workspace)
+        workspace.destroy()
+    }
+
+    protected fun backgroundAndResume() {
+        instrumentation.runOnMainSync { workspace.visibility = View.INVISIBLE }
+        await("document.hidden")
+        instrumentation.runOnMainSync { workspace.visibility = View.VISIBLE }
+        await("!document.hidden")
+    }
+
+    protected fun recreateWorkspace() {
+        val window = workspace.context
+        detach()
+        attach(window)
+    }
+
+    protected fun withWorkspace(test: (VirtualDisplay) -> Unit) {
         // 只向内存表面绘制，不启动 Activity，不向物理屏幕派发输入。
         ImageReader.newInstance(412, 892, PixelFormat.RGBA_8888, 2).use { surface ->
             surface.setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, Handler(Looper.getMainLooper()))
@@ -52,35 +91,30 @@ abstract class WorkspaceFixture {
             val screen = checkNotNull(displays.createVirtualDisplay("opi-test", 412, 892, 160, surface.surface,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY))
             try {
-                val type = LayoutParams.TYPE_PRIVATE_PRESENTATION
-                val window = context.createWindowContext(screen.display, type, null)
-                val manager = window.getSystemService(WindowManager::class.java)
-                instrumentation.runOnMainSync {
-                    workspace = WorkspaceView(window)
-                    manager.addView(workspace, LayoutParams(type, LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE))
-                    WebViewCompat.addDocumentStartJavaScript(page, """
-                        window.requests = [];
-                        const send = window.fetch;
-                        window.fetch = (...args) => { requests.push(String(args[0])); return send(...args); };
-                        window.WebSocket = class extends WebSocket {
-                            constructor(...args) { requests.push(String(args[0])); super(...args); }
-                        };
-                    """.trimIndent(), setOf("https://${WebViewAssetLoader.DEFAULT_DOMAIN}"))
-                    workspace.openWorkspace()
-                }
+                attach(context.createWindowContext(screen.display, LayoutParams.TYPE_PRIVATE_PRESENTATION, null))
                 try {
                     await("document.querySelector('.connection-status')?.dataset.state === '就绪'")
-                    test()
+                    test(screen)
                 } finally {
-                    instrumentation.runOnMainSync {
-                        manager.removeViewImmediate(workspace)
-                        workspace.destroy()
-                    }
+                    detach()
                 }
             } finally {
                 screen.release()
             }
         }
+    }
+
+    protected fun enginePid() = context.getSystemService(ActivityManager::class.java).runningAppProcesses.single {
+        it.uid == Process.myUid() && it.processName == "${context.packageName}:engine"
+    }.pid
+
+    protected fun reconnectAfterExit(pid: Int) {
+        await("document.body.innerText.includes('连接已断开') && document.body.innerText.includes('可能已执行')")
+        val message = js("document.body.innerText")
+        check(message.contains("引擎进程已退出")) { message }
+        activate("[...document.querySelectorAll('button')].find(b => b.textContent === '重新连接')")
+        await("document.querySelector('.connection-status')?.dataset.state === '就绪'")
+        assertNotEquals(pid, enginePid())
     }
 
     protected fun checkLocalGui() {

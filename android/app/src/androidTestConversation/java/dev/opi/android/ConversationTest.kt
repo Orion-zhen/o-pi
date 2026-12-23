@@ -1,6 +1,7 @@
 package dev.opi.android
 
 import android.os.FileObserver
+import android.os.Process
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -86,6 +87,10 @@ class ConversationTest : WorkspaceFixture() {
             send("分段对话")
             reply("running", "手机")
             reply("running", "手机正在")
+            val session = js("sessionStorage.getItem('opi.session')")
+            recreateWorkspace()
+            await("document.querySelector('.assistant-reply[data-state=running] .reply-answer')?.innerText.includes('手机正在')")
+            assertEquals(session, js("sessionStorage.getItem('opi.session')"))
             reply("completed", "手机正在分段回复。")
             assertEquals("1", js("document.querySelectorAll('.assistant-reply').length"))
             send("中断生成")
@@ -148,6 +153,8 @@ class ConversationTest : WorkspaceFixture() {
                 instrumentation.runOnMainSync { workspace.back { error("文件树未处理返回") } }
                 await("!document.querySelector('.mobile-sidebar')")
                 send("再次请求写入")
+                await("document.querySelector('.approval-details')?.offsetWidth")
+                backgroundAndResume()
                 decide("允许一次")
                 reply("completed", "已写入结果。")
                 assertEquals(content, output.readText())
@@ -166,6 +173,9 @@ class ConversationTest : WorkspaceFixture() {
 
     @Test
     fun history() = withWorkspace {
+        val pid = enginePid()
+        Process.killProcess(pid)
+        reconnectAfterExit(pid)
         click("[aria-label=菜单]")
         click(".mobile-sidebar .history-session[aria-label=分段对话]")
         await("!document.querySelector('.mobile-sidebar')")

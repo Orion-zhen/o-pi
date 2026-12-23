@@ -7,6 +7,7 @@ import { StatusDot } from "@/ui/icon-shapes.ts";
 import { Crossfade, Reveal } from "@/ui/motion/animated.tsx";
 import { TranscriptViewport } from "@/features/chat/transcript/transcript-viewport.tsx";
 import { useSummaryLabel } from "@/features/sessions/use-summary-label.ts";
+import { connectionLabels } from "@/connection/connection.ts";
 import { useConversation, conversationStatus } from "./use-conversation.ts";
 import { SessionConversation, ConversationPlaceholder } from "./conversation-content.tsx";
 import { RegionBoundary } from "@/diagnostics/region-boundary.tsx";
@@ -105,8 +106,10 @@ export function App() {
 		window.addEventListener("keydown", collapse);
 		return () => window.removeEventListener("keydown", collapse);
 	}, [sessionPanelOpen, panels.setSessionPanelOpen]);
-	if (status === "restarted") return <main className="session-placeholder">
-		<h1>请刷新页面</h1><p>Web 服务已重启。</p><Button onClick={() => window.location.reload()}>刷新页面</Button>
+	if (status === "restarted" || connection.failure) return <main className="session-placeholder">
+		<h1>{connectionLabels[status]}</h1><p>{connection.failure ?? "Web 服务已重启。"}</p>
+		{status === "restarted" ? <Button onClick={() => window.location.reload()}>刷新页面</Button>
+			: <Button onClick={connection.reconnect} disabled={status === "connecting"}>重新连接</Button>}
 	</main>;
 	const protocol = locationProtocol(navigation.cwd)?.name.toUpperCase();
 	const statusInfo = conversationStatus(gui, content, protocol);

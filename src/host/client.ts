@@ -275,9 +275,10 @@ export class AppClient implements HostConnection {
 			case "saveGuiConfig": this.host.applyGuiConfig(await saveGuiConfig(action.original, action.content)); return;
 			case "sessions": return this.host.catalog.refresh(action);
 			case "openSession": case "workspace": {
+				const owner = this.connection;
 				if (action.action === "openSession") await this.openSession(action);
 				else await this.selectWorkspace(action.path, sessionId === null ? this.host.workspaceRoot : this.resolveSession(sessionId).cwd);
-				if (action.navigationId !== undefined) this.emit({ type: "navigationComplete", id: action.navigationId });
+				if (action.navigationId !== undefined && owner === this.connection) this.emit({ type: "navigationComplete", id: action.navigationId });
 				return;
 			}
 			case "deleteSession": return this.host.remove([action.path]);

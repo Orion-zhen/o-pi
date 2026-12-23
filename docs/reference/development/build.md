@@ -46,7 +46,7 @@ Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scr
 
 - 请求：`{ kind: "action" | "query", id, value: { sessionId, value } }`。`id` 是正整数，全局请求的 `sessionId` 为 `null`。按 `id` 匹配 `result` 或 `error`，不要依赖返回顺序。
 - 事件：`{ kind: "delivery", value: GuiDelivery }`。沿用 GUI 的 `ack`、`observe`、`attention` 控制消息。处理完一批帧后确认最后一个帧 ID，否则发送窗口满后会暂停推送。
-- 页面离开发送 `unsubscribe`，再次订阅从完整快照开始。仅在关闭引擎时调用 `await engine.dispose()`。宿主负责关闭消息通道。
+- 页面离开发送 `unsubscribe`。引擎保留 `AppHost` 和当前会话。再次订阅时，首帧从 ID 1 开始，包含 `client` 握手和当前完整状态。每次订阅使用新的 `GuiReceiver`，不沿用旧帧的确认和请求回调。仅在关闭引擎时调用 `await engine.dispose()`。宿主负责关闭消息通道。
 
 ### ARM64 Android 宿主
 
@@ -54,7 +54,9 @@ Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scr
 
 服务根据 APK 的 `lastUpdateTime` 判断是否需要重新解包 `noBackupFilesDir/runtime` 下的脚本和资源。`HOME` 为 `noBackupFilesDir/home`，配置和工作区分别在其下的 `.pi/agent` 和 `workspace`。首次创建工作区时写入 `示例.txt`，更新应用不覆盖工作区。`TMPDIR` 指向 `cacheDir`。
 
-启动应用后，WebView 从 `https://appassets.androidplatform.net/` 读取 APK 内的共享 GUI。`window.opiEngine` 只接受该源主框架的消息。页面发出 `connect`，收到 `ready` 后订阅引擎。连接失败时宿主返回 `disconnected` 和错误信息。WebView 禁止网络加载，外链交给系统处理。当前支持文本预览，不提供 `/api/file` 媒体通路。
+启动应用后，WebView 从 `https://appassets.androidplatform.net/` 读取 APK 内的共享 GUI。`window.opiEngine` 只接受该源主框架的消息。WebView 禁止网络加载，外链交给系统处理。当前支持文本预览，不提供 `/api/file` 媒体通路。
+
+页面发出 `{ kind: "connect", channel }`，宿主用 `{ channel, message }` 回传消息。页面只处理当前连接的消息，收到 `ready` 后订阅引擎，处理首帧握手后才可提交请求。引擎进程退出时，`disconnected` 结束待处理请求。点击「重新连接」在新进程启动引擎，可从历史列表打开已保存的会话。未完成的任务不会继续，未确认的操作可能已执行，应用不会自动重发。
 
 APK 声明 `android.permission.INTERNET`，由 `:engine` 中的 Node 请求模型服务。在「菜单 → 设置 → 模型服务」中添加服务和模型，保存后回到菜单点击「重载资源」。从输入框选择模型并发送消息。生成期间点击「暂停」，再点「停止」可立即中断。模型配置、凭据和会话保存在手机应用的私有目录，不读取电脑上的 `~/.pi`。
 
@@ -94,6 +96,8 @@ adb logcat -d -s opi-test:I
 
 要离线验证真实 GUI 与引擎，在 `android/` 中换用不带联网权限的独立测试包 `dev.opi.android.workspace`。测试要求 API 31 以上、支持文档启动脚本的 WebView 和已授权的 ARM64 设备。测试将 WebView 绘制到不接收焦点的私有虚拟显示器，不启动前台 Activity，不更改设备网络。测试覆盖无模型启动、设置、连续切换会话、页面可见性、文本预览、返回操作和异源页面隔离。输入法测试注入窗口遮挡高度，不会实际唤起系统键盘。
 
+`WorkspaceTest#rotationAndRebind` 需要 API 36 以上。测试切换会话后旋转虚拟显示器，重建 WebView，核对会话标识和引擎进程号。`WorkspaceTest#restartDuringQuery` 在读取文件期间结束测试包的 `:engine` 进程，验证断开提示、手动重连和再次预览。
+
 ```bash
 ./gradlew -PtestBuildType=workspace :app:connectedWorkspaceAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.opi.android.WorkspaceTest
 ```
@@ -111,9 +115,9 @@ bun run test:android
 
 三个阶段共用测试包的私有目录。脚本在相邻阶段之间强制停止测试包：
 
-1. 通过共享设置表单配置模型和写入审批，验证中文流式回复、停止、断线错误和恢复后发送。
-2. 从历史列表打开先前的会话，继续对话并核对发给模型的上下文。
-3. 在没有 Bash 的设备上验证工具错误。模拟模型收到从 `输入.txt` 读出的随机标记后请求写入 `结果.txt`。拒绝后文件不存在。再次请求并允许一次后，测试统计目标文件的写入次数，验证文件树自动刷新，并逐字比较预览和磁盘正文。
+1. 通过共享设置表单配置模型和写入审批，在中文流式回复期间重建 WebView，验证回复、停止、断线错误和恢复后发送。
+2. 单独终止引擎进程，手动重连，从历史列表打开先前的会话，继续对话并核对发给模型的上下文。
+3. 在没有 Bash 的设备上验证工具错误。模拟模型收到从 `输入.txt` 读出的随机标记后请求写入 `结果.txt`。拒绝后文件不存在。再次请求时隐藏并恢复页面。允许一次后，测试统计目标文件的写入次数，验证文件树自动刷新，并逐字比较预览和磁盘正文。
 
 ## 前端分块
 

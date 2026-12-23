@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { compile, obj, oneOf, union, unknown } from "@earendil-works/pi-schema";
 import { connectGuiClient } from "../gui/backend/channel.ts";
@@ -19,6 +20,7 @@ const isCommand = compile(union([
 
 export function startEngine(cwd: string, post: (json: string) => void) {
 	const host = new AppHost();
+	const serverId = randomUUID();
 	const client = host.createClient(undefined, { fileResources: false });
 	const send = (message: EngineMessage) => post(JSON.stringify(message));
 	let connection: ReturnType<typeof connectGuiClient> | undefined;
@@ -28,12 +30,17 @@ export function startEngine(cwd: string, post: (json: string) => void) {
 	}
 
 	async function execute(kind: "action" | "query", id: number, input: unknown) {
+		// 页面重建后请求 ID 可以重用。已提交的操作继续执行，结果只交给原订阅。
+		const owner = connection;
+		if (!owner) return;
+		let reply: EngineMessage;
 		try {
 			const value = await handleGuiRequest(client, kind, input);
-			send({ kind: "result", id, value });
+			reply = { kind: "result", id, value };
 		} catch (error) {
-			send({ kind: "error", id, message: error instanceof Error ? error.message : String(error) });
+			reply = { kind: "error", id, message: error instanceof Error ? error.message : String(error) };
 		}
+		if (owner === connection) send(reply);
 	}
 
 	function receive(json: string) {
@@ -41,7 +48,7 @@ export function startEngine(cwd: string, post: (json: string) => void) {
 		if (!isCommand(command)) throw new Error("无效引擎消息。");
 		switch (command.kind) {
 			case "subscribe":
-				connection = connectGuiClient(client, value => send({ kind: "delivery", value }));
+				connection = connectGuiClient(client, value => send({ kind: "delivery", value }), serverId);
 				return observe({ action: "observe", visible: true });
 			case "unsubscribe":
 				connection?.close();
