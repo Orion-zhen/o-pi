@@ -29,8 +29,11 @@ internal class AndroidBridge(
         page?.postMessage(json) ?: pending.add(json)
     }
 
-    fun share(uris: List<Uri>, camera: File?, text: String = "") {
-        val ids = uris.mapNotNull { incoming.register(it, camera) }
+    fun share(uris: List<Uri>, text: String = "") = postShare(uris.mapNotNull(incoming::register), text)
+
+    fun sharePhoto(file: File) = postShare(listOf(incoming.registerPhoto(file)), "")
+
+    private fun postShare(ids: List<Int>, text: String) {
         if (ids.isEmpty() && text.isEmpty()) return
         post(JSONObject().put("kind", "share").put("text", text).put("files", JSONArray(ids)))
     }
@@ -44,10 +47,10 @@ internal class AndroidBridge(
                 val clips = intent.clipData
                 val items = if (clips == null) emptyList() else List(clips.itemCount, clips::getItemAt)
                 val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: items.mapNotNull { it.text }.joinToString("\n")
-                share(streams.ifEmpty { items.mapNotNull { it.uri } }, null, text)
+                share(streams.ifEmpty { items.mapNotNull { it.uri } }, text)
             }
             Intent.ACTION_VIEW -> {
-                val id = intent.data?.let { incoming.register(it) } ?: return
+                val id = intent.data?.let(incoming::register) ?: return
                 post(JSONObject().put("kind", "view").put("id", id))
             }
             NEW_SESSION -> post(JSONObject().put("kind", "new"))

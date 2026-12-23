@@ -43,7 +43,6 @@ private fun engineFrames(input: InputStream) = object : InputStreamReader(input,
 // 每条连接只向创建它的页面回复。主线程负责生命周期，后台线程负责流读写。
 internal class EngineConnection(
     private val context: Context,
-    home: String,
     val id: Int,
     private val page: JavaScriptReplyProxy,
 ) : ServiceConnection, Closeable {
@@ -56,7 +55,7 @@ internal class EngineConnection(
     @Volatile private var closed = false
 
     init {
-        val intent = Intent(context, EngineService::class.java).putExtra("home", home)
+        val intent = Intent(context, EngineService::class.java)
         if (!context.bindService(intent, this, Context.BIND_AUTO_CREATE)) fail("无法绑定引擎服务")
     }
 
@@ -105,35 +104,15 @@ internal class EngineConnection(
         }
     }
 
-    // 由 WebView 的资源线程调用。首行为响应元数据，余下的二进制流交给 WebView 关闭。
+    // 由 WebView 的资源线程调用，只有握手成功后才能打开预览。
     fun file(request: WebResourceRequest): WebResourceResponse? {
         val sender = channel?.service ?: return null
-        val (local, remote) = ParcelFileDescriptor.createSocketPair()
-        val input = ParcelFileDescriptor.AutoCloseInputStream(local).buffered()
-        try {
-            remote.use {
-                val message = Message.obtain(null, OPEN_FILE, it)
-                val range = request.requestHeaders.entries.find { entry -> entry.key.equals("range", true) }?.value
-                val file = JSONObject().put("url", request.url.toString()).put("method", request.method).put("range", range)
-                message.data.putString("file", file.toString())
-                sender.send(message)
-            }
-            val line = ByteArrayOutputStream()
-            while (true) {
-                val byte = input.read()
-                if (byte < 0) throw EOFException("预览通道已关闭")
-                if (byte == 10) break
-                line.write(byte)
-            }
-            val response = JSONObject(line.toString("UTF-8"))
-            val status = response.getInt("status")
-            val fields = response.getJSONObject("headers")
-            val headers = fields.keys().asSequence().associateWith { fields.getString(it) }
-            return WebResourceResponse(headers["content-type"], null, status, status.toString(), headers, input)
-        } catch (error: Exception) {
-            input.close()
-            if (error is IOException || error is RemoteException) return null
-            throw error
+        return try {
+            sender.openPreview(request)
+        } catch (_: IOException) {
+            null
+        } catch (_: RemoteException) {
+            null
         }
     }
 
@@ -165,4 +144,37 @@ internal class EngineConnection(
         // close 本身不能唤醒另一个线程中正在阻塞的读写。
         socket?.use { Os.shutdown(it.fileDescriptor, OsConstants.SHUT_RDWR) }
     }
+}
+
+private fun Messenger.openPreview(request: WebResourceRequest): WebResourceResponse {
+    val range = request.requestHeaders.entries.find { it.key.equals("range", true) }?.value
+    val file = JSONObject().put("url", request.url.toString()).put("method", request.method).put("range", range)
+    val (local, remote) = ParcelFileDescriptor.createSocketPair()
+    try {
+        remote.use {
+            val message = Message.obtain(null, OPEN_FILE, it)
+            message.data.putString("file", file.toString())
+            send(message)
+        }
+        return readPreview(ParcelFileDescriptor.AutoCloseInputStream(local).buffered())
+    } catch (error: Exception) {
+        local.close()
+        throw error
+    }
+}
+
+// 只读取首行元数据，后续二进制内容和流的关闭都交给 WebView。
+private fun readPreview(input: InputStream): WebResourceResponse {
+    val line = ByteArrayOutputStream()
+    while (true) {
+        val byte = input.read()
+        if (byte < 0) throw EOFException("预览通道已关闭")
+        if (byte == 10) break
+        line.write(byte)
+    }
+    val response = JSONObject(line.toString("UTF-8"))
+    val status = response.getInt("status")
+    val fields = response.getJSONObject("headers")
+    val headers = fields.keys().asSequence().associateWith { fields.getString(it) }
+    return WebResourceResponse(headers["content-type"], null, status, status.toString(), headers, input)
 }

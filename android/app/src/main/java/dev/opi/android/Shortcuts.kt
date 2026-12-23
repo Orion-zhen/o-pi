@@ -31,7 +31,7 @@ internal fun Context.pinWorkspace(path: String) = with(applicationContext) {
         val manager = getSystemService(ShortcutManager::class.java)
         val label = if (path == storageRoot().path) "手机存储" else File(path).name
         val intent = Intent(this, MainActivity::class.java).setAction(WORKSPACE).putExtra("path", path)
-        if (!manager.isRequestPinShortcutSupported || !manager.requestPinShortcut(shortcut("workspace:$path", label, intent), null)) {
+        if (!manager.requestPinShortcut(shortcut("workspace:$path", label, intent), null)) {
             Handler(Looper.getMainLooper()).post { Toast.makeText(this, "当前桌面不支持固定快捷方式", Toast.LENGTH_SHORT).show() }
         }
     }

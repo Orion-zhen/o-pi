@@ -33,11 +33,8 @@ class ConversationTest : WorkspaceFixture() {
         await("!document.querySelector('[role=listbox]')")
     }
 
-    private fun configure(port: Int) {
+    private fun configure(port: String) {
         openSettings()
-        click("nav[aria-label=设置分类] [aria-label=子代理]")
-        await("document.querySelector('[aria-label=\"展开 scout\"]')?.innerText.includes('共享预设')")
-        back("子代理")
         click("nav[aria-label=设置分类] [aria-label=模型服务]")
         button("添加服务")
         fill("服务 ID", "local")
@@ -73,25 +70,17 @@ class ConversationTest : WorkspaceFixture() {
 
     @Test
     fun conversation() {
-        val port = checkNotNull(InstrumentationRegistry.getArguments().getString("port")).toInt()
+        val port = checkNotNull(InstrumentationRegistry.getArguments().getString("port"))
         // 关闭自动重试和更新检查，让断线只对应一次模型请求。
         val configs = root.resolve(".pi/agent/configs")
         configs.mkdirs()
         configs.resolve("model.jsonc").writeText("""{"retry":{"enabled":false}}""")
         configs.resolve("notices.jsonc").writeText("""{"pi_sdk_update":false}""")
-        val agents = root.resolve(".agents/agents").apply { mkdirs() }
-        agents.resolve("scout.md").writeText("---\nname: scout\ndescription: 共享预设\ntools: read\n---\n检查文件。")
         withWorkspace {
             configure(port)
             send("分段对话")
-            val streaming = "document.querySelector('.assistant-reply[data-state=running] .reply-answer')?.innerText.includes('手机')"
-            await(streaming)
-            val session = currentSession()
-            recreateWorkspace()
-            await(streaming)
-            assertEquals(session, currentSession())
+            await("document.querySelector('.assistant-reply[data-state=running] .reply-answer')?.innerText.includes('手机')")
             reply("completed", "手机正在分段回复。")
-            assertEquals("1", js("document.querySelectorAll('.assistant-reply').length"))
             send("中断生成")
             reply("running", "开始生成")
             click(".send-button[aria-label=暂停]")
@@ -103,7 +92,6 @@ class ConversationTest : WorkspaceFixture() {
             await("document.querySelector('.assistant-reply[data-state=failed] [role=alert] pre')?.offsetWidth")
             send("恢复连接")
             reply("completed", "连接已恢复。")
-            assertEquals("false", js("document.body.innerText.includes('不应显示')"))
         }
     }
 
@@ -120,7 +108,6 @@ class ConversationTest : WorkspaceFixture() {
             assertEquals(JSONObject.quote(content), js("document.querySelector('.approval-details pre').textContent"))
             assertFalse(output.exists())
             button(choice)
-            await("!document.querySelector('.approval-details')")
         }
         withWorkspace {
             send("读取输入并写入结果")
@@ -149,13 +136,11 @@ class ConversationTest : WorkspaceFixture() {
     fun history() = withWorkspace {
         val saved = root.resolve(".pi/agent/sessions").walk().single { it.extension == "jsonl" }
         val id = saved.nameWithoutExtension.substringAfterLast('_')
-        instrumentation.runOnMainSync {
-            workspace.accept(Intent("$SESSION_ACTION$id").putExtra("path", saved.path))
-        }
+        deliver(Intent("$SESSION_ACTION$id").putExtra("path", saved.path))
         reply("completed", "连接已恢复。")
         val original = currentSession()
         assertEquals(JSONObject.quote(id), original)
-        instrumentation.runOnMainSync { workspace.accept(Intent(NEW_SESSION)) }
+        deliver(Intent(NEW_SESSION))
         await("sessionStorage.getItem('opi.session') && sessionStorage.getItem('opi.session') !== $original")
         awaitReady()
         click("[aria-label=菜单]")

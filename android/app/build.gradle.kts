@@ -11,14 +11,12 @@ abstract class BuildEngine : Exec() {
 
 val sdk = androidComponents.sdkComponents.sdkDirectory.get().asFile
 val abi = "arm64-v8a"
-val nodeDir = listOfNotNull(
-    System.getenv("NODEJS_MOBILE_DIR")?.let { rootDir.parentFile.resolve(it) },
-    File("/opt/nodejs-mobile-android"),
-    File("/usr/share/nodejs-mobile-android"),
+val nodeDirs = System.getenv("NODEJS_MOBILE_DIR")?.let { listOf(rootDir.parentFile.resolve(it)) } ?: listOfNotNull(
     System.getenv("HOME")?.let { File(it, ".local/share/nodejs-mobile-android") },
     rootDir.parentFile.resolve(".android/nodejs-mobile"),
-).firstOrNull { it.resolve("bin/$abi/libnode.so").isFile && it.resolve("include/node/node.h").isFile }
-    ?: error("请设置 NODEJS_MOBILE_DIR，或将 nodejs-mobile Android 完整版解压到 .android/nodejs-mobile/。")
+)
+val nodeDir = nodeDirs.firstOrNull { it.resolve("bin/$abi/libnode.so").isFile && it.resolve("include/node/node.h").isFile }
+    ?: error("未在 ${nodeDirs.joinToString()} 找到 nodejs-mobile Android 完整版，请检查 NODEJS_MOBILE_DIR。")
 
 fun latestInstalled(component: String): Revision = sdk.resolve(component).listFiles().orEmpty()
     .filter { it.isDirectory }
@@ -36,7 +34,7 @@ android {
         }
     }
     buildToolsVersion = latestInstalled("build-tools").toString()
-    val ndk = System.getenv("ANDROID_NDK_HOME") ?: System.getenv("ANDROID_NDK_ROOT")
+    val ndk = System.getenv("ANDROID_NDK_HOME")
     if (ndk == null) {
         ndkVersion = latestInstalled("ndk").toString()
     } else {
@@ -64,13 +62,15 @@ android {
             .standardOutput.asText.get().lineSequence().first().substringAfterLast(' ')
     }
 
-    buildTypes {
-        for (name in listOf("workspace", "conversation")) {
-            create(name) {
-                initWith(getByName("debug"))
-                applicationIdSuffix = ".$name"
-            }
+    for (name in listOf("debug", "release")) {
+        sourceSets[name].kotlin.directories += "src/phone/kotlin"
+    }
+    for (name in listOf("workspace", "conversation")) {
+        buildTypes.create(name) {
+            initWith(buildTypes.getByName("debug"))
+            applicationIdSuffix = ".$name"
         }
+        sourceSets[name].kotlin.directories += "src/isolated/kotlin"
     }
     testBuildType = providers.gradleProperty("testBuildType").orElse("workspace").get()
 }

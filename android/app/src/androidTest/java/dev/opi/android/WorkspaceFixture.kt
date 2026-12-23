@@ -1,9 +1,8 @@
 package dev.opi.android
 
-import android.content.Context
+import android.content.Intent
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.net.Uri
 import android.os.Handler
@@ -19,7 +18,7 @@ import java.util.concurrent.TimeUnit
 abstract class WorkspaceFixture {
     protected val instrumentation = InstrumentationRegistry.getInstrumentation()
     protected val context = instrumentation.targetContext
-    protected val root = checkNotNull(context.getExternalFilesDir(null))
+    protected val root = context.engineHome
     protected lateinit var workspace: WorkspaceView
     protected var selectedDirectory: Uri? = null
 
@@ -67,16 +66,7 @@ abstract class WorkspaceFixture {
         workspace.back { error("${panel}未处理返回") }
     }
 
-    private fun attach(window: Context) = instrumentation.runOnMainSync {
-        workspace = WorkspaceView(window, root, chooseAttachment = {}, bars = {}) { workspace.directorySelected(selectedDirectory) }
-        window.getSystemService(WindowManager::class.java).addView(workspace, LayoutParams(
-            LayoutParams.TYPE_PRIVATE_PRESENTATION, LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE))
-    }
-
-    private fun detach() = instrumentation.runOnMainSync {
-        workspace.context.getSystemService(WindowManager::class.java).removeViewImmediate(workspace)
-        workspace.destroy()
-    }
+    protected fun deliver(intent: Intent) = instrumentation.runOnMainSync { workspace.bridge.accept(intent) }
 
     protected fun backgroundAndResume() {
         instrumentation.runOnMainSync { workspace.visibility = View.INVISIBLE }
@@ -85,13 +75,7 @@ abstract class WorkspaceFixture {
         await("!document.hidden")
     }
 
-    protected fun recreateWorkspace() {
-        val window = workspace.context
-        detach()
-        attach(window)
-    }
-
-    protected fun withWorkspace(test: (VirtualDisplay) -> Unit) {
+    protected fun withWorkspace(test: () -> Unit) {
         // 只向内存表面绘制，不启动 Activity，不向物理屏幕派发输入。
         ImageReader.newInstance(412, 892, PixelFormat.RGBA_8888, 2).use { surface ->
             surface.setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, Handler(Looper.getMainLooper()))
@@ -99,12 +83,21 @@ abstract class WorkspaceFixture {
             val screen = checkNotNull(displays.createVirtualDisplay("opi-test", 412, 892, 160, surface.surface,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY))
             try {
-                attach(context.createWindowContext(screen.display, LayoutParams.TYPE_PRIVATE_PRESENTATION, null))
+                val window = context.createWindowContext(screen.display, LayoutParams.TYPE_PRIVATE_PRESENTATION, null)
+                val windows = window.getSystemService(WindowManager::class.java)
+                instrumentation.runOnMainSync {
+                    workspace = WorkspaceView(window, chooseAttachment = {}, bars = {}) { workspace.bridge.directorySelected(selectedDirectory) }
+                    windows.addView(workspace, LayoutParams(LayoutParams.TYPE_PRIVATE_PRESENTATION,
+                        LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE))
+                }
                 try {
                     awaitReady()
-                    test(screen)
+                    test()
                 } finally {
-                    detach()
+                    instrumentation.runOnMainSync {
+                        windows.removeViewImmediate(workspace)
+                        workspace.destroy()
+                    }
                 }
             } finally {
                 screen.release()

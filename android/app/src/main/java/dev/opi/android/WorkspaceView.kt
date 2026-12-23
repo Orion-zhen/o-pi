@@ -3,7 +3,6 @@ package dev.opi.android
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.webkit.MimeTypeMap
 import android.webkit.WebResourceRequest
@@ -18,7 +17,6 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import org.json.JSONObject
-import java.io.File
 import java.io.FileNotFoundException
 
 private const val ORIGIN = "https://${WebViewAssetLoader.DEFAULT_DOMAIN}"
@@ -77,9 +75,9 @@ private class GuiAssets(
     }
 }
 
-class WorkspaceView(context: Context, root: File, chooseAttachment: () -> Unit, bars: (Boolean) -> Unit, chooseDirectory: () -> Unit) : FrameLayout(context) {
+class WorkspaceView(context: Context, chooseAttachment: () -> Unit, bars: (Boolean) -> Unit, chooseDirectory: () -> Unit) : FrameLayout(context) {
     val page = WebView(context)
-    private val bridge = AndroidBridge(context, chooseAttachment, chooseDirectory) { dark, background ->
+    internal val bridge = AndroidBridge(context, chooseAttachment, chooseDirectory) { dark, background ->
         setBackgroundColor(background)
         bars(dark)
     }
@@ -106,7 +104,7 @@ class WorkspaceView(context: Context, root: File, chooseAttachment: () -> Unit, 
                 data.startsWith("connect:") -> {
                     val id = data.removePrefix("connect:").toIntOrNull() ?: return@listen
                     engine?.close()
-                    engine = EngineConnection(context, root.path, id, reply)
+                    engine = EngineConnection(context, id, reply)
                 }
                 data.startsWith("close:") -> {
                     val current = engine ?: return@listen
@@ -126,10 +124,6 @@ class WorkspaceView(context: Context, root: File, chooseAttachment: () -> Unit, 
             if (main) message.data?.let { receive(it, reply) }
         }
     }
-
-    fun accept(intent: Intent) = bridge.accept(intent)
-    fun share(uris: List<Uri>, camera: File?) = bridge.share(uris, camera)
-    fun directorySelected(tree: Uri?) = bridge.directorySelected(tree)
 
     fun back(leave: () -> Unit) {
         // 让共享界面先按 Escape 关闭最上层的菜单、设置或预览。

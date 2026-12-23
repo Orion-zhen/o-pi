@@ -25,7 +25,8 @@ function connect(socket) {
 	// 仅 LF 结束一帧。JSON 正文可以包含 Unicode 行分隔符，断开时丢弃尾段。
 	let tail = "";
 	function receive(chunk) {
-		const frames = (tail + chunk).split("\n");
+		const frames = chunk.split("\n");
+		frames[0] = tail + frames[0];
 		tail = frames.pop();
 		try {
 			for (const json of frames) page.receive(json);

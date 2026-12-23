@@ -40,6 +40,8 @@ cd o-pi
 - **所有系统**：下载 [nodejs-mobile](https://github.com/digidem/nodejs-mobile/releases/latest) 的 `nodejs-mobile-android-<版本>.zip`，不要选 `lite`。解压到 `.android/nodejs-mobile/`，确保该目录下直接包含 `bin/` 和 `include/`。
 - **Windows**：仅当 `PATH` 中找不到 `gradle` 时，下载 [Gradle](https://gradle.org/releases/) 最新正式版的 `gradle-<版本>-bin.zip`。将解压出的 `gradle-<版本>` 目录改名为 `gradle`，放到 `.android/` 下。
 
+已设置 `NODEJS_MOBILE_DIR` 时，构建只检查指定目录。未设置时，依次查找 `~/.local/share/nodejs-mobile-android/` 和仓库下的 `.android/nodejs-mobile/`。使用 SDK 以外的 NDK 时，可用 `ANDROID_NDK_HOME` 指定安装目录。
+
 macOS 和 Windows 如果尚未配置 Android SDK，运行对应命令：
 
 **macOS**:

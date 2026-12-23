@@ -13,7 +13,7 @@ if (!gradle) throw new Error("请将 Gradle 加入 PATH，或解压到 .android/
 
 const env = { ...process.env };
 env.ANDROID_HOME ||= env.ANDROID_SDK_ROOT || (existsSync("/opt/android-sdk") ? "/opt/android-sdk" : path.join(local, "sdk"));
-if (process.platform === "darwin" && !env.ANDROID_NDK_HOME && !env.ANDROID_NDK_ROOT && Bun.which("brew")) {
+if (process.platform === "darwin" && !env.ANDROID_NDK_HOME && Bun.which("brew")) {
 	const prefix = (await $`brew --prefix`.text()).trim();
 	const ndk = path.join(prefix, "share/android-ndk");
 	if (existsSync(ndk)) env.ANDROID_NDK_HOME = ndk;

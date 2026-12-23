@@ -26,15 +26,9 @@ internal class TaskNotifications(private val service: EngineService) {
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "opi:task").apply { setReferenceCounted(false) }
     private var foreground: Int? = null
     private var sequence = 10
-    private class Task(val number: Int, item: JSONObject) {
-        val waiting = item.getString("state") == "waiting"
-        val title = item.getString("title")
-        val path = item.getString("path")
-    }
-
-    private var tasks = emptyMap<String, Task>()
-    val running get() = tasks.isNotEmpty()
-    fun active(sessionId: String) = tasks.containsKey(sessionId)
+    private var numbers = emptyMap<String, Int>()
+    val running get() = numbers.isNotEmpty()
+    fun active(sessionId: String) = sessionId in numbers
 
     init {
         manager.createNotificationChannels(listOf(
@@ -65,36 +59,35 @@ internal class TaskNotifications(private val service: EngineService) {
         return Notification.Builder(service, channel).setSmallIcon(R.drawable.ic_opi).setContentIntent(open)
     }
 
-    private fun taskNotification(id: String, task: Task): Notification {
-        val stop = Intent(service, EngineService::class.java).setAction("opi.stop.$id").putExtra("stop", id)
+    private fun taskNotification(id: String, item: JSONObject, waiting: Boolean): Notification {
+        val stop = Intent(service, EngineService::class.java).setAction("$STOP_ACTION$id")
         val action = PendingIntent.getService(service, 0, stop, FLAG_IMMUTABLE)
-        return notification(RUNNING, id, task.path)
-            .setContentTitle(if (task.waiting) "opi 等待回复" else "opi 正在执行")
-            .setContentText(task.title).setOngoing(true).setOnlyAlertOnce(true)
+        return notification(RUNNING, id, item.getString("path"))
+            .setContentTitle(if (waiting) "opi 等待回复" else "opi 正在执行")
+            .setContentText(item.getString("title")).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, "停止", action).build()).build()
     }
 
     private fun update(items: JSONArray, awake: Boolean) {
-        val previous = tasks
-        tasks = (0 until items.length()).associate { index ->
+        // 先把前台服务交给当前首个任务，再撤销已结束的任务通知。
+        val next = mutableMapOf<String, Int>()
+        for (index in 0 until items.length()) {
             val item = items.getJSONObject(index)
             val id = item.getString("sessionId")
-            id to Task(previous[id]?.number ?: ++sequence, item)
+            val number = numbers[id] ?: ++sequence
+            next[id] = number
+            val waiting = item.getString("state") == "waiting"
+            if (!waiting) manager.cancel(id, APPROVAL)
+            val notice = taskNotification(id, item, waiting)
+            if (index == 0 && foreground != number) promote(number, notice)
+            else manager.notify(number, notice)
         }
-
-        // 先把前台服务交给当前首个任务，再撤销已结束的任务通知。
-        val first = tasks.values.firstOrNull()
-        if (first == null && foreground != null) stopForeground()
-        for ((id, task) in tasks) {
-            if (!task.waiting) manager.cancel(id, APPROVAL)
-            val notice = taskNotification(id, task)
-            if (task === first && foreground != task.number) promote(task.number, notice)
-            else manager.notify(task.number, notice)
-        }
-        for ((id, task) in previous) if (!active(id)) {
-            manager.cancel(task.number)
+        if (next.isEmpty() && foreground != null) stopForeground()
+        for ((id, number) in numbers) if (id !in next) {
+            manager.cancel(number)
             manager.cancel(id, APPROVAL)
         }
+        numbers = next
         if (awake && foreground != null) power.acquire(TimeUnit.HOURS.toMillis(6))
         else if (power.isHeld) power.release()
     }
@@ -119,6 +112,6 @@ internal class TaskNotifications(private val service: EngineService) {
 
     fun close() {
         if (power.isHeld) power.release()
-        for (task in tasks.values) manager.cancel(task.number)
+        for (number in numbers.values) manager.cancel(number)
     }
 }

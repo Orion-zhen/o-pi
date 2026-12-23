@@ -14,6 +14,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
@@ -24,13 +25,15 @@ import java.io.IOException
 
 internal fun Context.fileUri(file: File): Uri = FileProvider.getUriForFile(this, "$packageName.files", file)
 
-internal class FileActions(private val activity: ComponentActivity, private val attach: (List<Uri>, File?) -> Unit) : WebChromeClient() {
-    private val documents = activity.registerForActivityResult(OpenMultipleDocuments()) { attach(it, null) }
-    private val photos = activity.registerForActivityResult(PickMultipleVisualMedia()) { attach(it, null) }
+internal class FileActions(private val activity: ComponentActivity, private val bridge: () -> AndroidBridge?) : WebChromeClient() {
+    private val directory = activity.registerForActivityResult(OpenDocumentTree()) { bridge()?.directorySelected(it) }
+    private val documents = activity.registerForActivityResult(OpenMultipleDocuments()) { bridge()?.share(it) }
+    private val photos = activity.registerForActivityResult(PickMultipleVisualMedia()) { bridge()?.share(it) }
     private val camera = activity.registerForActivityResult(TakePicture()) { success ->
         val file = capture ?: return@registerForActivityResult
         capture = null
-        if (success) attach(listOf(activity.fileUri(file)), file) else file.delete()
+        val target = bridge()
+        if (success && target != null) target.sharePhoto(file) else file.delete()
     }
     var capture: File? = null
 
@@ -54,6 +57,8 @@ internal class FileActions(private val activity: ComponentActivity, private val 
     }
 
     fun close() = finishUpload(null)
+
+    fun chooseDirectory() = directory.launch(storageRootUri)
 
     fun choose() {
         AlertDialog.Builder(activity).setItems(arrayOf("选择文件", "从相册选择", "拍照")) { _, choice ->
@@ -88,21 +93,21 @@ internal fun Context.fileMenu(file: File) {
         }
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
             ?: if (action == Intent.ACTION_EDIT) "text/plain" else "application/octet-stream"
-        try {
-            val uri = fileUri(file)
-            val intent = Intent(action).apply {
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                if (action == Intent.ACTION_EDIT) addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                if (action == Intent.ACTION_SEND) {
-                    type = mime
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = ClipData.newRawUri(file.name, uri)
-                } else setDataAndType(uri, mime)
-            }
-            startActivity(Intent.createChooser(intent, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
-                arrayOf(android.content.ComponentName(this, MainActivity::class.java))))
+        val uri = try {
+            fileUri(file)
         } catch (_: IllegalArgumentException) {
-            Toast.makeText(this, "此文件不在共享存储中", Toast.LENGTH_SHORT).show()
+            return@setItems Toast.makeText(this, "此文件不在共享存储中", Toast.LENGTH_SHORT).show()
         }
+        val intent = Intent(action).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (action == Intent.ACTION_EDIT) addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            if (action == Intent.ACTION_SEND) {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(file.name, uri)
+            } else setDataAndType(uri, mime)
+        }
+        startActivity(Intent.createChooser(intent, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+            arrayOf(android.content.ComponentName(this, MainActivity::class.java))))
     }.show()
 }
