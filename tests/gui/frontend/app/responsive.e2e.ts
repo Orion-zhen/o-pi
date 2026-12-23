@@ -1,6 +1,7 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../helpers/fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
 import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
+import { openComposerTools } from "../features/chat/composer/composer-steps.ts";
 
 for (const scale of ["root", "ui"] as const) test(`会话菜单在窄屏和短窗口下适应 ${scale} 大字号`, async ({ page }) => {
 	const channel = await replayTranscript(page, sessionSnapshot());
@@ -30,11 +31,83 @@ for (const scale of ["root", "ui"] as const) test(`会话菜单在窄屏和短�
 	} finally { channel.close(); }
 });
 
+test("三栏、双栏、单栏连续切换，信息页不压缩聊天或覆盖用户栏宽", async ({ gui: { page } }, info) => {
+	test.skip(info.project.name !== "desktop");
+	const editor = page.getByRole("textbox", { name: "消息", exact: true });
+	const inspector = page.getByRole("complementary", { name: "会话信息" });
+	const menu = page.getByRole("button", { name: "菜单", exact: true });
+	const open = page.getByRole("button", { name: "展开会话信息" });
+	await page.getByRole("separator", { name: "调整左侧栏宽度" }).press("ArrowRight");
+	await page.getByRole("separator", { name: "调整右侧栏宽度" }).press("ArrowLeft");
+	const widths = () => page.locator(".sidebar, .session-sidebar").evaluateAll(panes => panes.map(pane => pane.clientWidth));
+	const saved = await widths();
+	await editor.fill("跨布局草稿");
+	await page.setViewportSize({ width: 900, height: 640 });
+	await expect(open).toBeVisible();
+	await expect(editor).toBeFocused();
+	const search = page.getByRole("textbox", { name: "搜索会话" });
+	await search.fill("搜索草稿");
+	await page.setViewportSize({ width: 900, height: 450 });
+	await expect(search).toBeFocused();
+	await expect(search).toHaveValue("搜索草稿");
+	for (const viewport of [{ width: 900, height: 450 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
+		await page.setViewportSize(viewport);
+		await expect(menu).toBeVisible({ visible: viewport.width !== 900 });
+		const main = page.locator(".main-panel");
+		await expect.poll(() => main.evaluate(element => element.clientHeight)).toBe(viewport.height);
+		await open.press("Enter");
+		await expect(inspector).toBeInViewport({ ratio: 1 });
+		await expect(editor).toHaveCount(0);
+		expect(await main.evaluate(element => element.clientHeight)).toBe(viewport.height);
+		expect(await inspector.evaluate(element => element.clientHeight)).toBe(viewport.height);
+		await page.keyboard.press("Escape");
+		await expect(open).toBeFocused();
+	}
+	await page.setViewportSize({ width: 1200, height: 820 });
+	await expect(inspector).toBeVisible();
+	await expect.poll(widths).toEqual(saved);
+	await expect(editor).toHaveValue("跨布局草稿");
+	await expect(search).toHaveValue("搜索草稿");
+	await page.getByRole("button", { name: "收起会话信息" }).click();
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(menu).toBeVisible();
+	await page.setViewportSize({ width: 1200, height: 820 });
+	await expect(search).toBeVisible();
+	await expect(open).toBeVisible();
+});
+
+test.describe("触摸与键鼠混合输入", () => {
+	test.use({ hasTouch: true, isMobile: true });
+	test("收起屏幕键盘再用鼠标和键盘切换操作，不丢失草稿和输入焦点", async ({ page }, info) => {
+		test.skip(info.project.name !== "phone");
+		const channel = await replayTranscript(page, sessionSnapshot());
+		try {
+			const editor = page.getByRole("textbox", { name: "消息", exact: true });
+			await editor.tap();
+			await page.keyboard.insertText("保留草稿");
+			for (const height of [320, 844]) {
+				await page.setViewportSize({ width: 390, height });
+				await expect(editor).toBeFocused();
+				await expect(editor).toBeInViewport({ ratio: 1 });
+				await expect(page.getByRole("button", { name: "发送", exact: true })).toBeInViewport({ ratio: 1 });
+			}
+			const menu = page.getByRole("button", { name: "菜单", exact: true });
+			await menu.tap();
+			await page.getByRole("button", { name: "关闭菜单" }).click();
+			await expect(menu).toBeFocused();
+			await page.keyboard.press("Tab");
+			await expect(page.locator(".topbar :focus-visible")).toHaveCount(1);
+			await expect(editor).toHaveValue("保留草稿");
+		} finally { channel.close(); }
+	});
+});
+
 test("搜索输入与清空按钮在窄容器中各占空间，清空后恢复输入焦点", async ({ page }) => {
 	const snapshot = sessionSnapshot();
 	snapshot.inputHistory = ["长输入历史".repeat(40), "其他记录"];
 	const channel = await replayTranscript(page, snapshot);
 	try {
+		await openComposerTools(page);
 		await page.getByRole("button", { name: "输入历史", exact: true }).click();
 		const input = page.getByRole("textbox", { name: "搜索输入历史", exact: true });
 		await input.fill("长输入历史");

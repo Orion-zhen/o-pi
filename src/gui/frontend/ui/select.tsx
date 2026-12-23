@@ -34,8 +34,8 @@ export function SelectContent({ children, ...props }: ComponentProps<typeof Prim
 }
 
 export function SelectItem({ children, ...props }: ComponentProps<typeof Primitive.Item>) {
-	return <Primitive.Item data-slot="select-item" className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-[1em] rounded-sm px-2 py-(--menu-item-inset) outline-none select-none data-[highlighted]:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-45" {...props}>
-		<Primitive.ItemText className="min-w-0 wrap-anywhere">{children}</Primitive.ItemText>
+	return <Primitive.Item data-slot="select-item" className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-[1em] wrap-anywhere rounded-sm px-2 py-(--menu-item-inset) outline-none select-none data-[highlighted]:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-45" {...props}>
+		<Primitive.ItemText>{children}</Primitive.ItemText>
 		<span className="flex size-[1.15em] items-center justify-center text-(--ring)">
 			<Primitive.ItemIndicator><CheckIcon className="size-[1em]" /></Primitive.ItemIndicator>
 		</span>

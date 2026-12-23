@@ -3,18 +3,22 @@ import path from "node:path";
 import { parse } from "jsonc-parser";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../../../helpers/fixture.ts";
-import { selectSettingsCategory } from "../../../helpers/settings-steps.ts";
+import { openSettings, selectSettingsCategory, settingsDialog as settings } from "../../../helpers/settings-steps.ts";
 import { readGuiDefaults } from "../../../../../src/host/config/preferences.ts";
 
 const { materials: defaults, theme, theme_color } = readGuiDefaults();
 const draftOpacity = defaults.sidebar.opacity === 20 ? 21 : 20;
 const initial = { theme: "system", materials: { enabled: true } };
 const alpha = (opacity: number) => new RegExp(`[/,] ${String(opacity / 100).replace(".", "\\.")}\\)$`);
-const settings = (page: Page) => page.getByRole("dialog", { name: "设置", exact: true });
 const field = (page: Page, region: string, parameter = "不透明度") => settings(page).getByRole("spinbutton", { name: `${region}${parameter}`, exact: true });
-async function openSettings(page: Page) {
-	if ((page.viewportSize()?.width ?? 1200) < 768) await page.getByRole("button", { name: "菜单", exact: true }).click();
-	await page.getByRole("button", { name: "设置", exact: true }).click();
+const sidebarSurface = (page: Page) => page.locator(".sidebar, .material-preview-sidebar, .mobile-sidebar").first();
+async function revealSidebar(page: Page) {
+	const menu = page.getByRole("button", { name: "菜单", exact: true });
+	await page.locator(".sidebar").or(menu).waitFor();
+	if (await menu.isVisible()) await menu.click();
+}
+async function openMaterials(page: Page) {
+	await openSettings(page, "界面外观");
 	await settings(page).getByRole("button", { name: "分区调整", exact: true }).click();
 }
 async function previewTheme(page: Page, name: string) {
@@ -35,7 +39,7 @@ test.describe("页面材质", () => {
 	});
 	test.beforeEach(async ({ gui: { page } }) => {
 		await page.emulateMedia({ colorScheme: "light" });
-		await openSettings(page);
+		await openMaterials(page);
 	});
 
 	test("分区实时预览，切换分类保留草稿，放弃和关闭恢复已保存材质", async ({ gui: { page }, workspace: { agentDir } }, info) => {
@@ -51,14 +55,14 @@ test.describe("页面材质", () => {
 		await expect(settings(page).getByRole("img", { name: "界面材质预览：左侧栏", exact: true })).toBeVisible();
 		await field(page, "左侧栏", "模糊").fill("18");
 		await field(page, "左侧栏", "饱和度").fill("140");
-		await expect(page.locator(".sidebar")).toHaveCSS("background-color", alpha(55));
-		await expect(page.locator(".sidebar")).toHaveCSS("backdrop-filter", "blur(18px) saturate(1.4)");
+		await expect(sidebarSurface(page)).toHaveCSS("background-color", alpha(55));
+		await expect(sidebarSurface(page)).toHaveCSS("backdrop-filter", "blur(18px) saturate(1.4)");
 		await opacity.fill("");
 		await opacity.press("Enter");
 		await expect(opacity).toHaveValue("55");
 		await field(page, "菜单与浮层", "模糊").fill("30");
 		await expect(settings(page).locator(".material-preview-floating")).toHaveCSS("backdrop-filter", `blur(30px) saturate(${defaults.floating.saturation / 100})`);
-		await expect(page.locator(".sidebar")).toHaveCSS("backdrop-filter", "blur(18px) saturate(1.4)");
+		await expect(sidebarSurface(page)).toHaveCSS("backdrop-filter", "blur(18px) saturate(1.4)");
 		await field(page, "弹窗").fill("35");
 		await expect(settings(page)).toHaveCSS("background-color", alpha(35));
 		expect(parse(await readFile(path.join(agentDir, "configs", "gui.jsonc"), "utf8"))).toEqual(initial);
@@ -69,14 +73,15 @@ test.describe("页面材质", () => {
 		await opacity.scrollIntoViewIfNeeded();
 		await expect(opacity).toHaveValue("55");
 		await settings(page).getByRole("button", { name: "放弃", exact: true }).click();
-		await expect(page.locator(".sidebar")).toHaveCSS("background-color", alpha(defaults.sidebar.opacity));
+		await expect(sidebarSurface(page)).toHaveCSS("background-color", alpha(defaults.sidebar.opacity));
 		await expect(opacity).toHaveValue(String(defaults.sidebar.opacity));
 		await opacity.fill(String(draftOpacity));
-		await expect(page.locator(".sidebar")).toHaveCSS("background-color", alpha(draftOpacity));
+		await expect(sidebarSurface(page)).toHaveCSS("background-color", alpha(draftOpacity));
 		await settings(page).getByRole("button", { name: "关闭面板", exact: true }).click();
 		await page.getByRole("button", { name: "放弃并关闭", exact: true }).click();
 		await expect(settings(page)).toHaveCount(0);
-		await expect(page.locator(".sidebar")).toHaveCSS("background-color", alpha(defaults.sidebar.opacity));
+		await revealSidebar(page);
+		await expect(sidebarSurface(page)).toHaveCSS("background-color", alpha(defaults.sidebar.opacity));
 	});
 
 	test("保存区域参数，重新加载后继续生效", async ({ gui: { page }, workspace: { agentDir } }) => {
@@ -111,10 +116,10 @@ test.describe("页面材质", () => {
 		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 		await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue("--primary"))).not.toBe(primary);
 		await expect(field(page, "左侧栏")).toHaveValue(String(draftOpacity));
-		await expect(page.locator(".sidebar")).toHaveCSS("background-color", alpha(draftOpacity));
+		await expect(sidebarSurface(page)).toHaveCSS("background-color", alpha(draftOpacity));
 		await settings(page).getByRole("button", { name: "放弃", exact: true }).click();
 		await expect(field(page, "左侧栏")).toHaveValue("65");
-		await expect(page.locator(".sidebar")).toHaveCSS("background-color", alpha(65));
+		await expect(sidebarSurface(page)).toHaveCSS("background-color", alpha(65));
 	});
 
 	test("外部配置无效时，已有草稿仍按预览主题编辑", async ({ gui: { page }, workspace: { agentDir } }) => {
@@ -125,7 +130,7 @@ test.describe("页面材质", () => {
 		await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 		await expect(page.getByRole("alert", { includeHidden: true }).filter({ hasText: "gui.jsonc" })).toBeAttached();
 		await field(page, "左侧栏").fill("91");
-		await expect(page.locator(".sidebar")).toHaveCSS("background-color", alpha(91));
+		await expect(sidebarSurface(page)).toHaveCSS("background-color", alpha(91));
 	});
 
 	test("深浅色按预览主题独立编辑，跟随系统和区域重置不覆盖另一模式", async ({ gui: { page }, workspace: { agentDir } }) => {
@@ -142,7 +147,7 @@ test.describe("页面材质", () => {
 		expect(parse(await readFile(path.join(agentDir, "configs", "gui.jsonc"), "utf8"))).toEqual({
 			...(theme === "dark" ? {} : { theme: "dark" }), materials: { ...initial.materials, sidebar: { dark_opacity: dark } },
 		});
-		await expect(page.locator(".sidebar")).toHaveCSS("background-color", alpha(dark));
+		await expect(sidebarSurface(page)).toHaveCSS("background-color", alpha(dark));
 		await previewTheme(page, "跟随系统");
 		await save(page);
 		await expect(opacity).toHaveValue(String(defaults.sidebar.opacity));
@@ -167,16 +172,17 @@ test.describe("页面材质", () => {
 		await expect(field(page, "左侧栏")).toBeDisabled();
 		await save(page);
 		await page.reload();
-		for (const selector of [".sidebar", ".conversation-canvas"]) {
+		await revealSidebar(page);
+		for (const selector of [".sidebar, .mobile-sidebar", ".conversation-canvas"]) {
 			await expect(page.locator(selector)).toHaveCSS("backdrop-filter", "none");
 			await expect(page.locator(selector)).not.toHaveCSS("background-color", /[/,] 0\./);
 		}
-		await openSettings(page);
+		await openMaterials(page);
 		await settings(page).getByRole("button", { name: "重置界面外观", exact: true }).click();
 		const opacity = theme === "dark" ? defaults.sidebar.dark_opacity : defaults.sidebar.opacity;
 		await expect(field(page, "左侧栏")).toHaveValue(String(opacity));
 		await expect(field(page, "左侧栏")).toBeEnabled({ enabled: defaults.enabled });
-		if (defaults.enabled) await expect(page.locator(".sidebar")).toHaveCSS("background-color", alpha(opacity));
+		if (defaults.enabled) await expect(sidebarSurface(page)).toHaveCSS("background-color", alpha(opacity));
 		await save(page);
 		expect(parse(await readFile(path.join(agentDir, "configs", "gui.jsonc"), "utf8"))).toEqual({});
 	});
@@ -186,15 +192,15 @@ test.describe("页面材质", () => {
 		try {
 			for (const [name, value] of [["prefers-reduced-transparency", "reduce"], ["prefers-contrast", "more"], ["forced-colors", "active"]] as const) {
 				await cdp.send("Emulation.setEmulatedMedia", { features: [{ name, value }] });
-				for (const selector of [".sidebar", ".conversation-canvas", ".session-sidebar"]) {
-					await expect(page.locator(selector)).toHaveCSS("backdrop-filter", "none");
-					await expect(page.locator(selector)).not.toHaveCSS("background-color", /[/,] 0\./);
+				for (const selector of [".sidebar, .material-preview-sidebar", ".conversation-canvas", ".session-sidebar"]) {
+					await expect(page.locator(selector).first()).toHaveCSS("backdrop-filter", "none");
+					await expect(page.locator(selector).first()).not.toHaveCSS("background-color", /[/,] 0\./);
 				}
 				await expect(page.locator(".app")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 			}
 			await cdp.send("Emulation.setEmulatedMedia", { features: [] });
 		} finally { await cdp.detach(); }
 		await page.emulateMedia({ colorScheme: "light" });
-		await expect(page.locator(".sidebar")).toHaveCSS("background-color", alpha(defaults.sidebar.opacity));
+		await expect(sidebarSurface(page)).toHaveCSS("background-color", alpha(defaults.sidebar.opacity));
 	});
 });

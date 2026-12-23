@@ -1,6 +1,7 @@
 import { act, createRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "../../../../../../src/gui/frontend/features/chat/composer/composer.tsx";
+import { QueuedMessages } from "../../../../../../src/gui/frontend/features/chat/composer/queued-messages.tsx";
 import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
 import { SessionViews } from "../../../../../../src/gui/frontend/features/sessions/session-views.ts";
 import { click, requireButton as button } from "../../../forms/form-fixture.ts";
@@ -8,6 +9,7 @@ import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 import { modelFixture, sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
 import type { ClientQueryResults, Query } from "../../../../../../src/protocol/queries.ts";
 import type { DesktopDrop } from "../../../../../../src/gui/shared/protocol/desktop.ts";
+import type { GuiPreferences } from "../../../../../../src/protocol/config/preferences.ts";
 
 const renderRoot = useReactFixture(() => {
 	Reflect.deleteProperty(window, "opi");
@@ -19,7 +21,8 @@ beforeEach(() => {
 	query.mockReset();
 });
 
-async function composer(draft = "") {
+async function composer(draft = "", shortcut?: GuiPreferences["send_shortcut"]) {
+	const preferences = shortcut && { send_shortcut: shortcut };
 	const model = modelFixture();
 	const initial = { ...sessionSnapshot(), model, models: [model] };
 	const views = new SessionViews();
@@ -33,7 +36,7 @@ async function composer(draft = "") {
 		const gui = { workspaceMissing: false, views, editor, setPanel() {} };
 		await renderRoot(<TooltipProvider><Composer key={target.id} ref={null} style={{}} gui={gui} contextCount={0}
 			session={{ view: current, snapshot, send, query: query as Query }}
-			preferences={undefined} referenceVersion={0} onSubmit={() => {}} /></TooltipProvider>);
+			preferences={preferences} referenceVersion={0} onSubmit={() => {}} /></TooltipProvider>);
 		return current;
 	};
 	await render(initial);
@@ -175,17 +178,41 @@ describe("读取附件", () => {
 	});
 });
 
+async function press(key: string, modifiers: KeyboardEventInit = {}) {
+	const editor = document.querySelector("textarea");
+	if (!editor) throw new Error("缺少编辑器");
+	// 无浏览器环境下 React 使用旧版输入事件监听器。
+	Object.assign(editor, { attachEvent() {}, detachEvent() {} });
+	editor.dispatchEvent(new window.Event("focusin", { bubbles: true }));
+	const event = new window.Event("keydown", { bubbles: true, cancelable: true });
+	Object.assign(event, { key, ...modifiers });
+	await act(async () => { editor.dispatchEvent(event); });
+	return event.defaultPrevented;
+}
+
+describe("消息键盘", () => {
+	it.each(["enter", "mod-enter"] as const)("按 %s 配置发送，组合输入和换行不提交", async (shortcut) => {
+		const { view, send } = await composer("第一行\n第二行", shortcut);
+		expect(await press("Enter", { isComposing: true, ctrlKey: true })).toBe(false);
+		expect(await press("Enter", { shiftKey: true })).toBe(false);
+		if (shortcut === "mod-enter") expect(await press("Enter")).toBe(false);
+		expect(send).not.toHaveBeenCalled();
+		expect(await press("Enter", { metaKey: shortcut === "mod-enter" })).toBe(true);
+		expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: "prompt", text: "第一行\n第二行" }));
+		expect(view.draft.text).toBe("");
+	});
+
+	it("IME 确认和换候选不触发发送或文件补全", async () => {
+		const { send } = await composer("@文件", "enter");
+		expect(await press("Tab", { isComposing: true })).toBe(false);
+		expect(await press("Enter", { keyCode: 229 })).toBe(false);
+		expect(send).not.toHaveBeenCalled();
+		expect(query).not.toHaveBeenCalled();
+	});
+});
+
 describe("输入补全", () => {
-	async function tab() {
-		const editor = document.querySelector("textarea");
-		if (!editor) throw new Error("缺少编辑器");
-		// 无浏览器环境下 React 使用旧版输入事件监听器。
-		Object.assign(editor, { attachEvent() {}, detachEvent() {} });
-		editor.dispatchEvent(new window.Event("focusin", { bubbles: true }));
-		const event = new window.Event("keydown", { bubbles: true, cancelable: true });
-		Object.defineProperty(event, "key", { value: "Tab" });
-		await act(async () => { editor.dispatchEvent(event); });
-	}
+	const tab = () => press("Tab");
 
 	it("选中模板后在输入参数时保留用法提示，切换命令后隐藏", async () => {
 		const { view, write, render, initial } = await composer("/review");
@@ -251,6 +278,38 @@ describe("输入补全", () => {
 		await act(async () => first.resolve([{ label: "file-old.ts", value: "file-old.ts" }]));
 		expect(document.querySelector(".suggestions")?.textContent).toBe("file-new.ts");
 	});
+});
+
+it("队列默认按可用空间折叠，用户展开后新增消息不再自动收起", async () => {
+	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
+	const clear = vi.fn();
+	const queue = { steering: [{ id: 1, text: "引导消息" }], followUp: [] };
+	const render = (compact: boolean, messages: ReturnType<typeof sessionSnapshot>["queue"] = queue) => renderRoot(
+		<TooltipProvider><QueuedMessages compact={compact} queue={messages} clear={clear} /></TooltipProvider>,
+	);
+	await render(false);
+	const toggle = document.querySelector<HTMLButtonElement>("button[aria-expanded]");
+	expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+	await render(true);
+	expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+	await click(toggle);
+	await render(true, { ...queue, followUp: [{ id: 2, text: "跟进消息" }] });
+	expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+	expect(document.querySelector('[aria-label="待发送消息"]')?.textContent).toContain("跟进消息");
+	await click(button("清空队列"));
+	expect(clear).toHaveBeenCalledOnce();
+});
+
+it("切换跟进方式保留草稿，点击发送和键盘发送共用选择", async () => {
+	const { initial, render, send, view, write } = await composer("第一条");
+	await render({ ...initial, running: true, streaming: true, canChangeSession: false });
+	await click(document.querySelector<HTMLButtonElement>('button[aria-label^="当前：Steering"]'));
+	expect(view.draft.text).toBe("第一条");
+	await click(button("发送"));
+	expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ action: "prompt", text: "第一条", behavior: "followUp" }));
+	await write("第二条");
+	await press("Enter", { ctrlKey: true });
+	expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ action: "prompt", text: "第二条", behavior: "followUp" }));
 });
 
 it("首次请求暂停，等待期间即使有草稿也可强制停止", async () => {

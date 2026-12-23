@@ -1,8 +1,7 @@
-.session-sidebar { display: flex; flex: 0 1 32%; min-inline-size: 0; min-block-size: 0; overflow: clip; background: var(--inspector); backdrop-filter: var(--inspector-filter); transition: flex-basis var(--motion-duration-3) var(--motion-ease), opacity var(--motion-duration-2) var(--motion-ease), visibility var(--motion-duration-3); }
-.chat-workspace[data-inspector="closed"] > .session-sidebar { flex-basis: 0%; border-width: 0; opacity: 0; visibility: hidden; }
+.session-sidebar { display: flex; min-inline-size: 0; min-block-size: 0; overflow: clip; background: var(--inspector); backdrop-filter: var(--inspector-filter); }
 .session-tabs { container-type: inline-size; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); flex: 1; min-inline-size: 0; min-block-size: 0; }
-.session-sidebar-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-3); border-block-end: 1px solid var(--divider); }
-.session-tab-list { position: relative; display: flex; flex: 1; flex-wrap: wrap; gap: var(--space-1); }
+.session-sidebar-header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-3); border-block-end: thin solid var(--divider); }
+.session-tab-list { position: relative; display: flex; flex: 1; gap: var(--space-1); min-inline-size: 0; overflow: auto; scrollbar-width: thin; }
 .session-tab-list > button { flex: 1 0 auto; padding: 0.625em 0.75em; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--muted-foreground); transition: background var(--motion-duration-1) var(--motion-ease), color var(--motion-duration-1) var(--motion-ease); }
 .session-tab-list > button:hover { background: var(--accent); color: var(--foreground); }
 .session-tab-list > button[data-state="active"] { background: transparent; color: var(--link); }
@@ -17,15 +16,13 @@
 .subagent-reader-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-block-end: 1px solid var(--divider); }
 .subagent-reader-bar button { color: var(--link); }
 .subagent-reader-bar h2 { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--text-ui); font-weight: 600; }
-@media (pointer: coarse) { .subagent-reader-bar button { min-block-size: var(--touch-target); min-inline-size: var(--touch-target); } }
+@media (any-pointer: coarse) { .session-tab-list > button { min-block-size: var(--touch-target); } }
 .subagent-reader-scroll { overflow: auto; overflow-anchor: none; overscroll-behavior: contain; padding: var(--space-4); }
-@media (max-width: 64em) {
-	.chat-workspace > .main-panel { overflow: clip; transition: opacity var(--motion-duration-2) var(--motion-ease), visibility var(--motion-duration-2); }
-	.chat-workspace[data-inspector="child"] {
-		> .main-panel { opacity: 0; visibility: hidden; interactivity: inert; }
-		> .session-sidebar { flex-basis: 100%; }
-	}
-	.chat-workspace { flex-direction: column; }
-	.session-sidebar { flex-basis: 40%; border-inline-start: 0; border-block-start: 1px solid var(--divider); }
-	.session-sidebar-header { padding-block: var(--space-2); }
+.app:not([data-columns="wide"]) .session-sidebar-header { padding-block: var(--space-2); }
+@container viewport (height < 32rem) {
+	.app .session-sidebar-header { padding-block: var(--space-1); }
+}
+@container (inline-size < 26em) {
+	.session-sidebar-header { gap: var(--space-1); padding-inline: var(--space-2); }
+	.session-tab-list > button { padding-inline: 0.6em; }
 }

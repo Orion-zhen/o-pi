@@ -1,0 +1,21 @@
+@media (any-pointer: coarse) {
+	:is([data-slot="button"], [data-slot="switch"], [data-slot="toggle-group-item"], [data-slot="select-trigger"],
+		[data-slot="select-item"], [data-slot="dropdown-menu-item"], [data-slot="input"], [data-slot="textarea"],
+		[role="radiogroup"] > label, label:has(> [data-slot="checkbox"])) {
+		min-inline-size: var(--touch-target);
+		min-block-size: var(--touch-target);
+	}
+	[data-slot="input"], [data-slot="textarea"] { font-size: max(1rem, var(--text-ui)); }
+}
+
+.overlay-list-row:has(> .row-actions) { grid-template-columns: minmax(0, 1fr) auto; }
+.overlay-list-row > .row-actions { grid-area: 1 / 2; background: transparent; }
+.row-menu-trigger { display: none; }
+@media (hover: hover) and (not (any-pointer: coarse)) {
+	.overlay-list-row:not(:hover, :focus-within) > .row-actions:has(> .row-menu-trigger[aria-expanded="false"]) { inline-size: 0; overflow: clip; }
+}
+@media (any-pointer: coarse), (hover: none) {
+	.overlay-list-row > .row-actions { opacity: 1; pointer-events: auto; }
+	.row-actions:has(> .row-menu-trigger) > .row-action-button { display: none; }
+	.row-menu-trigger { display: inline-flex; }
+}

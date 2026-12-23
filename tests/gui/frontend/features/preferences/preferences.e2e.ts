@@ -4,15 +4,13 @@ import { test, expect } from "../../../helpers/fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "jsonc-parser";
-import { selectSetting, selectSettingsCategory } from "../../../helpers/settings-steps.ts";
+import { openSettings, selectSetting, selectSettingsCategory } from "../../../helpers/settings-steps.ts";
 
 test("主题色与字体同步更新草稿，统一保存前不写文件", async ({ gui: { page }, workspace: { agentDir } }) => {
 	const file = path.join(agentDir, "configs", "gui.jsonc");
 	const original = '{"fonts":{"ui":[]}}\n';
 	await writeFile(file, original);
-	if ((page.viewportSize()?.width ?? 1200) < 768) await page.getByRole("button", { name: "菜单", exact: true }).click();
-	await page.getByRole("button", { name: "设置", exact: true }).click();
-	const settings = page.getByRole("dialog", { name: "设置", exact: true });
+	const settings = await openSettings(page, "界面外观");
 	const color = settings.getByRole("button", { name: "主题色", exact: true });
 	const originalColor = await color.innerText();
 	const nextColor = originalColor === "#34C759" ? "#FF9500" : "#34C759";
@@ -63,15 +61,10 @@ test("主题色与字体同步更新草稿，统一保存前不写文件", async
 });
 
 test("分类草稿、关闭确认、保存与刷新恢复", async ({ gui: { page }, workspace: { agentDir } }) => {
-	const open = async () => {
-		if ((page.viewportSize()?.width ?? 1200) < 768) await page.getByRole("button", { name: "菜单", exact: true }).click();
-		await page.getByRole("button", { name: "设置", exact: true }).click();
-	};
-	const settings = page.getByRole("dialog", { name: "设置", exact: true });
 	const file = path.join(agentDir, "configs", "gui.jsonc");
 	const stored = async (): Promise<unknown> => parse(await readFile(file, "utf8"));
 	await writeFile(file, "{}\n");
-	await open();
+	const settings = await openSettings(page, "界面外观");
 	const save = settings.getByRole("button", { name: "保存", exact: true });
 	await expect(save).toBeDisabled();
 	const defaults = readGuiDefaults();

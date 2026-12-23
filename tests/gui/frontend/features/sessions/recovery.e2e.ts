@@ -33,6 +33,7 @@ test("进入失效工作区，重命名并连续复制到已有工作区和其�
 		const openSession = async (name: string, text: string) => {
 			await sidebar();
 			await navigation.getByRole("button", { name, exact: true }).click();
+			if (phone) await expect(navigation).toHaveCount(0);
 			await expect(page.locator(".message.user")).toContainText(text);
 		};
 		const restore = async () => {
@@ -57,7 +58,7 @@ test("进入失效工作区，重命名并连续复制到已有工作区和其�
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("不能发送但保留草稿");
 		await expect(page.getByRole("button", { name: "发送", exact: true })).toBeDisabled();
-		await expect(page.locator("button.tool-count")).toBeEnabled();
+		await expect(page.getByRole("button", { name: /^工具：/ })).toBeEnabled();
 		await editor.press("ControlOrMeta+Enter");
 		await expect(editor).toHaveValue("不能发送但保留草稿");
 		await expect(page.locator(".message.user")).toHaveCount(1);

@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../../helpers/fixture.ts";
+import { openComposerTools } from "./composer-steps.ts";
 
 const longEntry = `${"较长的输入历史正文".repeat(20)} Hidden Needle`;
 const history = ["早期 Alpha 记录", ...Array.from({ length: 30 }, (_, index) => `历史记录 ${index}`), longEntry, "最新 ALPHA 记录"];
@@ -19,6 +20,7 @@ test.describe("输入历史", () => {
 		const trigger = page.getByRole("button", { name: "输入历史", exact: true });
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("未提交的草稿");
+		await openComposerTools(page);
 		await trigger.click();
 		const menu = page.locator(".history-menu");
 		const entries = menu.getByRole("menuitem");
@@ -67,6 +69,7 @@ test.describe("输入历史", () => {
 		await expect(editor).toHaveValue(longEntry);
 		await expect(editor).toBeFocused();
 
+		await openComposerTools(page);
 		await trigger.click();
 		await expect(search).toHaveValue("");
 		await expect(entries).toHaveCount(history.length);
@@ -75,6 +78,7 @@ test.describe("输入历史", () => {
 		await expect(menu).toHaveCount(0);
 		await expect(editor).toHaveValue(longEntry);
 		await expect(editor).toBeFocused();
+		await openComposerTools(page);
 		await trigger.focus();
 		await trigger.press("ArrowDown");
 		await expect(search).toHaveValue("");

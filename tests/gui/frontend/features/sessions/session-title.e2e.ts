@@ -16,7 +16,9 @@ test("生成期间立即显示首条消息摘要，保留加载和完成动画",
 	try {
 		channel.accept({ type: "activity", value: [activity] });
 		await page.clock.runFor(1280);
-		const title = page.locator(".sidebar .history-session .session-title-text");
+		const menu = page.getByRole("button", { name: "菜单", exact: true });
+		if (await menu.isVisible()) await menu.click();
+		const title = page.locator(".history-session .session-title-text");
 		const display = title.locator(".session-title-display");
 		await expect(display).toHaveText("新会话");
 

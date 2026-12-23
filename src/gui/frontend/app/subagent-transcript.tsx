@@ -43,7 +43,7 @@ export function SubagentTranscript({ runId, agent, query, close }: { runId: stri
 	const last = page?.messages.findLast(message => message.role === "assistant");
 	const previous = last && subagentResponseModel(last);
 	const model = page?.streamingMessage ? subagentResponseModel(page.streamingMessage, previous) : previous;
-	return <section className="subagent-reader" aria-labelledby={title} onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
+	return <section className="subagent-reader" aria-labelledby={title} onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); close(); } }}>
 		<header className="subagent-reader-bar">
 			<div className="subagent-identity">
 				<div className="subagent-name">

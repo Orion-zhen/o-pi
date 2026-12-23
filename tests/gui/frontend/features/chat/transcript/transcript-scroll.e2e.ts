@@ -149,7 +149,8 @@ test("收起会话信息后用键盘进入历史消息操作，往返滚动保�
 	try {
 		const reader = page.locator(".transcript");
 		const first = reader.getByRole("article", { name: "消息 1", exact: true });
-		await page.getByRole("button", { name: "收起会话信息" }).click();
+		const close = page.getByRole("button", { name: "收起会话信息" });
+		if (await close.isVisible()) await close.click();
 		await expect(reader.getByRole("button", { name: "编辑标签" }).last()).toBeInViewport();
 		await page.getByRole("button", { name: "展开会话信息" }).press("Tab");
 		await page.keyboard.press("Home");
@@ -173,6 +174,8 @@ test("预览历史分支时新回复会折叠通知，返回当前会话才显�
 	try {
 		const reader = page.locator(".transcript");
 		channel.accept({ type: "notices", value: [{ id: "notice", type: "info", text: "回复前的通知", anchor: snapshot.contextEntryIds.length }] });
+		const open = page.getByRole("button", { name: "展开会话信息" });
+		if (await open.isVisible()) await open.click();
 		await page.getByRole("button", { name: "定位消息 side" }).click();
 		await expect(reader.getByText("旁支消息")).toBeVisible();
 		const notice = reader.getByRole("button", { name: /^通知/ });

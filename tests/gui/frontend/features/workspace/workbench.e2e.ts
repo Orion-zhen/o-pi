@@ -114,6 +114,20 @@ test("折叠文件区后仍保留与展开时同位置的分割线", async ({ gu
 	await expectDivider("0px");
 });
 
+test("从宽屏缩至双栏，引用预览文件后返回草稿继续输入", async ({ gui: { page } }, info) => {
+	test.skip(info.project.name !== "desktop");
+	const editor = page.getByRole("textbox", { name: "消息", exact: true });
+	await editor.fill("检查 ");
+	await page.setViewportSize({ width: 980, height: 800 });
+	await expect(page.getByRole("button", { name: "展开会话信息" })).toBeVisible();
+	await page.getByRole("treeitem", { name: "引用 空格.md", exact: true }).click();
+	const preview = page.getByRole("complementary", { name: "会话信息" });
+	await preview.getByRole("button", { name: "引用文件", exact: true }).click();
+	await expect(editor).toHaveValue('检查 @"引用 空格.md" ');
+	await expect(editor).toBeFocused();
+	await expect(preview).toHaveCount(0);
+});
+
 test("浏览文件、读取 Git 差异并引用路径", async ({ gui: { page } }, info) => {
 	const phone = info.project.name === "phone";
 	const openFiles = async () => {
@@ -133,6 +147,7 @@ test("浏览文件、读取 Git 差异并引用路径", async ({ gui: { page } }
 	await preview.getByRole("radio", { name: "内容", exact: true }).click();
 	await expect(preview.getByLabel("文件内容", { exact: true })).toHaveText("export const answer = 42;\n");
 	await expect(preview.locator(".diff-code-delete")).toHaveCount(0);
+	if (phone) await preview.getByRole("button", { name: "收起会话信息" }).click();
 	await openFiles();
 	await navigation.getByRole("button", { name: "显示文件变更", exact: true }).click();
 	const changes = navigation.getByRole("list", { name: "工作区变更", exact: true });

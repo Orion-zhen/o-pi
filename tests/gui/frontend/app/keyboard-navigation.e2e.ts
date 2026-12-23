@@ -28,6 +28,7 @@ function codeConversation() {
 }
 
 test("时间线按消息导航，进入代码块操作后可返回原消息并跳过其他操作", async ({ page }, info) => {
+	if (info.project.name === "phone") await page.setViewportSize({ width: 390, height: 360 });
 	const channel = await replayTranscript(page, codeConversation());
 	try {
 		const rows = page.locator(".transcript-row");
@@ -204,7 +205,7 @@ test("桌面区域切换跳过已收起面板，关闭设置后回到原按钮",
 	} finally { channel.close(); }
 });
 
-test("Tab 进入和离开命令候选，只有在列表内才用上下键选择", async ({ page }) => {
+test("Tab 进入和离开命令候选，只有在列表内才用上下键选择", async ({ page }, info) => {
 	const channel = await replayTranscript(page, { ...sessionSnapshot(), commands: [
 		{ name: "note", description: "记录" }, { name: "new", description: "新建" },
 	] });
@@ -226,13 +227,25 @@ test("Tab 进入和离开命令候选，只有在列表内才用上下键选择"
 		await page.keyboard.press("ArrowUp");
 		await expect(note).toBeFocused();
 		await page.keyboard.press("Tab");
-		await expect(page.getByRole("button", { name: "附件", exact: true })).toBeFocused();
+		const attachment = page.getByRole("button", { name: "附件", exact: true });
+		const tools = page.getByRole("button", { name: /^工具：/ });
+		const phone = info.project.name === "phone";
+		await expect(attachment).toBeFocused();
 		await page.keyboard.press("ArrowRight");
-		await expect(page.getByRole("button", { name: /^工具：/ })).toBeFocused();
+		await expect(tools).toBeFocused();
 		await page.keyboard.press("Tab");
 		await expect(page.getByRole("combobox", { name: "模型", exact: true })).toBeFocused();
 		await page.keyboard.press("ArrowRight");
 		await expect(page.getByRole("combobox", { name: "思考级别" })).toBeFocused();
+		if (phone) {
+			await page.keyboard.press("Tab");
+			const more = page.getByRole("button", { name: "更多消息工具", exact: true });
+			await expect(more).toBeFocused();
+			await page.keyboard.press("Enter");
+			await expect(page.getByRole("button", { name: /^当前：Steering/ })).toBeFocused();
+			await page.keyboard.press("Escape");
+			await expect(more).toBeFocused();
+		}
 		await expect(editor).toHaveValue("/n");
 	} finally { channel.close(); }
 });

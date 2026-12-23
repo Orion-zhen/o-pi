@@ -7,15 +7,10 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { version as reactVersion } from "react";
 import { parse } from "jsonc-parser";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import { test, expect } from "../../helpers/fixture.ts";
-import { selectSetting, selectSettingsCategory } from "../../helpers/settings-steps.ts";
+import { openSettings, selectSetting, selectSettingsCategory, settingsCategoryPanel } from "../../helpers/settings-steps.ts";
 
-const settings = (page: Page) => page.getByRole("dialog", { name: "设置", exact: true });
-async function open(page: Page) {
-	if ((page.viewportSize()?.width ?? 1200) < 768) await page.getByRole("button", { name: "菜单", exact: true }).click();
-	await page.getByRole("button", { name: "设置", exact: true }).click();
-}
 async function expectRows(section: Locator, count: number) {
 	const rows = section.locator(".preference-row");
 	await expect(rows).toHaveCount(count);
@@ -40,9 +35,8 @@ async function expectRows(section: Locator, count: number) {
 }
 
 test("关于 opi 展示构建信息和实际打包的依赖版本", async ({ gui: { page } }) => {
-	await open(page);
-	await selectSettingsCategory(page, "关于 opi");
-	const panel = settings(page).getByRole("tabpanel", { name: "关于 opi" });
+	await openSettings(page, "关于 opi");
+	const panel = settingsCategoryPanel(page, "关于 opi");
 	await expect(panel.getByRole("heading", { name: "opi", exact: true })).toBeVisible();
 	await expect(panel.getByText(/^版本\s*\d/)).toHaveCount(0);
 	const commit = panel.getByText("Commit ID", { exact: true }).locator("+ dd");
@@ -62,20 +56,20 @@ test("关于 opi 展示构建信息和实际打包的依赖版本", async ({ gui
 });
 
 test("设置按章节分组、逐行排列，布尔项开关名称与行标题一致", async ({ gui: { page } }) => {
-	await open(page);
-	await expect(settings(page).getByRole("switch", { name: "磨砂材质", exact: true })).toBeVisible();
-	await expectRows(settings(page).getByRole("region", { name: "主题配色", exact: true }), 2);
-	await expectRows(settings(page).getByRole("region", { name: "字体排版", exact: true }), 5);
-	await expectRows(settings(page).getByRole("region", { name: "界面材质", exact: true }), 2);
+	const settings = await openSettings(page, "界面外观");
+	await expect(settings.getByRole("switch", { name: "磨砂材质", exact: true })).toBeVisible();
+	await expectRows(settings.getByRole("region", { name: "主题配色", exact: true }), 2);
+	await expectRows(settings.getByRole("region", { name: "字体排版", exact: true }), 5);
+	await expectRows(settings.getByRole("region", { name: "界面材质", exact: true }), 2);
 	for (const colorScheme of ["light", "dark"] as const) {
 		await page.emulateMedia({ colorScheme });
-		await settings(page).getByRole("heading", { name: "界面外观", exact: true }).scrollIntoViewIfNeeded();
-		await settings(page).screenshot({ path: test.info().outputPath(`settings-${colorScheme}.png`), animations: "disabled" });
+		await settings.getByRole("heading", { name: "界面外观", exact: true }).scrollIntoViewIfNeeded();
+		await settings.screenshot({ path: test.info().outputPath(`settings-${colorScheme}.png`), animations: "disabled" });
 	}
 	for (const { id, label: category } of settingsCategories) {
 		if (["models", "agents", "ssh", "storage", "about"].includes(id)) continue;
 		await selectSettingsCategory(page, category);
-		const content = settings(page).getByRole("tabpanel", { name: category, exact: true });
+		const content = settingsCategoryPanel(page, category);
 		await expect(content.getByRole("switch").first()).toBeAttached();
 		if (id === "notices") {
 			const reminders = moduleGroups.notices.find(group => group.fields.some(field => field.path === "approval.enabled"));
@@ -99,9 +93,7 @@ test.describe("压缩模型配置", () => {
 	});
 
 	test("重置已失效的压缩模型并保存当前模型支持的思考等级", async ({ gui: { page }, workspace: { agentDir } }) => {
-		await open(page);
-		await selectSettingsCategory(page, "对话交互");
-		const panel = settings(page);
+		const panel = await openSettings(page, "对话交互");
 		const thinking = panel.getByRole("combobox", { name: "压缩思考等级" });
 		await expect(thinking).toBeDisabled();
 		await panel.getByRole("button", { name: "重置压缩模型" }).click();
@@ -120,8 +112,7 @@ test("开关支持键盘、禁用联动、放弃草稿和跨分类保存", async
 	await writeFile(file, "{}\n");
 	await writeFile(path.join(agentDir, "configs", "notices.jsonc"), JSON.stringify({ approval: { enabled: true }, completed: { enabled: true } }));
 	await writeFile(path.join(agentDir, "configs", "web-tools.jsonc"), JSON.stringify({ network: { proxy: { enabled: false } } }));
-	await open(page);
-	const panel = settings(page);
+	const panel = await openSettings(page, "界面外观");
 	const material = panel.getByRole("switch", { name: "磨砂材质", exact: true });
 	await expect(material).toBeChecked({ checked: defaults.materials.enabled });
 	await material.press("Space");
@@ -169,8 +160,7 @@ test("开关支持键盘、禁用联动、放弃草稿和跨分类保存", async
 	expect(parse(await readFile(file, "utf8"))).toMatchObject({ desktop_web: { enabled: !defaults.desktop_web.enabled } });
 
 	await page.reload();
-	await open(page);
-	await selectSettingsCategory(page, "桌面应用");
+	await openSettings(page, "桌面应用");
 	await expect(web).toBeChecked({ checked: !defaults.desktop_web.enabled });
 	await selectSettingsCategory(page, "网络访问");
 	await expect(proxy).toBeChecked();
@@ -184,9 +174,7 @@ test("设置模块加载、跨分类保存、布局与刷新恢复", async ({ gu
 	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), JSON.stringify(initial));
 	await page.reload();
 	await page.emulateMedia({ colorScheme: "light" });
-	if ((page.viewportSize()?.width ?? 1200) < 768) await page.getByRole("button", { name: "菜单", exact: true }).click();
-	await page.getByRole("button", { name: "设置", exact: true }).click();
-	const settings = page.getByRole("dialog", { name: "设置", exact: true });
+	const settings = await openSettings(page, "界面外观");
 	await expect(settings).toBeVisible();
 	const dark = settings.getByRole("radiogroup", { name: "主题", exact: true }).getByRole("radio", { name: "深色", exact: true });
 	await dark.click();
@@ -195,7 +183,7 @@ test("设置模块加载、跨分类保存、布局与刷新恢复", async ({ gu
 	await selectSetting(page, "发送快捷键", "Enter");
 	for (const category of ["模型服务", "工具调用", "文件处理", "网络访问", "子代理", "权限审批", "服务集成", "存储管理", "界面外观"]) {
 		await selectSettingsCategory(page, category);
-		await expect(settings.getByRole("tabpanel", { name: category, exact: true })).toBeVisible();
+		await expect(settingsCategoryPanel(page, category)).toBeVisible();
 	}
 	await expect(dark).toBeChecked();
 	await settings.getByRole("button", { name: "分区调整", exact: true }).click();

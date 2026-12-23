@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./controls.css";
 
 @theme inline {
 	--spacing: var(--space-1);

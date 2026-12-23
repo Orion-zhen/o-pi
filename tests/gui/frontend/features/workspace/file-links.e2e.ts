@@ -66,7 +66,7 @@ test("聊天文件链接打开右侧文件预览，刷新后仍可用且网页�
 		expect(page.url()).toBe(url);
 		expect(page.context().pages()).toHaveLength(1);
 		if (label === "相对路径") await sidebar.getByRole("tab", { name: "会话统计", exact: true }).click();
-		else await page.getByRole("button", { name: "收起会话信息", exact: true }).click();
+		await page.getByRole("button", { name: "收起会话信息", exact: true }).click();
 	}
 	await reply.getByRole("link", { name: "不存在", exact: true }).click();
 	await expect(sidebar.getByRole("alert")).toContainText("ENOENT");

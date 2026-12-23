@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { selectSettingsCategory } from "../../../helpers/settings-steps.ts";
 import { configureModel } from "../../../../helpers/model-fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
@@ -5,6 +6,10 @@ import path from "node:path";
 import { test, expect } from "../../../helpers/fixture.ts";
 import { writeMcpFixture } from "../../../../helpers/mcp-fixture.ts";
 import { startModelServer } from "../../../../helpers/model-server.ts";
+
+async function openToolSelection(page: Page) {
+	await page.getByRole("button", { name: /^工具：/ }).click();
+}
 
 test.describe("MCP", () => {
 	let model: Awaited<ReturnType<typeof startModelServer>>;
@@ -25,7 +30,7 @@ test.describe("MCP", () => {
 	test.afterEach(async () => { await model?.close(); });
 
 	test("MCP 服务行随容器和字号换行，不横向溢出", async ({ gui: { page } }) => {
-		await page.locator(".tool-count").click();
+		await openToolSelection(page);
 		const selection = page.locator(".tool-selection-mcp");
 		await expect(selection).toBeVisible();
 		for (const fontSize of ["100%", "150%", "200%"]) {
@@ -39,7 +44,7 @@ test.describe("MCP", () => {
 	});
 
 	test("服务开关与资源独立，批量操作包含共享资源", async ({ gui: { page } }) => {
-		await page.locator(".tool-count").click();
+		await openToolSelection(page);
 		const server = page.getByRole("checkbox", { name: "fixture 服务工具", exact: true });
 		const other = page.getByRole("checkbox", { name: "other 服务工具", exact: true });
 		const probe = page.getByRole("checkbox", { name: "mcp__fixture__probe", exact: true });
@@ -86,7 +91,7 @@ test.describe("MCP", () => {
 		const name = "mcp__fixture__probe";
 		const file = path.join(agentDir, "mcp.json");
 		const original = await readFile(file, "utf8");
-		await page.locator(".tool-count").click();
+		await openToolSelection(page);
 		await page.getByRole("button", { name: "展开 fixture", exact: true }).click();
 		const checkbox = page.getByRole("checkbox", { name, exact: true });
 		await expect(checkbox).toBeChecked();
@@ -101,7 +106,7 @@ test.describe("MCP", () => {
 		expect(JSON.stringify(model.requests.at(-1)?.messages.findLast((message) => message.role === "tool"))).not.toContain(name);
 		expect(await readFile(file, "utf8")).toBe(original);
 		await page.reload();
-		await page.locator(".tool-count").click();
+		await openToolSelection(page);
 		await page.getByRole("button", { name: "展开 fixture", exact: true }).click();
 		await expect(checkbox).not.toBeChecked();
 		await checkbox.click();
@@ -128,7 +133,7 @@ test.describe("MCP", () => {
 		await expect(settings.getByRole("status")).toHaveAccessibleName("已保存");
 		expect(await readFile(file, "utf8")).toBe("{}");
 		await settings.getByRole("button", { name: "关闭面板", exact: true }).click();
-		await page.locator(".tool-count").click();
+		await openToolSelection(page);
 		await page.getByRole("button", { name: "展开 fixture", exact: true }).click();
 		await expect(checkbox).toBeChecked();
 	});

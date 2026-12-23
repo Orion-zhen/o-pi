@@ -8,7 +8,8 @@
 .text-attachment-actions button[aria-pressed="true"] { background: var(--selected); color: var(--selected-foreground); }
 .text-attachment-dialog .text-attachment-source { flex: 1 0 auto; min-block-size: 0; min-inline-size: 0; max-block-size: 60dvh; margin: 0; border: 0; border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px); background: var(--background); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .text-attachment-source pre { max-block-size: none; padding: var(--space-5) var(--space-4); overflow: visible; }
-@media (max-width: 767px) {
+@container viewport (width < max(48em, 48rem)) or (height < max(32em, 32rem)) {
+	.text-attachment-dialog .text-attachment-source { flex: 1; max-block-size: none; border-radius: 0; }
 	.text-attachment-heading { gap: var(--space-2); padding: var(--space-3); }
 	.text-attachment-identity { gap: var(--space-2); }
 	.text-attachment-source pre { padding: var(--space-4) var(--space-2); }

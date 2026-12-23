@@ -70,7 +70,10 @@ export function WorkspaceSelection({ gui, mode, onModeChange, purpose, select, c
 	return <>
 		<Popover open={open} onOpenChange={value => onModeChange(value ? "list" : "closed")}>
 			{children(disabled)}
-			<PopoverContent className="workspace-options overflow-clip p-0" inert={!open} onOpenAutoFocus={event => { event.preventDefault(); if (purpose === "restore") search.current?.focus(); }} onCloseAutoFocus={onCloseAutoFocus}>
+			<PopoverContent className="workspace-options overflow-clip p-0" inert={!open} onCloseAutoFocus={onCloseAutoFocus}
+				onOpenAutoFocus={event => {
+					if (purpose === "restore") { event.preventDefault(); search.current?.focus(); }
+				}}>
 				<MenuSize>
 					<WorkspaceMenu gui={gui} restore={purpose === "restore"} search={search} disabled={disabled} pending={selection.pending}
 						select={selection.run} remove={removal.run} reset={selection.reset}
@@ -98,7 +101,7 @@ function WorkspaceMenu({ gui, restore, search, disabled, pending, select, remove
 	return <div className="workspace-menu-pages"><motion.div className="workspace-menu-list" inert={!!protocol} aria-hidden={!!protocol} initial={false}
 		animate={protocol ? panelSlide.before : panelSlide.center}
 		transition={protocol ? dismiss : fade.transition}>
-		<ToggleGroup type="single" size="sm" value={page} aria-label="工作区位置" disabled={disabled}
+		<ToggleGroup animated type="single" size="sm" value={page} aria-label="工作区位置" disabled={disabled}
 			onValueChange={value => { if (value === "local" || value === "remote") { setPage(value); setFilter(""); reset(); } }}>
 			<ToggleGroupItem value="local">本机</ToggleGroupItem><ToggleGroupItem value="remote">远程</ToggleGroupItem>
 		</ToggleGroup>
@@ -110,7 +113,7 @@ function WorkspaceMenu({ gui, restore, search, disabled, pending, select, remove
 				: firstProtocol && <Button ref={addButton} variant="outline" disabled={disabled}
 					onClick={() => { reset(); setProtocol(firstProtocol); }}><ChevronsRightLeftOffset />连接远程工作区</Button>}
 		</TransitionPanel>
-	</motion.div><AnimatePresence initial={false} mode="popLayout">{protocol &&
+	</motion.div><AnimatePresence initial={false}>{protocol &&
 		<Fade key="connect" className="grid gap-3" initial={panelSlide.after} animate={panelSlide.center} exit={{ ...panelSlide.after, transition: dismiss }}>
 			<RemoteWorkspaceForm protocol={protocol} protocols={gui.remoteProtocols} disabled={disabled} pending={pending}
 				change={value => { reset(); setProtocol(value); }} connect={select} back={() => {

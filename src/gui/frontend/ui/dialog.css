@@ -1,0 +1,29 @@
+.modal-layer > .modal-content { overscroll-behavior: contain; overflow-wrap: anywhere; }
+.modal-content > .toolbar > button, .review-panel .approval-choice { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
+.modal-content .dialog-form, .modal-content .choices { grid-template-columns: minmax(0, 1fr); }
+.modal-content .panel-header > [data-slot="dialog-title"] { flex: 1; min-inline-size: 0; text-align: start; }
+.modal-content .panel-body { min-inline-size: 0; }
+.modal-content .model-catalog { min-block-size: 6lh; }
+.modal-content .approval-details { min-block-size: 5lh; }
+.review-panel .approval-status { flex-wrap: wrap; }
+.review-panel .approval-review-copy { flex-basis: 16em; }
+.review-panel .approval-choice-group { min-inline-size: 0; max-inline-size: 100%; }
+
+@container viewport (width < max(48em, 48rem)) {
+	.modal-layer { --panel-compact: 1; }
+	.modal-content .panel-header button { min-inline-size: var(--touch-target); min-block-size: var(--touch-target); }
+	.modal-content .panel-body > .list-row { flex-wrap: wrap; }
+}
+@container viewport (width < max(48em, 48rem)) or (height < max(32em, 32rem)) {
+	.modal-layer > .modal-content:is(.panel, .review-panel, .text-attachment-dialog) {
+		flex: 1; align-self: stretch; max-inline-size: none; max-block-size: none;
+		margin: 0; border: 0; border-radius: 0; box-shadow: none;
+	}
+	.modal-layer > .modal-content:not(.panel, .review-panel, .text-attachment-dialog) { padding: min(4cqi, 4cqb, var(--space-4)); }
+	.modal-content .panel-header { padding: var(--space-2) var(--space-3); }
+	.modal-content.panel .panel-body:has(.model-manager) { display: block; }
+	.modal-content .model-catalog { max-block-size: none; overflow: visible; }
+	.modal-content .model-row-actions { flex-wrap: wrap; }
+	.modal-content.review-panel > .approval-details { flex: 1 0 auto; overflow: visible; }
+	.modal-content.review-panel > :is([data-slot="dialog-header"], .approval-footer) { padding-block: var(--space-2); }
+}

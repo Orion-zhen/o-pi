@@ -106,7 +106,7 @@
 .codemode-body { padding-top: 0; }
 .nested-failures { color: var(--destructive); }
 .nested-call-details { min-width: 0; }
-@media (max-width: 767px) {
+@container (inline-size < 40em) {
 	.tool-activity { --activity-rail-inset: calc(var(--text-small) / 2); --activity-rail-padding: var(--space-3); }
 	.parameter-fields > div { gap: var(--space-2); }
 }

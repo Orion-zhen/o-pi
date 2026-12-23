@@ -74,7 +74,12 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		const switchTo = async (target: Page, directory: string) => {
 			await picker(target);
 			await target.getByRole("option", { name: directory, exact: true }).click();
-			await expect(target.locator(".workspace-select").first()).toContainText(path.basename(directory));
+			if (phone) {
+				await expect(navigation(target)).toHaveCount(0);
+				await menu(target);
+			}
+			await expect(navigation(target).getByRole("combobox", { name: "工作区", exact: true })).toContainText(path.basename(directory));
+			if (phone) await target.getByRole("button", { name: "关闭菜单", exact: true }).click();
 			await expect(target.locator('textarea[aria-label="消息"]')).toBeVisible();
 		};
 		const rename = async (name: string) => {
@@ -100,6 +105,7 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await filePreview.locator(".file-preview-body").evaluate((element) => { element.scrollTop = 100; });
 		const body = await filePreview.locator(".file-preview-body").elementHandle();
 		if (!body) throw new Error("缺少文件阅读视图");
+		if (phone) await page.getByRole("button", { name: "收起会话信息" }).click();
 		await menu(page);
 		if (phone) await navigation(page).locator(".workbench-pane-tabs").getByRole("button", { name: "会话", exact: true }).click();
 		const search = navigation(page).getByRole("textbox", { name: "搜索会话", exact: true });
@@ -138,6 +144,7 @@ test("会话边框、工作区圆点、审批归属、未读删除保护和草�
 		await expect(editor).toBeVisible();
 		expect(globalReads).toEqual([]);
 		await closeMenu();
+		if (phone) await page.getByRole("button", { name: "展开会话信息" }).click();
 		await filePreview.getByRole("button", { name: "关闭文件预览", exact: true }).click();
 		await rename("任务 A");
 		await editor.fill("后台任务");

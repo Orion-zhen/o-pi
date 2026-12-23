@@ -13,7 +13,7 @@ export function useAndroid(gui: ReturnType<typeof useGui>, closeSidebar: () => v
 			const { cwd, globalSend } = navigation;
 			closeSidebar();
 			panels.closePanel();
-			panels.setSessionPanelOpen(false);
+			panels.dismissOverlay();
 			switch (command.kind) {
 				case "new": return await session.send({ action: "new" });
 				case "workspace": return await globalSend({ action: "workspace", path: command.path });

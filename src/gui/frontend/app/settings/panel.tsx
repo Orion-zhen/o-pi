@@ -1,6 +1,7 @@
-import { useEffect, useId, useMemo, useState } from "react";
-import { Select as SelectPrimitive, Tabs } from "radix-ui";
-import { motion } from "motion/react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { Tabs } from "radix-ui";
+import { AnimatePresence, motion } from "motion/react";
+import { ChevronRight } from "lucide-react";
 import type { SessionView } from "@/features/sessions/session-state.ts";
 import type { Query, GlobalQuery, WorkspaceQuery } from "../../../../protocol/queries.ts";
 import type { GuiConfigDocument } from "../../../../protocol/config/preferences.ts";
@@ -8,7 +9,8 @@ import type { ModuleConfigId } from "../../../../protocol/config/modules.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
 import { Button } from "@/ui/button.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
+import { InlineFade } from "@/ui/motion/animated.tsx";
+import { dismiss, panelSlide, settle } from "@/ui/motion/transitions.ts";
 import { AgentSettings } from "@/features/sessions/settings.tsx";
 import { NotificationSettings } from "@/features/preferences/notifications.tsx";
 import { GuiSettings } from "@/features/preferences/gui-settings.tsx";
@@ -24,36 +26,45 @@ import { SettingsActions, SettingsHeading, SettingsSection } from "@/forms/setti
 import { About } from "./about.tsx";
 import { settingsCategories, settingsGroups, type SettingsCategory } from "./navigation.ts";
 import { SettingsCategoryContext, SettingsStateContext, type useSettingsCoordinator } from "@/forms/drafts.tsx";
+import type { useSettingsNavigation } from "./use-navigation.ts";
 import "./settings.css";
 
-type Selection = { category: SettingsCategory; direction: number; visited: Set<SettingsCategory> };
-const categories = settingsCategories.map(({ id }) => id);
-
-export function Settings({ session, guiConfig, dispatch, globalQuery, navigating, connected, refreshGuiConfig, coordinator }: {
+export function Settings({ session, guiConfig, dispatch, globalQuery, navigating, connected, refreshGuiConfig, coordinator, navigation }: {
 	session: SessionView | null; guiConfig: GuiConfigDocument | undefined;
 	dispatch: GlobalSend; globalQuery: Query<GlobalQuery | WorkspaceQuery>;
 	navigating: boolean; connected: boolean; refreshGuiConfig: () => Promise<void>;
 	coordinator: ReturnType<typeof useSettingsCoordinator>;
+	navigation: ReturnType<typeof useSettingsNavigation>;
 }) {
 	useEffect(() => { void refreshGuiConfig(); }, [refreshGuiConfig]);
-	const initial = "appearance";
-	const [{ category, direction, visited }, setSelection] = useState<Selection>(() => ({
-		category: initial, direction: 0, visited: new Set([initial]),
-	}));
+	const { category, mode, visited, measure, select } = navigation;
+	const wide = mode === "wide";
+	const showDetail = mode === "detail";
+	const current = wide || showDetail ? category : null;
 	const highlightId = useId();
+	const row = useRef<HTMLButtonElement>(null);
+	const list = useRef<HTMLDivElement>(null);
+	const lastMode = useRef(mode);
+	useLayoutEffect(() => {
+		const previous = lastMode.current;
+		lastMode.current = mode;
+		if (!previous) return;
+		const focused = document.activeElement;
+		const lostFocus = focused === document.body || focused?.closest("[inert]");
+		if (mode === "index" || (mode === "wide" && previous === "index" && lostFocus)) row.current?.focus();
+		else if ((mode === "detail" && previous === "index") || lostFocus) {
+			list.current?.parentElement?.querySelector<HTMLElement>(".settings-content:not([inert])")?.focus({ preventScroll: true });
+		}
+	}, [mode]);
 	const ready = session?.state === "ready" ? session : null;
 	const snapshot = ready?.snapshot ?? null;
 	const active = connected && !navigating ? ready : null;
 	const { setDraft, saving, dirtyPages } = coordinator;
 	const state = useMemo(() => ({ setDraft, saving }), [setDraft, saving]);
-	const selectCategory = (value: string) => {
-		const next = categories.find(id => id === value);
-		if (!next) return;
-		// Radix 的聚焦与点击可连续通知同一分类，保留首次计算的方向。
-		setSelection(previous => previous.category === next ? previous : {
-			category: next, direction: Math.sign(categories.indexOf(next) - categories.indexOf(previous.category)),
-			visited: new Set([...previous.visited, next]),
-		});
+	const CategoryList = wide ? Tabs.List : "nav";
+	const selectTab = (value: string) => {
+		const next = settingsCategories.find(item => item.id === value);
+		if (next) select(next.id);
 	};
 	const module = (id: ModuleConfigId, title: string) => <ModuleSettings id={id} title={title} query={globalQuery} send={dispatch}
 		disabled={!connected} models={snapshot?.models ?? []} currentModel={snapshot?.model ?? null} tools={snapshot?.tools ?? []} />;
@@ -73,7 +84,7 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, navigating
 			case "model": return module("model", "模型偏好");
 			case "tools": return <>{module("tools", "工具选择")}{module("shellTools", "终端执行")}</>;
 			case "files": return <>{module("fileTools", "文件访问")}{module("lsp", "代码智能")}
-				<LspServers key={snapshot?.cwd} cwd={snapshot?.cwd} query={globalQuery} connected={connected} active={category === "files"} />
+				<LspServers key={snapshot?.cwd} cwd={snapshot?.cwd} query={globalQuery} connected={connected} active={current === "files"} />
 			</>;
 			case "web": return module("webTools", "网络访问");
 			case "agents": return <>
@@ -88,47 +99,44 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, navigating
 				{module("discordPresence", "Discord 状态")}
 			</>;
 			case "ssh": return <SshSettings query={globalQuery} send={dispatch} disabled={!connected} />;
-			case "storage": return <StorageSettings query={globalQuery} send={dispatch} connected={connected} active={category === "storage"} />;
+			case "storage": return <StorageSettings query={globalQuery} send={dispatch} connected={connected} active={current === "storage"} />;
 			case "about": return <About />;
 		}
 	};
 	return <SettingsStateContext value={state}>
 		<GuiSettingsProvider document={guiConfig} send={dispatch} query={globalQuery} disabled={!connected} refresh={refreshGuiConfig}>
-		<Tabs.Root className="settings-shell" orientation="vertical" value={category} onValueChange={selectCategory}>
-			<aside className="settings-navigation">
-				<motion.div className="settings-navigation-scroll" layoutScroll>
-					<Tabs.List className="settings-tabs" aria-label="设置分类">
-						{settingsGroups.map(({ title, items }) => <div className="settings-nav-group" key={title}>
-							<span className="settings-nav-heading">{title}</span>
-							{items.map(({ id, label, icon: Icon }) => <Tabs.Trigger key={id} value={id} asChild>
-								<Button variant="ghost" className="animated-background-target" aria-label={label} aria-description={dirtyPages.has(id) ? "未保存" : undefined}>
-									<AnimatedBackground active={category === id} layoutId={highlightId} /><Icon aria-hidden="true" /><span>{label}</span>
-									{dirtyPages.has(id) && <span className="settings-unsaved" aria-hidden="true">•</span>}
-								</Button>
-							</Tabs.Trigger>)}
-						</div>)}
-					</Tabs.List>
-					<div className="settings-category-select">
-						<Select value={category} onValueChange={selectCategory}>
-							<SelectTrigger aria-label="设置分类"><SelectValue /></SelectTrigger>
-							<SelectContent>{settingsGroups.map(({ title, items }) => <SelectPrimitive.Group key={title}>
-								<SelectPrimitive.Label className="settings-nav-heading">{title}</SelectPrimitive.Label>
-								{items.map(({ id, label }) => <SelectItem key={id} value={id}>{label}{dirtyPages.has(id) ? " •" : ""}</SelectItem>)}
-							</SelectPrimitive.Group>)}</SelectContent>
-						</Select>
-					</div>
-				</motion.div>
-				<SettingsActions count={dirtyPages.size} saving={saving} disabled={!connected} blocked={coordinator.blocked}
-					error={coordinator.error} status={coordinator.status} save={() => void coordinator.save()} discard={coordinator.discard} />
-			</aside>
-			{settingsCategories.map(({ id, label }) => <Tabs.Content key={id} value={id} forceMount asChild><motion.div className="settings-content" layoutScroll>
-				<SettingsCategoryContext value={id}><div className="gui-settings" data-direction={direction}>
-					{visited.has(id) && <>
+		<Tabs.Root ref={measure} className="settings-shell" data-compact={!wide || undefined} orientation="vertical" value={category} onValueChange={selectTab}>
+			<motion.div className="settings-navigation" ref={list} layoutScroll inert={showDetail} aria-hidden={showDetail}
+				initial={false} animate={showDetail ? panelSlide.before : panelSlide.center} transition={showDetail ? dismiss : settle}>
+				<CategoryList className="settings-tabs" aria-label="设置分类">
+					{settingsGroups.map(({ title, items }) => <div className="settings-nav-group" key={title} {...(!wide && { role: "group", "aria-label": title })}>
+						<span className="settings-nav-heading">{title}</span>
+						{items.map(({ id, label, icon: Icon }) => {
+							const dirty = dirtyPages.has(id);
+							const button = <Button key={id} ref={category === id ? row : null} variant="ghost" className="animated-background-target"
+								aria-label={label} aria-description={dirty ? "未保存" : undefined} onClick={wide ? undefined : () => select(id)}>
+								{wide && <AnimatedBackground active={category === id} layoutId={highlightId} />}
+								<Icon aria-hidden="true" /><span className="settings-nav-label">{label}</span>
+								<AnimatePresence initial={false}>{dirty && <InlineFade className="settings-unsaved" aria-hidden="true">•</InlineFade>}</AnimatePresence>
+								{!wide && <ChevronRight className="settings-nav-arrow" aria-hidden="true" />}
+							</Button>;
+							return wide ? <Tabs.Trigger key={id} value={id} asChild>{button}</Tabs.Trigger> : button;
+						})}
+					</div>)}
+				</CategoryList>
+			</motion.div>
+			{settingsCategories.map(({ id, label }) => <Tabs.Content key={id} value={id} forceMount asChild
+				{...(!wide && { role: "region", "aria-labelledby": undefined, "aria-label": `设置：${label}`, tabIndex: -1 })}>
+				<motion.div className="settings-content" layoutScroll inert={current !== id} aria-hidden={current !== id}
+					initial={false} animate={current === id ? panelSlide.center : panelSlide.after} transition={current === id ? settle : dismiss}>
+					{visited.has(id) && <SettingsCategoryContext value={id}><div className="gui-settings">
 						{!["storage", "models", "about"].includes(id) && <SettingsHeading title={label} />}
 						{content(id)}
-					</>}
-				</div></SettingsCategoryContext>
-			</motion.div></Tabs.Content>)}
+					</div></SettingsCategoryContext>}
+				</motion.div>
+			</Tabs.Content>)}
+			<SettingsActions count={dirtyPages.size} saving={saving} disabled={!connected} blocked={coordinator.blocked}
+				error={coordinator.error} status={coordinator.status} save={() => void coordinator.save()} discard={coordinator.discard} />
 		</Tabs.Root>
 		</GuiSettingsProvider>
 	</SettingsStateContext>;

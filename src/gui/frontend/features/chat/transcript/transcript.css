@@ -118,7 +118,7 @@ pre:has(> code) { white-space: pre; overflow-wrap: normal; overflow-x: auto; pad
 .error { color: var(--destructive); }
 .warning { color: var(--warning); }
 
-@media (max-width: 767px) {
+@container conversation (width < 40em) {
 	.transcript-content { padding: var(--space-4); }
 	.starter-grid { gap: var(--space-2); margin-block-start: var(--space-6); }
 	.starter { flex-basis: 100%; padding: var(--space-3) var(--space-4); }

@@ -9,7 +9,10 @@ import { click, requireButton as button } from "../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 
 const render = useReactFixture();
-beforeEach(() => { vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style); });
+beforeEach(() => {
+	vi.stubGlobal("CustomEvent", window.CustomEvent);
+	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
+});
 const item = { path: "/sessions/one.jsonl", cwd: "/project", title: "原标题", modified: "2026-09-19T00:00:00.000Z" };
 function history(send: GlobalSend, close: () => void, state?: SessionReadState["state"], unread = false) {
 	const sessions = [item, { ...item, path: "/sessions/two.jsonl", cwd: "/other", title: "其他工作区" }];
@@ -19,6 +22,8 @@ function history(send: GlobalSend, close: () => void, state?: SessionReadState["
 }
 const rename = () => button("重命名会话 原标题");
 const open = () => button(item.title);
+const menu = () => button(`会话操作 ${item.title}`);
+const menuItem = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === label);
 async function requestTitle(modifier: "ctrlKey" | "metaKey") {
 	const event = Object.assign(new window.Event("click", { bubbles: true }), { [modifier]: true });
 	await act(async () => { rename().dispatchEvent(event); });
@@ -56,6 +61,30 @@ it("打开会话失败时保留列表与错误，重试成功后才关闭", asyn
 	expect(send).toHaveBeenLastCalledWith({ action: "openSession", path: item.path });
 });
 
+it("从行操作自动命名，不打开会话或增加列表 Tab 停靠点", async () => {
+	const send = vi.fn<GlobalSend>().mockResolvedValue(undefined);
+	await history(send, vi.fn());
+	expect(open().getAttribute("tabindex")).toBe("0");
+	expect(menu().getAttribute("tabindex")).toBe("-1");
+	await click(menu());
+	await click(menuItem("自动生成标题"));
+	await vi.waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith({ action: "autoTitleSession", path: item.path }));
+});
+
+it("Shift+F10 与行按钮共用删除保护，二次确认才执行", async () => {
+	const send = vi.fn<GlobalSend>().mockResolvedValue(undefined);
+	await history(send, vi.fn());
+	const shortcut = Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "F10", shiftKey: true });
+	await act(async () => { open().dispatchEvent(shortcut); });
+	expect(shortcut.defaultPrevented).toBe(true);
+	const remove = menuItem("删除会话");
+	await click(remove);
+	expect(remove?.textContent).toContain("确认删除会话");
+	expect(send).not.toHaveBeenCalled();
+	await click(remove);
+	await vi.waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith({ action: "deleteSession", path: item.path }));
+});
+
 it("普通点击编辑名称，不请求自动命名", async () => {
 	const send = vi.fn<GlobalSend>();
 	await history(send, vi.fn());
@@ -77,6 +106,7 @@ it.each(["ctrlKey", "metaKey"] as const)("%s 点击自动命名，等待审批�
 	expect(open().getAttribute("aria-description")).toBe("等待审批");
 	expect(open().disabled).toBe(false);
 	expect(rename().disabled).toBe(true);
+	expect(menu().disabled).toBe(true);
 	expect(document.querySelector(".approval-marker")).not.toBeNull();
 	await click(open());
 	expect(send).toHaveBeenLastCalledWith({ action: "openSession", id: "one" });
@@ -91,6 +121,10 @@ it("运行中与未读会话可打开，读完后才可删除", async () => {
 		expect(open().disabled).toBe(false);
 		expect(open().getAttribute("aria-description")).toBe(state === "running" ? "运行中" : "有未读结果");
 		expect(remove()).toBeNull();
+		await click(menu());
+		expect(menuItem("重命名")).toBeDefined();
+		expect(menuItem("删除会话")).toBeUndefined();
+		await click(menu());
 	}
 	await history(vi.fn(), vi.fn(), "idle");
 	expect(remove()).not.toBeNull();

@@ -74,3 +74,10 @@
 .settings-popover { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; max-inline-size: calc(100vw - 2em); max-block-size: var(--radix-popover-content-available-height); overflow: auto; font-size: var(--text-ui); }
 .settings-popover > * { flex-shrink: 0; }
 .settings-popover header p { color: var(--muted-foreground); font-size: var(--text-small); }
+@container settings-panel (width < 24em) {
+	.settings-section-body, .settings-disclosure { padding-inline: var(--space-2); }
+	.settings-number-control > .settings-number { min-inline-size: 0; }
+	.settings-tool-actions { flex-wrap: wrap; }
+	.settings-tool-options label { grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; }
+	.settings-heading-actions > [data-slot="button"] { white-space: normal; overflow-wrap: anywhere; }
+}

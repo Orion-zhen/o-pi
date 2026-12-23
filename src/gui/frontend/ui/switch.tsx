@@ -4,9 +4,11 @@ import { cn } from "./class-names.ts";
 
 export function Switch({ className, ...props }: React.ComponentProps<typeof SwitchPrimitive.Root>) {
 	return <SwitchPrimitive.Root data-slot="switch" className={cn(
-		"inline-flex h-[1.5em] w-[2.75em] shrink-0 items-center rounded-full bg-foreground/20 p-[0.125em] transition-[background-color,box-shadow] disabled:cursor-not-allowed disabled:opacity-45 data-[state=checked]:bg-primary",
+		"group/switch inline-grid w-fit shrink-0 place-items-center rounded-full disabled:cursor-not-allowed disabled:opacity-45",
 		className,
 	)} {...props}>
-		<SwitchPrimitive.Thumb data-slot="switch-thumb" className="pointer-events-none block size-[1.25em] rounded-full bg-(--control-thumb) shadow-sm transition-transform data-[state=checked]:translate-x-[1.25em] data-[state=unchecked]:translate-x-0" />
+		<span className="pointer-events-none flex w-[2.75em] rounded-full bg-foreground/20 p-[0.125em] transition-colors group-data-[state=checked]/switch:bg-primary">
+			<SwitchPrimitive.Thumb data-slot="switch-thumb" className="size-[1.25em] rounded-full bg-(--control-thumb) shadow-sm transition-transform data-[state=checked]:translate-x-full" />
+		</span>
 	</SwitchPrimitive.Root>;
 }

@@ -1,14 +1,13 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { test, expect } from "./desktop-fixture.ts";
-import { selectSetting } from "../gui/helpers/settings-steps.ts";
+import { openSettings, selectSetting } from "../gui/helpers/settings-steps.ts";
 import { GUI_BACKGROUNDS } from "../../src/gui/shared/theme.ts";
 
 test("原生窗口透明度不被重复叠加，关闭桌面透明后仍保留页面材质", async ({ gui: { app, page } }) => {
 	await page.emulateMedia({ colorScheme: "light" });
-	await page.getByRole("button", { name: "设置", exact: true }).click();
-	const settings = page.getByRole("dialog", { name: "设置", exact: true });
+	const settings = await openSettings(page, "界面外观");
 	await selectSetting(page, "主题", "浅色");
-	await settings.getByRole("button", { name: "分区域调整", exact: true }).click();
+	await settings.getByRole("button", { name: "分区调整", exact: true }).click();
 	await settings.getByRole("spinbutton", { name: "左侧栏不透明度", exact: true }).fill("55");
 	await settings.getByRole("spinbutton", { name: "内容画布不透明度", exact: true }).fill("82");
 	const save = settings.getByRole("button", { name: "保存", exact: true });
@@ -31,7 +30,7 @@ test("原生窗口透明度不被重复叠加，关闭桌面透明后仍保留�
 			}
 		}
 	}
-	await page.getByRole("button", { name: "设置", exact: true }).click();
+	await openSettings(page, "界面外观");
 	await settings.getByRole("switch", { name: "桌面背景透明", exact: true }).uncheck();
 	await save.click();
 	await expect(save).toBeDisabled();

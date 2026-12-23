@@ -119,9 +119,12 @@ test("会话信息随会话切换更新，并可收起和展开", async ({ page 
 	try {
 		await page.clock.runFor(1280);
 		const sidebar = page.getByRole("complementary", { name: "会话信息", exact: true });
+		const open = page.getByRole("button", { name: "展开会话信息", exact: true });
+		if (await open.isVisible()) await open.click();
 		await expect(sidebar.getByRole("tab", { name: "会话树", exact: true })).toBeVisible();
 		await selectSession(page, channel, { ...historySnapshot(), sessionId: "next", name: "历史会话" });
 		await expect(page.locator(".session-name")).toHaveAccessibleName("历史会话");
+		if (await open.isVisible()) await open.click();
 		await expect(sidebar.getByText("已有会话消息", { exact: true })).toBeVisible();
 		await page.getByRole("button", { name: "收起会话信息", exact: true }).click();
 		await expect(sidebar).toHaveCount(0);

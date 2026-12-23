@@ -7,6 +7,7 @@ import { isRemoteLocation } from "../../../harness/workspace/remote/connections/
 import { useWorkbench } from "@/features/workspace/use-workbench.ts";
 import { useWindowRefresh } from "@/connection/use-window-refresh.ts";
 import { useLayout } from "./use-layout.ts";
+import { useWorkspaceLayout } from "./use-workspace-layout.ts";
 import { useSessionActivity } from "@/features/sessions/use-session-activity.ts";
 import { sessionList } from "../../../client/session-list.ts";
 import { useSessionSearch } from "@/features/sessions/use-session-search.ts";
@@ -28,7 +29,8 @@ export function useGui() {
 	const notifications = useNotifications();
 	const setError = notifications.reportError;
 	const editor = useEditor(session?.view, views, setError);
-	const panels = usePanels(selectedId);
+	const workspaceLayout = useWorkspaceLayout();
+	const panels = usePanels(selectedId, workspaceLayout.columns === "wide");
 	const { activity, markRead: recordRead, forget } = useSessionActivity(host.activities, setError);
 	const markRead = useCallback((id: string, completedAt: number) => { if (views.get(id)) recordRead(id, completedAt); }, [views, recordRead]);
 	const connection = useConnection(event => {
@@ -101,8 +103,12 @@ export function useGui() {
 		document.addEventListener("visibilitychange", observe);
 		return () => document.removeEventListener("visibilitychange", observe);
 	}, [connected, globalSend, report, setError]);
-	const openFile = useCallback((path: string) => { workbench.openFile(path); panels.selectTab("file"); panels.setSessionPanelOpen(true); }, [workbench.openFile, panels.selectTab]);
-	const { referenceFile } = editor;
+	const openFile = useCallback((path: string) => { workbench.openFile(path); panels.selectTab("file"); panels.setSessionPanelOpen(true); }, [workbench.openFile, panels.selectTab, panels.setSessionPanelOpen]);
+	const referenceFile = useCallback((path: string) => {
+		const added = editor.referenceFile(path);
+		if (added) panels.dismissOverlay();
+		return added;
+	}, [editor.referenceFile, panels.dismissOverlay]);
 	const canSubmit = connected && snapshot?.canSubmit === true;
 	const canChangeSession = connected && snapshot?.canChangeSession === true;
 	const { openReport, usageLoading } = panels;
@@ -122,7 +128,7 @@ export function useGui() {
 		workbench, sessionSearch, layout, openFile, referenceFile, send, globalSend, globalQuery, panels.setPanel, host.workspaceRoot, host.workspaces, host.remoteProtocols, setError]);
 	return {
 		session: boundSession, startupError: host.startupError, navigation, panels: { ...panels, tab },
-		editor, connection, auth, config, notifications, markRead, canCopySession,
+		editor, connection, auth, config, notifications, markRead, workspaceLayout, canCopySession,
 	};
 }
 

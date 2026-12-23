@@ -2,7 +2,7 @@ import { copyFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomFillSync } from "node:crypto";
 import { createCanvas } from "@napi-rs/canvas";
-import type { Page } from "@playwright/test";
+import { openFile } from "./preview-steps.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
 
 function manyPages(count: number): Buffer {
@@ -17,16 +17,6 @@ function manyPages(count: number): Buffer {
 	const xref = output.length;
 	output += `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
 	return Buffer.from(output);
-}
-
-async function openFile(page: Page, name: string, phone: boolean) {
-	const navigation = page.locator(phone ? ".mobile-sidebar" : ".sidebar");
-	if (phone) {
-		await page.getByRole("button", { name: "菜单", exact: true }).click();
-		await navigation.locator(".workbench-pane-tabs").getByRole("button", { name: "文件", exact: true }).click();
-	}
-	await navigation.getByRole("button", { name: "刷新文件", exact: true }).click();
-	await navigation.getByRole("treeitem", { name, exact: true }).click();
 }
 
 test.describe("媒体预览", () => {

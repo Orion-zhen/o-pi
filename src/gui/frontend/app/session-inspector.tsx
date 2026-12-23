@@ -1,6 +1,8 @@
 import { SubagentTranscript } from "./subagent-transcript.tsx";
 import { useId, useRef, type Ref } from "react";
 import { Tabs } from "radix-ui";
+import { ChevronLeft } from "lucide-react";
+import { IconButton } from "@/ui/icon-button.tsx";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { fade, settle } from "@/ui/motion/transitions.ts";
 import { Fade } from "@/ui/motion/animated.tsx";
@@ -58,7 +60,7 @@ function SessionContent({ tab, session, locate }: { tab: SessionTab; session: Se
 
 export function SessionInspector({ session, panels, workspace, locate }: {
 	session: SessionView;
-	panels: Pick<ReturnType<typeof useGui>["panels"], "sessionTab" | "tab" | "selectTab" | "child" | "closeSubagent" | "sessionPanelOpen">;
+	panels: Pick<ReturnType<typeof useGui>["panels"], "sessionTab" | "tab" | "selectTab" | "child" | "closeSubagent" | "sessionPanelOpen" | "overlay" | "dismissOverlay">;
 	workspace: Pick<SidebarView, "cwd" | "setError" | "workbench" | "referenceFile">;
 	locate: (entryId: string) => void;
 }) {
@@ -78,6 +80,9 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 	}}>
 	<motion.div ref={root} className="session-tabs" {...animation} {...interaction}>
 		<div className="session-sidebar-header">
+			<AnimatePresence initial={false}>{panels.overlay && <Fade className="flex">
+				<IconButton label="收起会话信息" onClick={panels.dismissOverlay}><ChevronLeft /></IconButton>
+			</Fade>}</AnimatePresence>
 			<Tabs.List data-focus-entry aria-label="会话信息" className="session-tab-list">
 				<AnimatePresence initial={false} mode="popLayout">
 					{tabs.map(({ id, title }) => <InspectorTab key={id} id={id} title={title} active={active === id} highlightId={highlightId} disabled={offline && id !== "tree"} />)}
@@ -107,6 +112,7 @@ export function SessionInspector({ session, panels, workspace, locate }: {
 			<FilePreviewPanel cwd={workspace.cwd} setError={workspace.setError} preview={workbench.preview} referenceFile={workspace.referenceFile} close={() => {
 				workbench.closePreview();
 				selectTab(sessionTab);
+				if (panels.overlay) { panels.dismissOverlay(); return; }
 				requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>('[role="tab"][data-state="active"]')?.focus({ preventScroll: true }));
 			}} />
 			</Fade></AnimatePresence>

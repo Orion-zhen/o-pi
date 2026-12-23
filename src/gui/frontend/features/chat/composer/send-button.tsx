@@ -50,6 +50,7 @@ function bandPath(x: number, y: number, padRadius: number) {
 }
 
 export function SendButton({ mode, disabled, onActivate }: SendButtonProps) {
+	const art = useRef<SVGSVGElement>(null);
 	const controls = useDragControls();
 	const x = useMotionValue(0);
 	const y = useMotionValue(0);
@@ -102,7 +103,7 @@ export function SendButton({ mode, disabled, onActivate }: SendButtonProps) {
 	}, [controls, x, y, angle]);
 
 	return <span className="sling-button" data-dragging={dragging}>
-		<svg className="sling-art" viewBox={`${-SVG_SIZE / 2} ${-SVG_SIZE / 2} ${SVG_SIZE} ${SVG_SIZE}`} aria-hidden="true">
+		<svg ref={art} className="sling-art" viewBox={`${-SVG_SIZE / 2} ${-SVG_SIZE / 2} ${SVG_SIZE} ${SVG_SIZE}`} aria-hidden="true">
 			<motion.g style={{ opacity: tension }}>
 				<motion.path className="sling-band" d={band} style={{ strokeWidth }} />
 				<circle className="sling-well" r={wellRadius} strokeWidth={SVG_SIZE * 0.025} />
@@ -129,12 +130,11 @@ export function SendButton({ mode, disabled, onActivate }: SendButtonProps) {
 					dragTransition={{ bounceStiffness: 560, bounceDamping: 26 }}
 					style={{ x, y, scale }}
 					onPointerDown={(event) => {
-						if (!event.isPrimary || event.button !== 0) return;
+						if (!event.isPrimary || event.button !== 0 || !art.current) return;
 						dragged.current = false;
 						cancelled.current = false;
 						gestureMode.current = mode;
-						const width = event.currentTarget.getBoundingClientRect().width / scale.get();
-						setDiameter(width);
+						setDiameter(art.current.getBoundingClientRect().width);
 						setShot(null);
 					}}
 					onDragStart={() => { held.current = true; dragged.current = true; setDragging(true); }}

@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { cp, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../gui/helpers/workspace.ts";
-import { selectSettingsCategory } from "../gui/helpers/settings-steps.ts";
+import { openSettings } from "../gui/helpers/settings-steps.ts";
 
 let app: ElectronApplication | undefined;
 let port: number;
@@ -45,8 +45,7 @@ function prompt(page: Page, text: string) {
 test("默认不监听，在设置中开启后必须重启，关闭后也在重启时生效", async ({ workspace: { home, env }, page: remote }) => {
 	const desktop = await startDesktop(home, env);
 	expect(await health()).toBe(0);
-	await desktop.getByRole("button", { name: "设置", exact: true }).click();
-	await selectSettingsCategory(desktop, "桌面 Web 访问");
+	await openSettings(desktop, "桌面应用");
 	const enabled = desktop.getByRole("switch", { name: "Web 访问", exact: true });
 	await expect(enabled).not.toBeChecked();
 	await enabled.click();
@@ -65,8 +64,7 @@ test("默认不监听，在设置中开启后必须重启，关闭后也在重�
 	await expect.poll(health).toBe(200);
 	await remote.goto(url());
 	await expect(remote.getByRole("textbox", { name: "消息", exact: true })).toBeVisible();
-	await restarted.getByRole("button", { name: "设置", exact: true }).click();
-	await selectSettingsCategory(restarted, "桌面 Web 访问");
+	await openSettings(restarted, "桌面应用");
 	const restartedEnabled = restarted.getByRole("switch", { name: "Web 访问", exact: true });
 	await restartedEnabled.click();
 	await expect(restartedEnabled).not.toBeChecked();

@@ -106,7 +106,7 @@ class WorkspaceTest : WorkspaceFixture() {
         click(".mobile-sidebar [aria-label=\"说明.txt\"]")
         await("document.querySelector('.file-preview-body')?.innerText.includes('项目正文')")
         back("文件预览")
-        await("document.querySelector('.chat-workspace')?.dataset.inspector === 'closed'")
+        await("document.querySelector('.session-sidebar')?.inert === true")
         click("[aria-label=菜单]")
         click(".mobile-sidebar [aria-label=工作区]")
         val home = "[role=option][aria-label=\"${root.path}\"]"
@@ -193,6 +193,6 @@ class WorkspaceTest : WorkspaceFixture() {
         backgroundAndResume()
         previewSample()
         back("文件预览")
-        await("document.querySelector('.chat-workspace')?.dataset.inspector === 'closed'")
+        await("document.querySelector('.session-sidebar')?.inert === true")
     }
 }

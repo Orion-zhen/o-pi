@@ -8,7 +8,7 @@ import { ContextRing } from "@/ui/context-ring.tsx";
 
 type UsageProps = { snapshot: SessionFrame | ClientQueryResults["subagentTranscript"] };
 
-export function ContextUsage({ snapshot }: UsageProps) {
+export function ContextUsage({ snapshot, inMenu }: UsageProps & { inMenu?: boolean }) {
 	const main = "stats" in snapshot;
 	const percent = snapshot.context?.percent;
 	const usage = percent == null ? "待估算" : `${percent.toFixed(1)}%`;
@@ -16,7 +16,7 @@ export function ContextUsage({ snapshot }: UsageProps) {
 		<Popover>
 			<PopoverTrigger asChild>
 				<IconButton label={`上下文占用 ${usage}`} className="context-usage" size={main ? "icon" : "icon-sm"}>
-					<ContextRing className="size-5" percent={percent} />
+					<ContextRing className="size-5" percent={percent} />{inMenu && `上下文占用 ${usage}`}
 				</IconButton>
 			</PopoverTrigger>
 			<PopoverContent className="context-details" side={main ? "top" : "bottom"} align="end" sideOffset={6} collisionPadding={8} aria-label="上下文详情">

@@ -28,6 +28,8 @@ test("从会话树自定义分支总结，切换后可查看全树统计和保�
 	if (info.project.name === "phone") await page.getByRole("button", { name: "菜单", exact: true }).click();
 	await page.getByRole("button", { name: "分支任务", exact: true }).click();
 	await expect(page.locator(".message.user")).toContainText("历史问题");
+	const open = page.getByRole("button", { name: "展开会话信息" });
+	if (info.project.name === "phone") await open.click();
 	await page.getByRole("tab", { name: "会话树" }).click();
 	const row = page.locator(".tree-row").filter({ hasText: "历史问题" });
 	await row.getByRole("button", { name: "总结后切换" }).click();
@@ -36,9 +38,11 @@ test("从会话树自定义分支总结，切换后可查看全树统计和保�
 	await expect(dialog.getByRole("button", { name: "总结后切换" })).toBeDisabled();
 	await dialog.getByRole("textbox", { name: "总结要求" }).fill("只保留已验证的结论");
 	await dialog.getByRole("button", { name: "自定义总结后切换" }).click();
+	if (info.project.name === "phone") await page.getByRole("button", { name: "收起会话信息" }).click();
 	await expect(page.locator(".connection-status")).toContainText("正在总结分支");
 	await expect(page.getByRole("button", { name: "停止总结", exact: true })).toBeEnabled();
 	finish.resolve();
+	if (info.project.name === "phone") await open.click();
 	await expect(page.locator(".tree-row").filter({ hasText: "已验证的结论" })).toBeVisible();
 	expect(JSON.stringify(model.requests.at(-1)?.messages)).toContain("只保留已验证的结论");
 	await page.getByRole("tab", { name: "会话统计" }).click();

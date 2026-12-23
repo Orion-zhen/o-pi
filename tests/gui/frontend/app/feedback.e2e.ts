@@ -176,7 +176,7 @@ for (const colorScheme of ["dark", "light"] as const) test(`聊天通知恢复�
 		await expect(notices.getByRole("button", { name: "清除通知", exact: true })).toBeVisible();
 		await trigger.click();
 		await expect(trigger).toHaveAttribute("aria-expanded", "false");
-		await expect(notices.locator("[data-slot='collapsible-content']")).toHaveAttribute("aria-hidden", "true");
+		await expect(notices.locator(".collapse-content")).toHaveAttribute("aria-hidden", "true");
 		await trigger.click();
 		await expect(trigger).toHaveAttribute("aria-expanded", "true");
 		await expect(notices.locator("pre.error")).toBeVisible();

@@ -1,8 +1,8 @@
 .session-heading { display: flex; flex: 1; min-inline-size: 0; font-size: var(--text-heading); }
-.session-title-text { position: relative; display: block; min-inline-size: 0; }
-.session-title-target, .session-title-display { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-title-text { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
+.session-title-target, .session-title-display { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-title-target { opacity: 0; }
-.session-title-display { position: absolute; inset: 0; }
+.session-title-display { contain: inline-size; }
 .session-name { min-inline-size: 0; max-inline-size: 100%; padding: 0.25em 0.375em; border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; font-weight: 500; line-height: 1.5; text-align: start; }
 button.session-name, strong.session-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.session-name:hover { background: var(--accent); }
@@ -17,9 +17,9 @@ input.session-name:focus-visible { outline: 2px solid var(--ring); outline-offse
 .history-session { width: 100%; min-width: 0; gap: var(--space-2); padding: 0.75em; justify-content: flex-start; font-size: var(--text-small); font-weight: 400; color: var(--muted-foreground); }
 .history-session[aria-current="page"] { color: var(--foreground); font-weight: 500; }
 .history-session[aria-current="page"] > svg { color: var(--selected-foreground); }
-.history-session-row { --row-action-background: var(--background); }
 .history-virtual-row { padding-block-end: var(--space-1); }
-.history-session-row[data-current="true"] { --row-action-background: var(--selected); background: var(--selected); }
+.history-session-row[data-current="true"] { background: var(--selected); }
+.history-session-row > .activity-border, .history-session-row > input.session-name { grid-column: 1 / -1; }
 .history-session-row > input.session-name { font: inherit; }
 button[data-confirming="true"] { color: var(--destructive); }
 .history-session > svg { inline-size: 1em; block-size: 1em; flex-shrink: 0; }
@@ -32,7 +32,13 @@ button[data-confirming="true"] { color: var(--destructive); }
 .history-session mark { color: var(--foreground); background: var(--selected); border-radius: var(--radius-sm); }
 .history-session time { flex-shrink: 0; font-size: var(--text-caption); font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
 .history-hint { padding: var(--space-2) var(--space-3); color: var(--muted-foreground); font-size: var(--text-caption); }
-@media (any-pointer: coarse), (max-width: 767px) {
-	.history-session { min-block-size: var(--touch-target); }
-	.history-heading > button { min-inline-size: var(--touch-target); min-block-size: var(--touch-target); }
+@container workbench (inline-size < 20em) {
+	.history-session time { display: none; }
+	.history-session { padding-inline: var(--space-2); }
+}
+@media (any-pointer: coarse) {
+	.history-session { padding-block: 0.5em; }
+	.history-session-row > .row-actions { margin-block: 0; }
+	button.session-name, input.session-name { min-block-size: var(--touch-target); min-inline-size: var(--touch-target); }
+	.history-session-row > input.session-name { font-size: max(1rem, var(--text-ui)); }
 }

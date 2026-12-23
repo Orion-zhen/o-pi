@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { Toolbar } from "radix-ui";
-import { Cpu } from "lucide-react";
+import { Brain, Cpu } from "lucide-react";
 import { Rocket, Zap } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
@@ -32,10 +32,17 @@ function ParameterSelect<T extends string>({ options, value, disabled, change, c
 	</Select>;
 }
 
-function CodexSpeedControl({ speed, change, disabled }: { speed: CodexSpeed; change: (speed: CodexSpeed) => void; disabled: boolean }) {
+export function CodexSpeedControl({ speed, change, disabled, inMenu }: {
+	speed: CodexSpeed; change: (speed: CodexSpeed) => void; disabled: boolean; inMenu?: boolean;
+}) {
 	const present = useIsPresent();
 	const { text, width: textWidth } = useTextWidth();
 	const accelerated = speed !== "normal";
+	if (inMenu) return <ParameterSelect value={speed} options={CODEX_SPEEDS} change={change} disabled={disabled}>
+		<SelectTrigger aria-label={`模型速度：${speed}`}>
+			<span>模型速度：<TextMorph transition={controlShift}>{speed}</TextMorph></span>
+		</SelectTrigger>
+	</ParameterSelect>;
 	return <motion.div className="flex shrink-0 overflow-clip" inert={!present} aria-hidden={!present}
 		initial={{ width: 0, marginRight: "-0.25rem" }} animate={{ width: "auto", marginRight: "0rem" }}
 		exit={{ width: 0, marginRight: "-0.25rem" }} transition={listDepth.transition}>
@@ -63,14 +70,17 @@ export function ThinkingControl({ snapshot, change, disabled, toolbar = false }:
 	const levels = snapshot.model?.thinking.levels ?? MODEL_THINKING_LEVELS;
 	const Trigger = toolbar ? ToolbarSelectTrigger : SelectTrigger;
 	return <ParameterSelect value={snapshot.thinking} options={levels} disabled={disabled} change={change}>
-		<Trigger disabled={disabled} aria-label="思考级别">
-			<TextLoop activeIndex={MODEL_THINKING_LEVELS.indexOf(snapshot.thinking)}>{snapshot.thinking}</TextLoop>
-		</Trigger>
+		<Hint content={toolbar ? `思考级别：${snapshot.thinking}` : undefined}>
+			<Trigger disabled={disabled} aria-label="思考级别" aria-description={snapshot.thinking}>
+				<TextLoop activeIndex={MODEL_THINKING_LEVELS.indexOf(snapshot.thinking)}>{snapshot.thinking}</TextLoop>
+				{toolbar && <Brain className="parameter-icon" aria-hidden="true" />}
+			</Trigger>
+		</Hint>
 	</ParameterSelect>;
 }
 
-export function ModelControls({ snapshot, change, disabled, openManager }: {
-	snapshot: SessionFrame; disabled: boolean; openManager: () => void;
+export function ModelControls({ snapshot, change, disabled, openManager, compact }: {
+	snapshot: SessionFrame; disabled: boolean; openManager: () => void; compact: boolean;
 	change: (action: Extract<ClientAction, { action: "model" | "thinking" | "codexSpeed" }>) => void;
 }) {
 	const manageOnClose = useRef(false);
@@ -84,9 +94,9 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 	const byName = Map.groupBy(models, ({ name }) => name);
 	return (
 		<Toolbar.Root className="model-controls" aria-label="模型参数">
-			<AnimatePresence initial={false}>
+			{!compact && <AnimatePresence initial={false}>
 				{snapshot.codexSpeed !== null && <CodexSpeedControl speed={snapshot.codexSpeed} change={(speed) => change({ action: "codexSpeed", speed })} disabled={disabled} />}
-			</AnimatePresence>
+			</AnimatePresence>}
 			<Select value={current} disabled={disabled} onValueChange={(value) => {
 				if (value === manageModels) {
 					manageOnClose.current = true;
@@ -95,8 +105,9 @@ export function ModelControls({ snapshot, change, disabled, openManager }: {
 				const model = available.get(value);
 				if (model) change({ action: "model", provider: model.provider, id: model.id });
 			}}>
-				<Hint content={current || "选择模型"}><ToolbarSelectTrigger disabled={disabled} className="model-control" aria-label="模型">
+				<Hint content={current || "选择模型"}><ToolbarSelectTrigger disabled={disabled} className="model-control" aria-label="模型" aria-description={snapshot.model?.name}>
 					<TextLoop activeIndex={activeIndex}>{snapshot.model?.name ?? "选择模型"}</TextLoop>
+					<Cpu className="parameter-icon" aria-hidden="true" />
 				</ToolbarSelectTrigger></Hint>
 				<SelectContent onCloseAutoFocus={() => {
 					if (!manageOnClose.current) return;

@@ -1,4 +1,6 @@
 import { createRoot } from "react-dom/client";
+import { trackInputMode } from "@/ui/input-mode.ts";
+import { trackViewport } from "./app/viewport.ts";
 import { installGlobalDiagnostics, reportDiagnostic } from "@/diagnostics/diagnostics.ts";
 import "@/diagnostics/diagnostics.css";
 import { FocusMotion } from "@/ui/motion/focus-motion.tsx";
@@ -15,6 +17,8 @@ void import("@/app/app.tsx").then(({ App }) => {
 	applyThemeColor(DEFAULT_THEME_COLOR);
 	const root = document.getElementById("root");
 	if (!root) throw new Error("Missing application root");
+	trackInputMode();
+	trackViewport(root);
 	createRoot(root, {
 		onUncaughtError: (error, info) => { reportDiagnostic("react-root", "application", error, info.componentStack); },
 	}).render(<><App /><FocusMotion /></>);

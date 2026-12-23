@@ -37,7 +37,7 @@ function FileRow({ lists, cwd, path, file, hasActions, setError, referenceFile, 
 				<MorphIcon icon={clipboard.status === "copied" ? Check : Copy} spring="smooth" size="1em" />
 			</IconButton>
 			<ReferenceFileButton path={path} referenceFile={referenceFile} placement="row" />
-			{menu.render([{ label: "复制路径", run: copy }, { label: "引用路径", run: () => referenceFile(path) }])}
+			{menu.render(`文件操作 ${path}`, [{ label: "复制路径", run: copy }, { label: "引用路径", run: () => referenceFile(path) }])}
 		</div>}
 	</motion.div>;
 }
@@ -97,7 +97,7 @@ export const WorkspaceTree = memo(function WorkspaceTree({ workbench, openFile, 
 				<FileRow lists={lists} {...actions} path={entry.path} file={!directory} hasActions={!entry.virtual && change?.status !== "D"} hint={entry.path}
 					role="treeitem" aria-level={depth + 1} aria-posinset={row.position} aria-setsize={row.siblings} aria-expanded={directory ? open : undefined}
 					aria-selected={workbench.preview?.path === entry.path} aria-description={state} className="file-row" data-ignored={ignored} data-status={change?.status}
-					style={{ paddingInlineStart: `${0.25 + depth}em` }} {...navigation} onKeyDown={keyDown} onClick={() => directory ? toggle() : openFile(entry.path)}>
+					style={{ paddingInlineStart: `min(${0.25 + depth}em, 20%)` }} {...navigation} onKeyDown={keyDown} onClick={() => directory ? toggle() : openFile(entry.path)}>
 					<ChevronRight className="file-chevron" data-directory={directory} data-open={open} aria-hidden="true" />
 					<FileIcon name={entry.name} kind={entry.kind} open={open} /><span className="file-name">{entry.name}</span>
 					{state && <span className="sr-only">{state}</span>}

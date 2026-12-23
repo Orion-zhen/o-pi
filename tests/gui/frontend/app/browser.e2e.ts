@@ -5,7 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { createCanvas } from "@napi-rs/canvas";
-import { exerciseComposerRunning, exerciseSuggestions } from "../features/chat/composer/composer-steps.ts";
+import { exerciseComposerRunning, exerciseSuggestions, openComposerTools } from "../features/chat/composer/composer-steps.ts";
 import { prepareRichTools } from "../features/chat/tools/rich-tools-server.ts";
 import { exerciseRichTools } from "../features/chat/tools/rich-tools-steps.ts";
 import { exerciseTooltips } from "../ui/tooltip-steps.ts";
@@ -114,19 +114,29 @@ test.describe("浏览器交互", () => {
 	test("真实工具、技能命令、导出和刷新恢复", async ({ gui: { page }, workspace: { cwd } }) => {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await exerciseSuggestions(page);
-		const usage = page.getByRole("button", { name: /^上下文占用/ });
 		const details = page.getByRole("dialog", { name: "上下文详情" });
-		await usage.click();
+		const openUsage = async () => {
+			await openComposerTools(page);
+			await page.getByRole("button", { name: /^上下文占用/ }).click();
+		};
+		const closeUsage = async () => {
+			await page.keyboard.press("Escape");
+			await expect(details).toBeHidden();
+			const tools = page.getByRole("dialog", { name: "更多消息工具" });
+			if (await tools.isVisible()) await page.keyboard.press("Escape");
+			await expect(tools).toBeHidden();
+		};
+		await openUsage();
 		await expect(details).toContainText("累计 tokens");
 		await expect(details).not.toContainText("费用");
-		await page.keyboard.press("Escape");
+		await closeUsage();
 		await editor.fill("验证真实工具");
 		await editor.press("ControlOrMeta+Enter");
 		await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
 		expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("GUI tools OK\n");
-		await usage.click();
+		await openUsage();
 		await expect(details).toContainText("估算费用$0.0000");
-		await page.keyboard.press("Escape");
+		await closeUsage();
 		const process = page.getByRole("button", { name: /^本轮过程/ });
 		await expect(process).toHaveAttribute("aria-expanded", "false");
 		await process.click();

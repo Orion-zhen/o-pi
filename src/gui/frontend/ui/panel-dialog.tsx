@@ -1,10 +1,14 @@
 import { useRef, type ReactNode, type Ref } from "react";
-import { X } from "lucide-react";
+import { ChevronLeft, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Fade } from "./motion/animated.tsx";
+import { settle } from "./motion/transitions.ts";
 import { IconButton } from "./icon-button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from "./dialog.tsx";
 
-export function PanelDialog({ title, ref, children, close, restoreFocus }: {
+export function PanelDialog({ title, ref, children, back, close, restoreFocus }: {
 	title: string;
+	back?: { label: string; onClick: () => void } | undefined;
 	ref?: Ref<HTMLDivElement>;
 	children: ReactNode;
 	close: () => void;
@@ -16,6 +20,11 @@ export function PanelDialog({ title, ref, children, close, restoreFocus }: {
 			ref={ref}
 			className="panel"
 			aria-describedby={undefined}
+			onEscapeKeyDown={(event) => {
+				if (!back || event.defaultPrevented) return;
+				event.preventDefault();
+				back.onClick();
+			}}
 			onOpenAutoFocus={(event) => {
 				event.preventDefault();
 				const active = document.activeElement;
@@ -29,7 +38,10 @@ export function PanelDialog({ title, ref, children, close, restoreFocus }: {
 			}}
 		>
 			<DialogHeader className="panel-header">
-				<DialogTitle>{title}</DialogTitle>
+				<AnimatePresence initial={false} mode="popLayout">
+					{back && <Fade><IconButton {...back}><ChevronLeft /></IconButton></Fade>}
+				</AnimatePresence>
+				<DialogTitle asChild><motion.h2 layout="position" transition={settle}>{title}</motion.h2></DialogTitle>
 				<DialogClose asChild>
 					<IconButton label="关闭面板"><X /></IconButton>
 				</DialogClose>

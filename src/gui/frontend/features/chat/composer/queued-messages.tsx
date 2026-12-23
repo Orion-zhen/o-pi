@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Trash2 } from "lucide-react";
 import type { QueuedMessage } from "../../../../../harness/session/turn/input.ts";
@@ -15,8 +16,9 @@ function QueueRows({ messages, label }: { messages: readonly QueuedMessage[]; la
 	</AnimatePresence>;
 }
 
-export function QueuedMessages({ queue, clear }: { queue: SessionSnapshot["queue"]; clear: () => void }) {
-	return <Collapsible defaultOpen className="queue">
+export function QueuedMessages({ queue, compact, clear }: { queue: SessionSnapshot["queue"]; compact: boolean; clear: () => void }) {
+	const [expanded, setExpanded] = useState<boolean>();
+	return <Collapsible open={expanded ?? !compact} onOpenChange={setExpanded} className="queue">
 		<div className="queue-heading">
 			<CollapsibleTrigger>待发送消息 (<AnimatedNumber value={queue.steering.length + queue.followUp.length} />)</CollapsibleTrigger>
 			<IconButton label="清空队列" onClick={(event) => { event.preventDefault(); clear(); }}><Trash2 /></IconButton>
