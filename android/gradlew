@@ -1,0 +1,3 @@
+#!/bin/sh
+export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
+exec gradle -p "$(dirname "$0")" "$@"

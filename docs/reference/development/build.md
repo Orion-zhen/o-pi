@@ -47,6 +47,45 @@ Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scr
 - 事件：`{ kind: "delivery", value: GuiDelivery }`。沿用 GUI 的 `ack`、`observe`、`attention` 控制消息。处理完一批帧后确认最后一个帧 ID，否则发送窗口满后会暂停推送。
 - 页面离开发送 `unsubscribe`，再次订阅从完整快照开始。仅在关闭引擎时调用 `await engine.dispose()`。宿主负责关闭消息通道。
 
+### ARM64 Android 宿主
+
+`android/` 用 Kotlin 绑定未导出的 `:engine` 服务。`EngineConnection` 的 `onReady` 触发后可用 `send(json)` 发送单行 JSON。`onMessage` 和 `onError` 在主线程回调。Binder 只递交本地套接字描述符，消息以 UTF-8 换行分帧，不监听网络端口。`close()` 释放连接，重绑复用同一进程内的 Node。运行时退出时结束服务进程。
+
+服务首次启动时替换 `noBackupFilesDir/runtime` 下的脚本和资源。`HOME` 为 `noBackupFilesDir/home`，配置和工作区分别在其下的 `.pi/agent` 和 `workspace`。`TMPDIR` 指向 `cacheDir`。当前 APK 没有启动界面。
+
+使用系统 JDK、Gradle、CMake、Ninja 和 Bun。`./gradlew` 直接调用 `PATH` 中的 `gradle`，未设置 `ANDROID_HOME` 时使用 Arch Linux 的 `/opt/android-sdk`。构建选取 SDK 内已安装的最新正式版 Platform、Build Tools 和 NDK，不下载 Gradle 发行包或 SDK 组件。`compileSdk` 跟随 Platform，`targetSdk` 取其主 API 级别，手机最低 API 为 26。Gradle 从 Maven 解析最新正式版 Android Gradle 插件和 AndroidX 测试依赖。
+
+安装 [nodejs-mobile Android full](https://github.com/digidem/nodejs-mobile/releases/latest)，保留同一发行包的 `include/node` 和 `bin/arm64-v8a/libnode.so`。可用 `NODEJS_MOBILE_DIR` 指定安装根目录，否则依次查找 `/opt/nodejs-mobile-android`、`/usr/share/nodejs-mobile-android` 和 `~/.local/share/nodejs-mobile-android`。
+
+从仓库根目录构建。调试包使用仓库的 Bun 依赖生成 `engine.mjs` 和资源，不读取开发机的 `.pi`。
+
+```bash
+cd android
+./gradlew :app:assembleDebug
+apk=app/build/outputs/apk/debug/app-debug.apk
+zipalign -c -P 16 -v 4 "$apk"
+libs=$(mktemp -d)
+unzip -q "$apk" 'lib/*/*.so' -d "$libs"
+LC_ALL=C readelf -hlW "$libs"/lib/*/*.so | grep -E 'File:|AArch64|LOAD'
+rm -r "$libs"
+```
+
+确认 APK 只有 `arm64-v8a` 的 `libnode.so`、`libopi.so` 和 `libc++_shared.so`，每个 `LOAD` 段的对齐值至少为 `0x4000`。`zipalign` 检查 APK 内偏移，不代替 ELF 检查或真机验证。
+
+`probe` 使用独立包名 `dev.opi.android.probe`，仅该构建携带测试脚本和缺库测试服务。没有设备时可先编译测试包。上机前只连接一台已授权的隔离 ARM64 设备。以下命令在 `android/` 中运行：
+
+```bash
+./gradlew :app:assembleProbe :app:assembleProbeAndroidTest
+adb devices -l
+adb shell getprop ro.product.cpu.abilist
+adb shell getprop ro.build.version.sdk
+adb shell getconf PAGE_SIZE
+./gradlew :app:connectedProbeAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.opi.android.EngineServiceTest
+adb logcat -d -s opi-test:I
+```
+
+仪器测试检查跨进程中文大消息、重绑读回、私有目录、随包资源、Worker、WASM 和加载失败。`opi-test` 日志记录设备 API、页大小、架构和 Node 版本。
+
 ## 前端分块
 
 Web 和 Desktop 共用 `vite.gui.config.ts`。PDF、代码编辑器、设置、文件差异、公式和 Mermaid 保留功能级动态导入。公式引擎与字形一起加载，不为满足单块大小限制改写上游模块。
