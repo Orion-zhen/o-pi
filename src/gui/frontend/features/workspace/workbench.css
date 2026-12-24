@@ -1,13 +1,14 @@
 .sidebar-workbench, .workbench-sections, .workbench-sessions, .workspace-files, .workspace-files-content { display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; }
 .sidebar-workbench, .workbench-sections, .workspace-files-content { flex: 1; }
-.sidebar-workbench { container: workbench / size; overflow: auto; overscroll-behavior: contain; }
+.sidebar-workbench { container: workbench / size; overflow: hidden auto; overscroll-behavior: contain; }
 .mobile-sidebar .sidebar-workbench { --workbench-mode: tabs; }
 .workbench-workspace { display: flex; min-inline-size: 0; padding: var(--space-2) var(--space-3); flex-shrink: 0; }
-.workbench-sections { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, var(--session-share)) auto auto minmax(0, var(--file-share)); transition: grid-template-rows var(--motion-duration-3) var(--motion-ease); }
-.workbench-sections[data-files-open="false"] { grid-template-rows: minmax(0, 100fr) auto auto minmax(0, 0fr); }
+.workbench-sections { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(min-content, var(--session-share)) auto auto minmax(min-content, var(--file-share)); transition: grid-template-rows var(--motion-duration-3) var(--motion-ease); }
+.workbench-sections[data-files-open="false"] { grid-template-rows: minmax(min-content, 100fr) auto auto minmax(0, 0fr); }
 .workspace-files { display: contents; }
-.workbench-sessions, .workspace-files-content { overflow: auto; transition: opacity var(--motion-duration-2) var(--motion-ease), visibility var(--motion-duration-3); }
-.workbench-sessions .history-scroll { min-block-size: var(--touch-target); }
+.workbench-sessions, .workspace-files-content { transition: opacity var(--motion-duration-2) var(--motion-ease), visibility var(--motion-duration-3); }
+.workbench-sessions .history-scroll, .workspace-files-scroll { contain: size; min-block-size: var(--touch-target); }
+.workspace-files-content { overflow: clip; }
 .workspace-files[data-open="false"] .workspace-files-content { visibility: hidden; opacity: 0; }
 .workbench-session-controls { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-3); flex-shrink: 0; }
 :is(.workbench-workspace, .sidebar-brand) .workspace-select { flex: auto; justify-content: flex-start; }
@@ -36,7 +37,7 @@
 .workspace-files-heading > button { font-size: var(--text-small); }
 .file-changes-toggle { gap: var(--space-1); font-variant-numeric: tabular-nums; }
 .file-changes-toggle[aria-pressed="true"] { background: var(--selected); color: var(--selected-foreground); }
-.workspace-files-scroll { overflow: auto; flex: 1; min-block-size: var(--touch-target); overscroll-behavior: contain; padding: 0 var(--space-3) var(--space-2); }
+.workspace-files-scroll { overflow: hidden auto; flex: 1; overscroll-behavior: contain; padding: 0 var(--space-3) var(--space-2); }
 .workspace-tree, .workspace-tree ul, .workspace-changes { list-style: none; margin: 0; padding: 0; }
 .workspace-tree { outline-offset: -2px; }
 .file-entry-row { border-radius: var(--radius-sm); }
@@ -66,11 +67,11 @@
 	.workbench-pane-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: 0 var(--space-3); flex-shrink: 0; }
 	.workbench-pane-tabs > button { flex: 1; padding-inline: var(--space-2); }
 	.workbench-pane-tabs button[aria-pressed="true"] { color: var(--selected-foreground); }
-	.workbench-sections[data-pane] { grid-template-rows: minmax(0, 1fr); min-block-size: calc(3 * var(--touch-target) + var(--space-6)); }
+	.workbench-sections[data-pane] { grid-template-rows: minmax(min-content, 1fr); }
 	.workbench-sessions, .workspace-files { grid-area: 1 / 1; }
-	.workspace-files { display: flex; overflow: auto; transition: opacity var(--motion-duration-2) var(--motion-ease), visibility var(--motion-duration-3); }
+	.workspace-files { display: flex; transition: opacity var(--motion-duration-2) var(--motion-ease), visibility var(--motion-duration-3); }
 	.workbench-sections[data-pane="files"] .workbench-sessions,
-	.workbench-sections[data-pane="sessions"] .workspace-files { visibility: hidden; opacity: 0; pointer-events: none; }
+	.workbench-sections[data-pane="sessions"] .workspace-files { contain: size paint; visibility: hidden; opacity: 0; pointer-events: none; }
 	.workbench-separator { display: none; }
 	.workspace-files-heading { border-block-start: thin solid var(--divider); }
 }

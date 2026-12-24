@@ -15,7 +15,6 @@
 .web-fetch-result { margin-block: var(--space-3); min-width: 0; }
 .web-partial { margin-block: var(--space-2); padding: var(--space-2) var(--space-2); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--warning) 8%, transparent); color: var(--warning); font-size: var(--text-caption); }
 .web-preview > .disclosure-trigger { font-size: var(--text-caption); color: var(--muted-foreground); width: fit-content; }
-.web-preview-content { max-block-size: 60dvh; overflow: auto; }
 .subagent-progress { display: grid; min-inline-size: 0; margin-block: var(--space-2); }
 .subagent-task { display: grid; grid-template-columns: minmax(0, 1fr); min-block-size: var(--touch-target); padding: var(--space-3) var(--space-4); border: 1px solid var(--divider); border-radius: var(--radius-lg); background: var(--control-surface); color: var(--foreground); text-align: start; transition: background var(--motion-duration-2) var(--motion-ease), border-color var(--motion-duration-2) var(--motion-ease); }
 .subagent-task:focus-visible { outline-offset: -2px; }

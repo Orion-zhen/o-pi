@@ -37,9 +37,10 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, workspaceQ
 	navigation: ReturnType<typeof useSettingsNavigation>;
 }) {
 	useEffect(() => { void refreshGuiConfig(); }, [refreshGuiConfig]);
-	const { category, mode, visited, measure, select } = navigation;
+	const { category, mode, direction, visited, measure, select } = navigation;
 	const wide = mode === "wide";
 	const showDetail = mode === "detail";
+	const center = { animate: panelSlide.center, transition: wide ? { duration: 0 } : settle };
 	const current = wide || showDetail ? category : null;
 	const highlightId = useId();
 	const row = useRef<HTMLButtonElement>(null);
@@ -108,7 +109,7 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, workspaceQ
 		<GuiSettingsProvider document={guiConfig} send={dispatch} query={globalQuery} disabled={!connected} refresh={refreshGuiConfig}>
 		<Tabs.Root ref={measure} className="settings-shell" data-compact={!wide || undefined} orientation="vertical" value={category} onValueChange={selectTab}>
 			<motion.div className="settings-navigation" ref={list} layoutScroll inert={showDetail} aria-hidden={showDetail}
-				initial={false} animate={showDetail ? panelSlide.before : panelSlide.center} transition={showDetail ? dismiss : settle}>
+				initial={false} {...(showDetail ? { animate: panelSlide.before, transition: dismiss } : center)}>
 				<CategoryList className="settings-tabs" aria-label="设置分类">
 					{settingsGroups.map(({ title, items }) => <div className="settings-nav-group" key={title} {...(!wide && { role: "group", "aria-label": title })}>
 						<span className="settings-nav-heading">{title}</span>
@@ -129,8 +130,8 @@ export function Settings({ session, guiConfig, dispatch, globalQuery, workspaceQ
 			{settingsCategories.map(({ id, label }) => <Tabs.Content key={id} value={id} forceMount asChild
 				{...(!wide && { role: "region", "aria-labelledby": undefined, "aria-label": `设置：${label}`, tabIndex: -1 })}>
 				<motion.div className="settings-content" layoutScroll inert={current !== id} aria-hidden={current !== id}
-					initial={false} animate={current === id ? panelSlide.center : panelSlide.after} transition={current === id ? settle : dismiss}>
-					{visited.has(id) && <SettingsCategoryContext value={id}><div className="gui-settings">
+					initial={false} {...(wide || current === id ? center : { animate: panelSlide.after, transition: dismiss })}>
+					{visited.has(id) && <SettingsCategoryContext value={id}><div className="gui-settings" data-direction={current === id ? direction : 0}>
 						{!["storage", "models", "about"].includes(id) && <SettingsHeading title={label} />}
 						{content(id)}
 					</div></SettingsCategoryContext>}

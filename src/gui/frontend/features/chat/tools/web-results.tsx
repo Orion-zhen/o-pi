@@ -39,7 +39,7 @@ export function WebFetchResult({ details, content }: { details: WebFetchView; co
 		</p>
 		{details.completeness === "partial" && <p className="web-partial">仅取得部分静态内容，动态或嵌入内容可能未包含。</p>}
 		{details.preview && <Disclosure className="web-preview" summary={range.kind === "find" ? "匹配片段预览" : "页面预览"}>
-			{details.format === "markdown" ? <div className="message web-preview-content"><MarkdownText text={details.preview} /></div>
+			{details.format === "markdown" ? <div className="message"><MarkdownText text={details.preview} /></div>
 				: <CodeBlock label="网页预览" text={stripAnsi(details.preview)} language={details.format === "source" || details.format === "xml" ? "markup" : details.format} />}
 			<p className="tool-note">短预览，完整返回内容见原始数据。</p>
 		</Disclosure>}

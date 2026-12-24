@@ -9,7 +9,7 @@ export const DropdownMenuTrigger = Menu.Trigger;
 export function DropdownMenuContent({ className, sideOffset = 4, ...props }: React.ComponentProps<typeof Menu.Content>) {
 	return <Menu.Portal>
 		<Menu.Content data-slot="dropdown-menu-content" sideOffset={sideOffset} collisionPadding={8}
-			className={cn("floating-surface z-50 min-w-[min(12em,var(--radix-dropdown-menu-content-available-width))] max-w-(--radix-dropdown-menu-content-available-width) origin-(--radix-dropdown-menu-content-transform-origin) overflow-auto overscroll-contain rounded-lg border p-2 text-sm leading-normal text-popover-foreground", className)}
+			className={cn("floating-surface z-50 min-w-[min(12em,var(--radix-dropdown-menu-content-available-width))] max-w-(--radix-dropdown-menu-content-available-width) origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg border p-2 text-sm leading-normal text-popover-foreground", className)}
 			{...props} />
 	</Menu.Portal>;
 }

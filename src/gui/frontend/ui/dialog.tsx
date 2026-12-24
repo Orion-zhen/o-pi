@@ -19,7 +19,7 @@ export function DialogContent({ className, children, ...props }: React.Component
 			<motion.div {...fade} className="modal-layer">
 				<DialogPrimitive.Content asChild {...props}>
 					<motion.div data-slot="dialog-content" inert={!present} aria-hidden={!present}
-						initial={{ y: "0.5em", scale: 0.98 }} animate={{ y: "0em", scale: 1 }} exit={{ y: "0.25em", scale: 0.98 }} transition={settle}
+						initial={{ y: "1%", scale: 0.98 }} animate={{ y: "0%", scale: 1 }} exit={{ y: "0.5%", scale: 0.98 }} transition={settle}
 						className={cn("modal-content floating-surface gap-4 rounded-xl border p-6 outline-none", className)}>{children}</motion.div>
 				</DialogPrimitive.Content>
 			</motion.div>

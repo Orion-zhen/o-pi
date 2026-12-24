@@ -22,7 +22,6 @@
 .settings-save-status { color: var(--muted-foreground); font-size: var(--text-small); }
 .settings-description, .settings-warning, .settings-empty, .settings-badge, .gui-settings [role="status"], .settings-popover [role="status"] { color: var(--muted-foreground); font-size: var(--text-small); overflow-wrap: anywhere; }
 .gui-settings [role="alert"], .settings-popover [role="alert"], .settings-actions [role="alert"] { color: var(--destructive); font-size: var(--text-small); overflow-wrap: anywhere; }
-.settings-actions [role="alert"] { max-block-size: 6lh; overflow: auto; }
 .preference-row { min-inline-size: 0; inline-size: 100%; padding-block: var(--space-3); }
 .preference-row + .preference-row { border-block-start: thin solid var(--divider); }
 .preference-main { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
@@ -60,8 +59,8 @@
 .settings-tool-name { display: flex; align-items: center; gap: var(--space-1); overflow-wrap: anywhere; }
 .settings-tool-name svg { flex: none; inline-size: 1em; block-size: 1em; color: var(--muted-foreground); }
 .settings-tool-actions { display: flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; }
-.settings-tool-options { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10em), 1fr)); gap: var(--space-1) var(--space-2); padding-block-start: var(--space-2); max-block-size: 32dvh; overflow: auto; font-size: var(--text-small); }
-.settings-tool-options label { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--space-1); padding: var(--space-2); border-radius: var(--radius-sm); cursor: pointer; transition: background-color var(--motion-duration-1) var(--motion-ease); }
+.settings-tool-options { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10em), 1fr)); gap: var(--space-1) var(--space-2); padding-block-start: var(--space-2); max-block-size: 32dvh; overflow: hidden auto; font-size: var(--text-small); }
+.settings-tool-options label { display: grid; grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; align-items: center; column-gap: var(--space-1); padding: var(--space-2); border-radius: var(--radius-sm); cursor: pointer; transition: background-color var(--motion-duration-1) var(--motion-ease); }
 .settings-tool-options label:has([aria-checked="true"]) { background: color-mix(in srgb, var(--primary) 7%, transparent); }
 .settings-tool-options label:has(:disabled) { cursor: not-allowed; color: var(--muted-foreground); }
 .settings-tool-options label:not(:has(:disabled)):is(:hover, :focus-within) { background: var(--accent); }
@@ -69,15 +68,14 @@
 @media (pointer: coarse) { .settings-tool-options label { min-block-size: var(--touch-target); } }
 .settings-list-preview { flex: 1 1 8ch; min-inline-size: 8ch; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-small); }
 .settings-list-count { flex-shrink: 0; color: var(--muted-foreground); font-size: var(--text-small); white-space: nowrap; }
-.settings-list-editor textarea { field-sizing: fixed; block-size: 7lh; max-block-size: 35dvh; min-block-size: 3lh; overflow: auto; resize: none; font-family: var(--font-mono); }
+.settings-list-editor textarea { field-sizing: fixed; block-size: 7lh; max-block-size: 35dvh; min-block-size: 3lh; resize: none; font-family: var(--font-mono); }
 .settings-source { field-sizing: fixed; min-block-size: 8lh; max-block-size: 50dvh; font-family: var(--font-mono); font-size: var(--text-code); resize: vertical; }
-.settings-popover { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; max-inline-size: calc(100vw - 2em); max-block-size: var(--radix-popover-content-available-height); overflow: auto; font-size: var(--text-ui); }
+.settings-popover { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; max-inline-size: calc(100vw - 2em); font-size: var(--text-ui); }
 .settings-popover > * { flex-shrink: 0; }
 .settings-popover header p { color: var(--muted-foreground); font-size: var(--text-small); }
 @container settings-panel (width < 24em) {
 	.settings-section-body, .settings-disclosure { padding-inline: var(--space-2); }
 	.settings-number-control > .settings-number { min-inline-size: 0; }
 	.settings-tool-actions { flex-wrap: wrap; }
-	.settings-tool-options label { grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; }
 	.settings-heading-actions > [data-slot="button"] { white-space: normal; overflow-wrap: anywhere; }
 }

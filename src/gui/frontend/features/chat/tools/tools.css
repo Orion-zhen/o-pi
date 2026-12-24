@@ -18,10 +18,10 @@
 .activity-chevron { opacity: 0.5; }
 .activity-chevron.expanded { transform: rotate(90deg); }
 .activity-body { min-width: 0; margin-block: calc(var(--space-1) / 2) var(--space-3); margin-inline-start: var(--activity-rail-inset); padding-block: var(--space-1); padding-inline-start: var(--activity-rail-padding); border-inline-start: 1px solid var(--border); color: var(--foreground); }
-.activity-error { margin: 0 0 var(--space-2); margin-inline-start: calc(var(--activity-rail-inset) + var(--activity-rail-padding)); overflow-wrap: anywhere; white-space: pre-wrap; max-block-size: 20dvh; overflow: auto; font-size: var(--text-caption); }
+.activity-error { margin: 0 0 var(--space-2); margin-inline-start: calc(var(--activity-rail-inset) + var(--activity-rail-padding)); overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--text-caption); }
 .tool-parameters, .tool-raw { font-size: var(--text-caption); margin-block: var(--space-2); }
 .tool-parameters > .disclosure-trigger, .tool-raw > .disclosure-trigger { color: var(--muted-foreground); width: fit-content; }
-.tool-raw pre { max-block-size: 60dvh; overflow: auto; padding: var(--space-3); background: var(--content-surface); border-radius: var(--radius-sm); }
+.tool-raw pre { max-block-size: 60dvh; overflow: hidden auto; padding: var(--space-3); background: var(--content-surface); border-radius: var(--radius-sm); }
 .parameter-fields { display: grid; gap: var(--space-2); margin-block: var(--space-2); }
 .parameter-fields > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: var(--space-3); align-items: baseline; }
 .parameter-fields dt, .parameter-empty { color: var(--muted-foreground); overflow-wrap: anywhere; }
@@ -38,7 +38,7 @@
 .search-results { display: grid; gap: var(--space-4); margin-block: var(--space-3); }
 .search-result { min-width: 0; }
 .search-declaration { color: var(--muted-foreground); font-size: var(--text-caption); margin-top: var(--space-1); overflow-wrap: anywhere; }
-.search-lines { overflow-x: auto; white-space: pre; overflow-wrap: normal; padding: var(--space-2); border-radius: var(--radius-sm); background: var(--content-surface); }
+.search-lines { overflow: auto hidden; white-space: pre; overflow-wrap: normal; padding: var(--space-2); border-radius: var(--radius-sm); background: var(--content-surface); }
 .search-match { background: color-mix(in srgb, var(--success) 12%, transparent); }
 .line-number { display: inline-block; min-inline-size: 4ch; padding-inline-end: 1ch; text-align: right; color: var(--muted-foreground); user-select: none; opacity: 0.6; }
 .tool-note { margin-block: var(--space-2); font-size: var(--text-caption); color: var(--muted-foreground); overflow-wrap: anywhere; }

@@ -8,7 +8,7 @@
 	display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: var(--space-3);
 	padding: var(--space-3); border: thin solid var(--surface-edge); border-radius: var(--radius-lg);
 	inline-size: max-content; min-inline-size: min(19rem, var(--workspace-width-limit)); max-inline-size: var(--workspace-width-limit);
-	max-block-size: var(--radix-popover-content-available-height); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+	max-block-size: var(--radix-popover-content-available-height); overflow: hidden auto; overscroll-behavior: contain;
 }
 .workspace-select .crossfade-content { display: block; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (height < 36em) {
@@ -50,7 +50,7 @@
 .directory-browser { position: relative; flex-basis: 70%; }
 .directory-browser > :not(.directory-page) { flex-shrink: 0; }
 .directory-page { display: flex; flex-direction: column; flex: 1 1 auto; min-block-size: calc(3 * var(--touch-target) + var(--space-8)); gap: inherit; }
-.directory-list { position: relative; overflow: auto; flex: 1; }
+.directory-list { position: relative; overflow: hidden auto; flex: 1; }
 @container viewport (inline-size < 36em) {
 	.modal-layer > .directory-browser { flex-basis: 100%; }
 }

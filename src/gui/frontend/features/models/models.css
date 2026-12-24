@@ -30,7 +30,7 @@
 .panel:has(.model-manager) { max-inline-size: 76ch; block-size: 100%; }
 .panel-body:has(> .model-manager) { overflow: clip; padding: 0; background: transparent; }
 .model-manager { container-type: size; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); block-size: 100%; }
-.model-manager-content { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-4); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: var(--content-inset); background: var(--background); }
+.model-manager-content { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-4); overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: var(--content-inset); background: var(--background); }
 .current-model { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-4); background: var(--secondary); border-radius: var(--radius-lg); }
 .current-model > svg { inline-size: var(--icon-medium); block-size: var(--icon-medium); flex-shrink: 0; color: var(--muted-foreground); }
 .current-model > div:not([data-slot]) { flex: 1 1 auto; min-inline-size: 0; max-inline-size: calc(100% - var(--icon-medium) - var(--space-3)); }
@@ -41,9 +41,8 @@
 .model-manager-toolbar { display: flex; align-items: center; gap: var(--space-2); color: var(--muted-foreground); }
 .model-manager-toolbar p { flex: 1; font-size: var(--text-caption); }
 .model-manager-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-block-start: thin solid var(--divider); background: var(--control-surface); }
-.model-manager-status { flex: 1 1 auto; min-inline-size: 0; max-block-size: 40cqb; overflow: auto; overscroll-behavior: contain; }
+.model-manager-status { flex: 1 1 auto; min-inline-size: 0; max-block-size: 40cqb; overflow: hidden auto; overscroll-behavior: contain; }
 .model-manager-status .feedback-row { padding-block: 0; }
-.model-manager-status .feedback-detail-body { max-block-size: none; }
 .model-manager-footer > button { min-block-size: var(--touch-target); max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
 .model-default-summary { color: var(--muted-foreground); font-size: var(--text-caption); overflow-wrap: anywhere; }
 .model-catalog section + section { margin-block-start: var(--space-5); }

@@ -1,18 +1,21 @@
 import { useCallback, useState } from "react";
 import { resize } from "motion";
-import type { SettingsCategory } from "./navigation.ts";
+import { settingsCategories, type SettingsCategory } from "./navigation.ts";
+
+const categories = settingsCategories.map(({ id }) => id);
 
 type Mode = "wide" | "index" | "detail";
-type Navigation = { mode?: Mode; category: SettingsCategory; visited: Set<SettingsCategory> };
+type Navigation = { mode?: Mode; category: SettingsCategory; direction: number; visited: Set<SettingsCategory> };
 
 function navigate(current: Navigation, mode: Mode, category = current.category): Navigation {
 	if (current.mode === mode && current.category === category) return current;
 	const visited = mode === "index" ? current.visited : new Set(current.visited).add(category);
-	return { mode, category, visited };
+	const direction = mode === "wide" ? Math.sign(categories.indexOf(category) - categories.indexOf(current.category)) : 0;
+	return { mode, category, direction, visited };
 }
 
 export function useSettingsNavigation() {
-	const [state, setState] = useState<Navigation>({ category: "appearance", visited: new Set() });
+	const [state, setState] = useState<Navigation>({ category: "appearance", direction: 0, visited: new Set() });
 	const measure = useCallback((shell: HTMLDivElement | null) => {
 		if (!shell) return;
 		const update = () => {

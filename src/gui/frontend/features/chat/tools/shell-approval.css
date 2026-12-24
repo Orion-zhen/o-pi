@@ -1,9 +1,9 @@
 .modal-content.review-panel { --content-inset: clamp(var(--space-3), 2.5%, var(--space-4)); gap: 0; padding: 0; }
 .review-panel > [data-slot="dialog-header"] { padding: var(--space-4) var(--content-inset); flex: none; text-align: start; }
 .review-panel .dialog-title { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
-.approval-details { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; min-block-size: 0; overflow: auto; overflow-wrap: anywhere; padding: var(--space-4) var(--content-inset); background: var(--panel-base); }
+.approval-details { display: flex; flex-direction: column; gap: var(--space-3); min-inline-size: 0; min-block-size: 0; overflow: hidden auto; overflow-wrap: anywhere; padding: var(--space-4) var(--content-inset); background: var(--panel-base); }
 .approval-details > * { flex: none; }
-.review-panel .approval-details pre { max-block-size: none; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-panel .approval-details pre { max-block-size: none; overflow: visible; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-cwd, .approval-reason { font-size: var(--text-small); white-space: pre-wrap; }
 .approval-cwd, .approval-reason > strong { color: var(--muted-foreground); }
 .approval-reason { color: var(--foreground); }

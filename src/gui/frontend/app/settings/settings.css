@@ -4,7 +4,7 @@
 	flex: 1; min-inline-size: 0; min-block-size: 0; display: grid;
 	grid-template: minmax(0, 1fr) auto / clamp(11em, 22%, 30%) minmax(0, 1fr);
 }
-.settings-navigation, .settings-content, .settings-shell > .settings-actions { min-inline-size: 0; min-block-size: 0; overflow: auto; overscroll-behavior: contain; }
+.settings-navigation, .settings-content, .settings-shell > .settings-actions { min-inline-size: 0; min-block-size: 0; overflow: hidden auto; overscroll-behavior: contain; }
 .settings-navigation, .settings-shell > .settings-actions { border-inline-end: thin solid var(--divider); background: var(--control-surface); padding: var(--space-4); }
 .settings-navigation { grid-area: 1 / 1; }
 .settings-tabs { display: flex; flex-direction: column; gap: var(--space-5); }
@@ -16,9 +16,16 @@
 .settings-unsaved { color: var(--primary); }
 .settings-nav-arrow { color: var(--muted-foreground); }
 .settings-content { --settings-control-width: 40ch; --settings-form-max: 80ch; grid-area: 1 / 2 / -1; scrollbar-gutter: stable; padding: var(--content-inset); background: var(--background); }
-.settings-shell > :is(.settings-navigation, .settings-content)[inert] { display: none; transition: display var(--motion-duration-1) allow-discrete; }
+.settings-shell > :is(.settings-navigation, .settings-content)[inert] { display: none; }
+.settings-shell[data-compact] > :is(.settings-navigation, .settings-content)[inert] { transition: display var(--motion-duration-1) allow-discrete; }
 .settings-content:focus-visible { outline: thin solid var(--ring); outline-offset: calc(-1 * var(--space-1)); }
 .settings-content > .gui-settings { inline-size: 100%; max-inline-size: var(--settings-form-max); margin-inline: auto; }
+.settings-content > .gui-settings:not([data-direction="0"]) { animation: settings-enter var(--motion-duration-3) var(--motion-ease); }
+.settings-content > .gui-settings[data-direction="-1"] { --settings-enter-y: -16px; }
+@keyframes settings-enter {
+	from { opacity: 0; transform: translateY(var(--settings-enter-y, 16px)); }
+	to { opacity: 1; transform: translateY(0); }
+}
 .settings-shell > .settings-actions { grid-area: 2 / 1; max-block-size: 45cqb; }
 .settings-shell > .settings-actions .settings-action-buttons > button { flex: 1; min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
 .settings-shell[data-compact] { grid-template-columns: minmax(0, 1fr); }

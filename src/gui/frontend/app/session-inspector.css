@@ -1,14 +1,14 @@
 .session-sidebar { display: flex; min-inline-size: 0; min-block-size: 0; overflow: clip; background: var(--inspector); backdrop-filter: var(--inspector-filter); }
 .session-tabs { container-type: inline-size; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); flex: 1; min-inline-size: 0; min-block-size: 0; }
 .session-sidebar-header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-3); border-block-end: thin solid var(--divider); }
-.session-tab-list { position: relative; display: flex; flex: 1; gap: var(--space-1); min-inline-size: 0; overflow: auto hidden; scrollbar-width: thin; }
-.session-tab-list > button { flex: 1 0 auto; padding: 0.625em 0.75em; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--muted-foreground); transition: background var(--motion-duration-1) var(--motion-ease), color var(--motion-duration-1) var(--motion-ease); }
+.session-tab-list { position: relative; display: flex; flex: 1; flex-wrap: wrap; gap: var(--space-1); min-inline-size: 0; }
+.session-tab-list > button { flex: 1 1 auto; padding: 0.625em 0.75em; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--muted-foreground); transition: background var(--motion-duration-1) var(--motion-ease), color var(--motion-duration-1) var(--motion-ease); }
 .session-tab-list > button:hover { background: var(--accent); color: var(--foreground); }
 .session-tab-list > button:focus-visible { outline-offset: -2px; }
 .session-tab-list > button[data-state="active"] { background: transparent; color: var(--link); }
 .session-tab-list .animated-background { background: var(--control-surface); border-color: var(--divider); }
 .session-tab-list > button:disabled:not([aria-hidden="true"]) { opacity: 0.45; }
-.session-tab-body { grid-area: 2 / 1; min-inline-size: 0; min-block-size: 0; overflow: auto; padding: var(--space-4); overscroll-behavior: contain; transition: visibility var(--motion-duration-2); }
+.session-tab-body { grid-area: 2 / 1; min-inline-size: 0; min-block-size: 0; overflow: hidden auto; padding: var(--space-4); overscroll-behavior: contain; transition: visibility var(--motion-duration-2); }
 .session-tab-body[data-list-scroll] { scrollbar-gutter: stable; }
 .session-tab-body[data-active="false"] { visibility: hidden; }
 .session-tab-body[data-active="true"] { z-index: 1; }
@@ -18,7 +18,7 @@
 .subagent-reader-bar button { color: var(--link); }
 .subagent-reader-bar h2 { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--text-ui); font-weight: 600; }
 @media (any-pointer: coarse) { .session-tab-list > button { min-block-size: var(--touch-target); } }
-.subagent-reader-scroll { overflow: auto; overflow-anchor: none; overscroll-behavior: contain; padding: var(--space-4); }
+.subagent-reader-scroll { overflow: hidden auto; overflow-anchor: none; overscroll-behavior: contain; padding: var(--space-4); }
 .app:not([data-columns="wide"]) .session-sidebar-header { padding-block: var(--space-2); }
 @container viewport (height < 32rem) {
 	.app .session-sidebar-header { padding-block: var(--space-1); }
