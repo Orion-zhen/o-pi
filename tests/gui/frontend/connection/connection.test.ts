@@ -100,22 +100,26 @@ function androidPage() {
 	let paint = () => {};
 	vi.stubGlobal("requestAnimationFrame", (callback: () => void) => { paint = callback; return 1; });
 	vi.stubGlobal("cancelAnimationFrame", () => { paint = () => {}; });
-	function open() {
-		const status = vi.fn();
-		const connection = connectGui(status, vi.fn());
+	function handshake(serverId: string) {
 		const channel = lastChannel;
 		const receive = (message: unknown) => bridge.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ channel, message }) }));
 		receive({ kind: "ready" });
 		receive({ kind: "delivery", value: { kind: "frame", id: 1, events: [
 			{ type: "selected", session: { id: "s1", cwd: "/workspace", path: "/sessions/s1.jsonl" } },
-			{ type: "client", id: "client", serverId: "engine" },
+			{ type: "client", id: "client", serverId },
 			{ type: "snapshot", value: { ...sessionSnapshot(), sessionId: "s1", cwd: "/workspace" } },
 		] } });
 		paint();
-		expect(status).toHaveBeenLastCalledWith("connected");
-		return { connection, status, receive, channel };
+		return { receive, channel };
 	}
-	return { open, sent, network, closed, document };
+	function open() {
+		const status = vi.fn();
+		const connection = connectGui(status, vi.fn());
+		const page = handshake("engine");
+		expect(status).toHaveBeenLastCalledWith("connected");
+		return { connection, status, ...page };
+	}
+	return { open, handshake, sent, network, closed, document, channel: () => lastChannel };
 }
 
 it("Android 页面接收首帧并上报焦点，不注册浏览器通知目标", () => {
@@ -146,25 +150,30 @@ it("Android 从本机引擎读取文件列表，不访问网络", async () => {
 	} finally { connection.close(); }
 });
 
-it("Android 引擎退出后手动重连，不重发未确认操作，也不显示旧连接的文件预览", async () => {
-	const { open, sent } = androidPage();
+it("Android 后台断开后回到前台自动重连，不重发未确认操作，也不显示旧连接的文件预览", async () => {
+	const { open, handshake, sent, document, channel } = androidPage();
 	const page = open();
 	const file = { query: "previewFile", cwd: "/workspace", path: "示例.txt" } as const;
 	const preview = page.connection.query({ sessionId: null, value: file });
 	const oldId = sent.at(-1)?.id;
 	const action = page.connection.send({ sessionId: "s1", value: { action: "new" } });
+	document.visibilityState = "hidden";
 	page.receive({ kind: "disconnected", message: "引擎进程已退出" });
 	await expect(action).rejects.toThrow("可能已执行");
 	await expect(preview).rejects.toThrow("查询连接中断");
-	expect(page.status).toHaveBeenLastCalledWith("disconnected", expect.stringMatching(/引擎进程已退出.*可能已执行/));
-	page.connection.close();
-	const next = open();
+	expect(channel()).toBe(page.channel);
+	expect(page.status).toHaveBeenLastCalledWith("connecting");
+	document.visibilityState = "visible";
+	document.dispatchEvent(new Event("visibilitychange"));
+	const next = handshake("engine");
+	expect(next.channel).not.toBe(page.channel);
+	expect(page.status).toHaveBeenLastCalledWith("connected");
 	try {
 		expect(sent.filter(command => command.kind === "action")).toHaveLength(1);
-		const request = next.connection.query({ sessionId: null, value: file });
+		const request = page.connection.query({ sessionId: null, value: file });
 		const result = (text: string) => ({ path: file.path, content: { kind: "text", text }, diffs: [] });
 		page.receive({ kind: "result", id: oldId, value: result("旧正文") });
 		next.receive({ kind: "result", id: sent.at(-1)?.id, value: result("新正文") });
 		expect(await request).toEqual(result("新正文"));
-	} finally { next.connection.close(); }
+	} finally { page.connection.close(); }
 });

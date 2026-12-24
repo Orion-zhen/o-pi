@@ -103,7 +103,7 @@ export function App() {
 							)}
 							<ConnectionStatus {...statusInfo} />
 							<Toolbar.Root aria-label="会话工具" className="flex items-center gap-[inherit]">
-								{!connection.connected && <ToolbarIconButton label="重新连接" onClick={connection.reconnect}><RefreshCw /></ToolbarIconButton>}
+								{!connection.connected && !connection.reconnecting && <ToolbarIconButton label="重新连接" onClick={connection.reconnect}><RefreshCw /></ToolbarIconButton>}
 								{connection.connected && snapshot?.remoteDisconnected && <ToolbarIconButton label={`重新连接 ${protocol}`} disabled={!snapshot.canChangeSession}
 									onClick={() => void navigation.globalSend({ action: "workspace", path: snapshot.cwd }).catch(navigation.setError)}><RefreshCw /></ToolbarIconButton>}
 								{session ? <SessionActions key={`actions:${session.target.id}`} workspace={navigation} session={session} canSubmit={navigation.canSubmit}
@@ -120,7 +120,7 @@ export function App() {
 								><PanelRight /></ToolbarIconButton>
 							</Toolbar.Root>
 						</header></RegionBoundary>
-						<div className="conversation-canvas">
+						<div className="conversation-canvas" inert={connection.reconnecting}>
 						<AnimatePresence initial={false}>
 						<Feedback message={config.document?.state === "error" ? `界面配置无法加载：${config.document.message}` : ""} tone="error" variant="banner">
 							<Button variant="ghost" size="sm" onClick={() => panels.setPanel({ kind: "settings" })}>打开设置</Button>

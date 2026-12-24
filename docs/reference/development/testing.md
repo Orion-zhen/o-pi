@@ -105,7 +105,7 @@ bun android/gradlew :app:connectedWorkspaceAndroidTest
 bun run test:android
 ```
 
-`dev.opi.android.workspace` 不带联网权限。测试覆盖无模型启动、创建会话、键盘遮挡、设置、切换工作区、接收分享、拍照附件、文件预览、返回操作和引擎退出后手动重连。
+`dev.opi.android.workspace` 不带联网权限。测试覆盖无模型启动、创建会话、键盘遮挡、设置、切换工作区、接收分享、拍照附件、文件预览、返回操作和引擎退出后自动重连并恢复草稿。
 
 `test:android` 安装独立包 `dev.opi.android.conversation` 及其仪器测试包。脚本用 `adb reverse` 将手机的临时端口转发到电脑回环地址上的模拟模型服务。GUI 和引擎仍走应用内通道。重启后向工作区传入会话通知的 Intent，验证能从本地历史打开对应会话。测试关闭更新检查和模型自动重试，核对每次发送和工具调用对应的请求。脚本退出时移除本次转发并卸载本次安装的测试包及其数据。无需真实密钥，不启动前台 Activity。
 

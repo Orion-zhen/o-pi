@@ -20,12 +20,9 @@ export function useGui() {
 	const notifications = useNotifications();
 	const setError = notifications.reportError;
 	const { host, receive, views, markRead } = useHostState(notifications);
-	const { selection, activity } = host;
-	const selectedId = selection?.target.id ?? null;
-	const editor = useEditor(selection?.view, views, setError);
+	const { activity } = host;
 	const workspaceLayout = useWorkspaceLayout();
-	const panels = usePanels(selectedId);
-	const connection = useConnection(event => {
+	const link = useConnection(event => {
 		const currentId = receive(event, inspector.report);
 		auth.receive(event);
 		switch (event.type) {
@@ -46,7 +43,17 @@ export function useGui() {
 				break;
 		}
 	});
-	const { connected, global: { dispatch: globalSend, query: globalQuery }, workspace: { query: workspaceQuery } } = connection;
+	// 引擎重启会先打开手机存储。恢复目标会话前保留原界面，但不遮挡项目信任对话框。
+	const [previous, setPrevious] = useState<typeof host.selection>(null);
+	if (window.opiEngine && !link.connected && !previous && host.selection?.snapshot) setPrevious(host.selection);
+	if (previous && link.connected && host.selection?.state !== "loading") setPrevious(null);
+	const selection = host.selection?.dialogs.length ? host.selection : previous ?? host.selection;
+	const connected = link.connected && !previous;
+	const connection = { ...link, connected, reconnecting: !!window.opiEngine && !connected };
+	const { global: { dispatch: globalSend, query: globalQuery }, workspace: { query: workspaceQuery } } = connection;
+	const selectedId = selection?.target.id ?? null;
+	const editor = useEditor(selection?.view, views, setError);
+	const panels = usePanels(selectedId);
 	const { session, auth } = useSessionCommands(connection, selection, panels.closePanel);
 	const desktopCommand = useEffectEvent((command: DesktopCommand) => {
 		if (command === "settings") panels.setPanel({ kind: "settings" });

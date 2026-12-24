@@ -59,10 +59,13 @@ class WorkspaceTest : WorkspaceFixture() {
         val engine = context.getSystemService(ActivityManager::class.java).runningAppProcesses.single {
             it.uid == Process.myUid() && it.processName == "${context.packageName}:engine"
         }
+        val original = currentSession()
+        deliver(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "未发送的草稿"))
+        await("document.querySelector('.message-editor')?.value === '未发送的草稿'")
         Process.killProcess(engine.pid)
-        await("document.body.innerText.includes('引擎进程已退出')")
-        button("重新连接")
+        await("sessionStorage.getItem('opi.session') && sessionStorage.getItem('opi.session') !== $original")
         awaitReady()
+        assertEquals("\"未发送的草稿\"", js("document.querySelector('.message-editor').value"))
         preview("示例.txt", "来自手机存储。")
     }
 

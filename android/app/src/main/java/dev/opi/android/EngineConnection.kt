@@ -29,7 +29,7 @@ import java.io.InputStreamReader
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
-private const val ENGINE_EXITED = "引擎进程已退出，未完成的任务已中断"
+private const val ENGINE_EXITED = "引擎进程已退出"
 
 // 通道只接受换行结束的帧。在 readLine 把 EOF 当作行尾之前中断读取。
 private fun engineFrames(input: InputStream) = object : InputStreamReader(input, Charsets.UTF_8) {
@@ -60,7 +60,7 @@ internal class EngineConnection(
     }
 
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-        // 系统可能自动重绑。旧通道只负责报告断开，用户重连才创建新通道。
+        // 系统重绑不复用旧通道，由页面发起新连接。
         if (socket != null) return
         try {
             val (local, remote) = ParcelFileDescriptor.createSocketPair()

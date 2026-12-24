@@ -4,7 +4,7 @@ import type { GuiConnection, GuiControl } from "../../shared/protocol/connection
 import type { ClientEvent } from "../../../protocol/events.ts";
 import type { QueryRequest, ClientQueryResults } from "../../../protocol/queries.ts";
 import { GuiReceiver, WEB_SERVER_RESTARTED, type GuiDelivery, type GuiFrame } from "../../shared/protocol/sync.ts";
-import { connectEngine } from "./engine.ts";
+import { connectEngine, EngineSession } from "./engine.ts";
 import { interruptedRequest } from "./request.ts";
 import { diagnosticContext } from "@/diagnostics/diagnostics.ts";
 import { notificationDestination, NOTIFICATION_PERMISSION_CHANGED } from "./notifications.ts";
@@ -24,11 +24,11 @@ declare global {
 // 标签页内的自动和手动重连都属于同一个服务实例，刷新后重新绑定。
 let pageServerId: string | undefined;
 
-export function connectGui(onStatus: (status: ConnectionStatus, failure?: string) => void, onEvent: (event: ClientEvent) => void): GuiConnection {
+export function connectGui(onStatus: (status: ConnectionStatus, failure?: string) => void, onEvent: (event: ClientEvent) => void, session = new EngineSession()): GuiConnection {
 	let closed = false;
 	let clientId = "";
 	let selectedId = sessionStorage.getItem("opi.session");
-	const receiver = new GuiReceiver();
+	let receiver = new GuiReceiver();
 	let frame: number | undefined;
 	let pending: GuiFrame[] = [];
 	const receiveFrame = (delivery: GuiFrame) => {
@@ -79,9 +79,20 @@ export function connectGui(onStatus: (status: ConnectionStatus, failure?: string
 		destination: engine ? null : notificationDestination(),
 	} });
 	onStatus("connecting");
-	const transport = engine ? connectEngine(engine, receiveFrame, reportAttention, message => {
+	const transport = engine ? connectEngine(engine, frame => {
+		const target = session.receive(frame);
+		receiveFrame(frame);
+		if (target) void transport.post("action", { sessionId: null, value: target }).catch((error: Error) => {
+			if (!transport.open) return;
+			session.cancelRestore();
+			onEvent({ type: "feedback", tone: "error", message: error.message });
+		});
+	}, reportAttention, message => {
 		cancelFrame();
-		onStatus("disconnected", message);
+		clientId = "";
+		receiver = new GuiReceiver();
+		if (message) onStatus("disconnected", message);
+		else onStatus("connecting");
 	}) : connectWeb();
 	function control(value: GuiControl) {
 		if (transport.open) transport.control(value);

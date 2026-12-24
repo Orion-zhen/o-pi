@@ -10,7 +10,7 @@ type Location = { sessionId: string; entryId: string };
 export type ConversationContent = ReturnType<typeof useConversationContent>;
 
 function useConversationContent({ connection, session, startupError, navigation }: Gui, location: Location | undefined) {
-	const waiting = !connection.connected || connection.navigating;
+	const waiting = (!connection.connected && !connection.reconnecting) || connection.navigating;
 	const visible = waiting && session?.state === "ready" ? null : session;
 	const history = visible?.snapshot;
 	const target = location && location.sessionId === history?.sessionId ? location.entryId : undefined;
@@ -61,7 +61,7 @@ export function useConversation(gui: Gui) {
 }
 
 export function conversationStatus(gui: Gui, content: ConversationContent, protocol: string | undefined): { label: string; spinning?: boolean; summary?: SessionSnapshot["compacting"] } {
-	if (!gui.connection.connected) return { label: connectionLabels[gui.connection.status] };
+	if (!gui.connection.connected) return { label: connectionLabels[gui.connection.reconnecting ? "connecting" : gui.connection.status] };
 	if (content.state === "offline") return { label: `${protocol} 未连接` };
 	if (content.state === "ready" && content.snapshot.remoteDisconnected) return { label: `${protocol} 已断开` };
 	if (gui.session?.dialogs.length) return { label: "等待操作" };
