@@ -40,18 +40,6 @@ export interface NativeOpenFile {
 	close(): Promise<void>;
 }
 
-export interface NativeFileSystem {
-	lstat(path: string, options?: NativeOperationOptions): Promise<NativeMetadata>;
-	stat(path: string, options?: NativeOperationOptions): Promise<NativeMetadata>;
-	realpath(path: string, options?: NativeOperationOptions): Promise<string>;
-	readdir(path: string, options?: NativeOperationOptions): Promise<readonly NativeDirectoryEntry[]>;
-	readlink(path: string, options?: NativeOperationOptions): Promise<string>;
-	read(path: string, options?: NativeOperationOptions): Promise<Uint8Array>;
-	open(path: string, options?: NativeOperationOptions): Promise<NativeOpenFile>;
-	atomicReplace(path: string, bytes: Uint8Array, options: NativeAtomicReplaceOptions): Promise<void>;
-	mkdirParents(path: string, options?: NativeOperationOptions): Promise<void>;
-}
-
 export type NativeFileSystemErrorCode =
 	| "not-found"
 	| "not-directory"

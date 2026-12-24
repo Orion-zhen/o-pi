@@ -18,7 +18,7 @@ it("混合 OpenAI、Anthropic 会话保留原生协议，重载不残留模型�
 			const model = runtime.session.modelRuntime.getModel("gateway", id);
 			if (!model) throw new Error("model missing");
 			await runtime.session.setModel(model);
-			await runtime.session.prompt("test");
+			await runtime.session.prompt("test", "followUp");
 			const request = requests.at(-1);
 			expect(request?.url).toBe(id === "m"
 				? "https://gateway.example.test/v1/chat/completions" : "https://models.test/v1/messages?beta=true");
@@ -31,7 +31,7 @@ it("混合 OpenAI、Anthropic 会话保留原生协议，重载不残留模型�
 		await runtime.reload();
 		expect(runtime.session.model).toMatchObject({ provider: "gateway", id: "m" });
 		expect(runtime.session.modelRuntime.getModel("gateway", "claude")).toBeUndefined();
-		await runtime.session.prompt("reloaded");
+		await runtime.session.prompt("reloaded", "followUp");
 		expect(requests).toHaveLength(3);
 		expect(requests.at(-1)?.body).not.toHaveProperty("metadata");
 	} finally { await runtime.dispose(); }
@@ -44,7 +44,7 @@ it("Google 会话通过 pi-ai 发送配置的请求字段", async () => {
 	}), { modelId: "gemini-2.5-flash" });
 	const requests = captureModelRequests();
 	try {
-		await runtime.session.prompt("test");
+		await runtime.session.prompt("test", "followUp");
 		expect(requests).toHaveLength(1);
 		expect(requests[0]?.body).toMatchObject({ generationConfig: { temperature: 0.8 }, contents: expect.any(Array) });
 	} finally { await runtime.dispose(); }

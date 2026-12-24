@@ -5,7 +5,7 @@ export interface SystemPromptOptions {
 	visibleTools: string[];
 	toolGuidelines: string[];
 	discovery: { mcp_servers?: string; codemode?: string };
-	skills: Skill[];
+	skills: ReadonlyMap<string, Skill>;
 }
 
 export interface PreparedPrompt {

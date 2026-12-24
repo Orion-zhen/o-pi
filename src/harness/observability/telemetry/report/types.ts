@@ -33,8 +33,7 @@ export type GrepFindingCode =
 	| "frequent_empty_results"
 	| "result_limit_pressure"
 	| "related_limit_pressure"
-	| "ast_size_limit_pressure"
-	| "lsp_assistance_observed";
+	| "ast_size_limit_pressure";
 
 export interface GrepFinding {
 	code: GrepFindingCode;
@@ -47,7 +46,6 @@ export interface GrepFinding {
 export type TelemetryReport = ReturnType<typeof aggregateTelemetry>;
 export type LiveTelemetryReport = ReturnType<typeof createLiveTelemetryReport>;
 export type ToolStatistics = TelemetryReport["tools"][number];
-export type EditReport = TelemetryReport["edit"];
 
 export type CandidateRankingReport = TelemetryReport["candidate_ranking"];
 export type CandidateLevelStatistics = CandidateRankingReport["file_level"];

@@ -3,12 +3,7 @@ import { codeRegionMetadata } from "../analysis/unit-metadata.ts";
 import { compareCodeUnitNesting } from "../../../../workspace/code-index/units/declarations.ts";
 import { createTextTokenMatcher } from "../../../../workspace/code-index/source/text.ts";
 import { compactDisplayLine, firstTermFocus } from "../output/display.ts";
-import {
-	createSemanticCodeRegion,
-	type LexicalTextAnchor,
-	type RankedRegion,
-	type SemanticMainRegion,
-} from "../candidates.ts";
+import type { LexicalTextAnchor, RankedRegion, SemanticMainRegion } from "../candidates.ts";
 import type { FileToolLimits } from "../../limits.ts";
 import type { QueryPlan } from "../query-plan.ts";
 import { rankCodeRegions } from "./score.ts";
@@ -88,12 +83,13 @@ function anchoredUnitCandidates(
 			- Math.max(0, item.endLine - item.startLine);
 		result.push({
 			quality,
-			region: createSemanticCodeRegion({
+			region: {
+				queryMatch: "semantic",
 				...codeRegionMetadata(item, unitsById),
 				symbolRole: "definition",
 				signals: [highCoverage ? "lexical_high_coverage" : "lexical"],
 				displayLines,
-			}),
+			},
 		});
 	}
 	return result;
@@ -118,7 +114,8 @@ function lexicalAnchorCandidates(
 		const id = `${anchor.path}:${anchor.line}:${anchor.byteStart}:${anchor.byteEnd}:lexical`;
 		result.push({
 			quality: anchor.matchedTerms.length * 100 + (anchor.phrase ? 100 : 0),
-			region: createSemanticCodeRegion({
+			region: {
+				queryMatch: "semantic",
 				id,
 				path: anchor.path,
 				startLine: anchor.line,
@@ -128,7 +125,7 @@ function lexicalAnchorCandidates(
 				kind: "text",
 				signals: [highCoverage ? "lexical_high_coverage" : "lexical"],
 				displayLines: [anchorDisplayLine(anchor, anchor.matchedTerms.length ? anchor.matchedTerms : [targetQuery])],
-			}),
+			},
 		});
 	}
 	return result;

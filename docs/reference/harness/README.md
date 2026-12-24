@@ -20,8 +20,8 @@
 ## 会话装配
 
 1. 应用入口调用 [`initializeApplication`](../../../src/harness/runtime/initialize.ts) 初始化进程环境。交互会话由宿主选择工作区，子代理从委派任务取得工作区。
-2. 两者都调用 [`openWorkspaceSession`](../../../src/harness/runtime/open-session.ts)。它检查会话目录与执行端是否匹配，加载配置、模型和资源，从当前分支恢复消息、模型与思考等级，创建 `Agent` 和 `WorkspaceSession`。
-3. 会话[装配工具和审批](tools/README.md#注册与执行)。[`SessionBindings`](../../../src/harness/session/observers.ts) 启动 MCP 和工具服务，发现项目资源并转发事件。只有交互会话接入提醒、Discord 和 o-pet。
+2. 两者都调用 [`openWorkspaceSession`](../../../src/harness/runtime/open-session.ts)。它检查会话目录与执行端是否匹配，加载配置和模型，从当前分支恢复消息、模型与思考等级，创建 `Agent` 和 `WorkspaceSession`。
+3. 运行时通过 `start` 恢复[工具选择](tools/README.md#工具选择)，启动 MCP 和工具服务，加载会话资源。[`SessionBindings`](../../../src/harness/session/observers.ts) 转发事件。只有交互会话接入提醒、Discord 和 o-pet。
 
 ## 工作区与进程
 

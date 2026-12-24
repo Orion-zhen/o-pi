@@ -22,7 +22,8 @@ import {
 	type AccessCheckPhase,
 	type PathIdentity,
 } from "./access-policy.ts";
-import type { NativeFileSystem, NativeMetadata } from "../contracts/native.ts";
+import type { NativeMetadata } from "../contracts/native.ts";
+import type { NodeNativeFileSystem } from "../platform/node/native-filesystem.ts";
 import { isNativeError, mapNativeError } from "./native-error.ts";
 
 interface WorkspaceNamespaceOptions {
@@ -30,7 +31,7 @@ interface WorkspaceNamespaceOptions {
 	readonly blockedPaths: readonly string[];
 	readonly pathAccess?: FilesystemPathAccess;
 	readonly homeDirectory: string;
-	readonly native: NativeFileSystem;
+	readonly native: NodeNativeFileSystem;
 	readonly context: FsOperationContext;
 }
 
@@ -74,7 +75,7 @@ export async function createWorkspaceNamespace(options: WorkspaceNamespaceOption
 }
 
 class NamespacePaths implements PathOperations {
-	readonly native: NativeFileSystem;
+	readonly native: NodeNativeFileSystem;
 	readonly context: FsOperationContext;
 	readonly homeDirectory: string;
 	private readonly workspaceRoot: string;

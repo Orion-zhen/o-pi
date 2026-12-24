@@ -100,8 +100,6 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 		options: DiscoveryOptions,
 		selector: GlobSelector | undefined,
 	): Promise<FsResult<Discovery>> {
-		const visibility = await this.visibility.evaluate(root);
-		if (!visibility.ok) return visibility;
 		const identity = this.namespace.identityFor(root);
 		if (!identity.ok) return identity;
 		const relativePath = path.basename(identity.value.lexicalPath);
@@ -123,10 +121,6 @@ export class WorkspaceDiscoveryService implements DiscoveryOperations {
 		selector: GlobSelector | undefined,
 		resolve: ResolveEntry<T>,
 	): Promise<FsResult<AsyncIterable<WalkEvent<T>>>> {
-		if (selector?.staticDirectoryPrefix !== undefined) {
-			const visibility = await this.visibility.evaluate(root);
-			if (!visibility.ok) return visibility;
-		}
 		const start = await this.resolveStart(root, selector?.staticDirectoryPrefix);
 		if (!start.ok) return start;
 		if (start.value === undefined) return fsSuccess(this.singleEvent(root));

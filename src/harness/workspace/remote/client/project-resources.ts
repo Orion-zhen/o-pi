@@ -1,4 +1,5 @@
 import type { ConfigDefinition } from "../../../config/loader.ts";
+import { isStringArray } from "../../../platform/record.ts";
 import type path from "node:path";
 import type { ProjectResourceRequest } from "../protocol.ts";
 import { PROJECT_RESOURCE_MAX_BYTES, type ProjectText } from "../../resources/text.ts";
@@ -23,7 +24,7 @@ export function remoteProjectResources(session: RemoteSession, paths: typeof pat
 	}
 
 	function toolNames(value: unknown): string[] {
-		if (!Array.isArray(value) || !value.every((name): name is string => typeof name === "string")) throw new Error("Invalid remote project tool defaults");
+		if (!isStringArray(value)) throw new Error("Invalid remote project tool defaults");
 		return value;
 	}
 

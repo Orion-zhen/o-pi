@@ -1,9 +1,10 @@
 import { contentText, type ImageContent, type UserMessage } from "@earendil-works/pi-ai";
 import { executeSkillLoad, findSkill } from "../../context/skills/executor.ts";
+import { SkillLoadError } from "../../context/skills/types.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "../../models/auth/guidance.ts";
 import { expandPromptTemplate, expandTemplate, type PromptTemplate } from "../../context/templates/template.ts";
 import { processImage } from "../../platform/media/image/process.ts";
-import type { PromptImage, PromptOptions } from "../options.ts";
+import type { PromptImage, PromptMode } from "../options.ts";
 import type { WorkspaceSession } from "../workspace-session.ts";
 
 export type ResolvedPrompt = string
@@ -27,12 +28,11 @@ export class SessionInput {
 		};
 	}
 
-	stagePrompt(text: string, { images = [], streamingBehavior: mode }: PromptOptions = {}) {
+	stagePrompt(text: string, mode: PromptMode, images: PromptImage[]) {
 		const message: UserMessage = {
 			role: "user", timestamp: Date.now(), content: [{ type: "text", text }, ...images],
 		};
 		if (!this.session.isStreaming) return message;
-		if (!mode) throw new Error("Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.");
 		this[mode].set(message, { preview: { id: this.nextId++, text }, images });
 		this.session.agent[mode](message);
 		this.session.emit({ type: "queue_update" });
@@ -61,14 +61,16 @@ export class SessionInput {
 	async preparePrompt(prompt: ResolvedPrompt): Promise<string | undefined> {
 		if (typeof prompt === "string") return prompt;
 		if (prompt.kind === "template") return expandTemplate(prompt.template, prompt.args);
+		let result;
 		try {
 			const candidate = findSkill(this.session.skills, prompt.name);
-			const result = await executeSkillLoad(this.session, this.session.sessionManager, { loadedBy: "manual", candidate });
-			this.session.appendSkillContext(result);
+			result = await executeSkillLoad(this.session, this.session.sessionManager, { loadedBy: "manual", candidate });
 		} catch (error) {
-			this.session.bindings.notify(error instanceof Error ? error.message : "skill loading failed.", "error");
+			if (!(error instanceof SkillLoadError)) throw error;
+			this.session.bindings.notify(error.message, "error");
 			return;
 		}
+		this.session.appendSkillContext(result);
 		if (prompt.task) return expandPromptTemplate(prompt.task, this.session.resources.prompts);
 	}
 

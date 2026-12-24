@@ -56,7 +56,7 @@ it("脚本按注册的地址分类和生成图片，恢复会话后只计一次�
 	const runtime = await openTestSession(manager);
 	try {
 		runtime.session.modelRuntime.collection.setProvider(provider);
-		await runtime.session.prompt("保存分类分数并生成示例图片");
+		await runtime.session.prompt("保存分类分数并生成示例图片", "followUp");
 	} finally { await runtime.dispose(); }
 	expect(requests).toEqual([{ input: 1 }, [{ type: "text", text: "sample" }]].map(ctx => [base.baseUrl, "fixture-key", manager.getSessionId(), ctx]));
 	const restored = SessionManager.open(manager.getSessionFile());
@@ -70,7 +70,7 @@ it("脚本按注册的地址分类和生成图片，恢复会话后只计一次�
 	const resumed = await openTestSession(restored);
 	try {
 		expect(summarizeSessionUsage(restored.getEntries(), resumed.session.modelRuntime).usage).toMatchObject({ totalObservedTokens: 131, imageOutputTokens: 100, costUsd: 0.05 });
-		await resumed.session.prompt("读取保存的分数");
+		await resumed.session.prompt("读取保存的分数", "followUp");
 	} finally { await resumed.dispose(); }
 	expect(chat.requests.at(-1)?.messages.findLast(m => m.role === "tool")?.content).toContain("0.9");
 });

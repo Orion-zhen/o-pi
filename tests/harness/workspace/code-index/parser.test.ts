@@ -16,6 +16,7 @@ describe("code parser failure boundaries", () => {
 	});
 
 	it("用户取消向上传播，不转换为解析失败", async () => {
-		await expect(analyzeCodeFile("main.ts", text, AbortSignal.abort())).rejects.toThrow(/aborted/i);
+		const signal = AbortSignal.abort(new Error("用户取消"));
+		await expect(analyzeCodeFile("main.ts", text, signal)).rejects.toBe(signal.reason);
 	});
 });

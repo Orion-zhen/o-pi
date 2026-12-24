@@ -1,9 +1,9 @@
-import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest } from "../types.ts";
+import type { ApprovalGateConfig, ApprovalRequest, AskDecision } from "../types.ts";
 
 export interface GatePrompt {
 	id: string;
 	request: ApprovalRequest;
-	decision: Extract<ApprovalDecision, { kind: "ask" }>;
+	decision: AskDecision;
 	options: ApprovalOptions;
 	review: ApprovalGateConfig["ai_review"];
 	label?: string;

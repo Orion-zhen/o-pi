@@ -18,7 +18,7 @@ it.each(["openai-completions", "openai-responses"] as const)("%s 会话请求应
 	}));
 	const requests = captureModelRequests();
 	try {
-		await runtime.session.prompt("test");
+		await runtime.session.prompt("test", "followUp");
 		expect(requests).toHaveLength(1);
 		const request = requests[0];
 		expect(request?.headers.get("Authorization")).toBe("Bearer sk-test");
@@ -40,7 +40,7 @@ it("会话请求的模型头从存储凭据读取变量并覆盖服务头", asyn
 	}));
 	const requests = captureModelRequests();
 	try {
-		await runtime.session.prompt("test");
+		await runtime.session.prompt("test", "followUp");
 		const headers = requests[0]?.headers;
 		expect(headers?.get("Authorization")).toBe("Bearer stored");
 		expect(headers?.get("X-Tenant")).toBe("from-credential");

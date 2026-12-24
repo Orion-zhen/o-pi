@@ -25,11 +25,12 @@ it("复制分支只保留路径上条目的最终标签和对应时间", () => {
 	const end = session.appendLabelChange(second.id, "end");
 	session.appendLabelChange(third.id, "other");
 
-	session.createBranchedSession(second.id);
-	expect(session.getLabel(first.id)).toBe("start");
-	expect(session.getLabel(second.id)).toBe("end");
-	expect(session.getLabel(third.id)).toBeUndefined();
-	expect(session.getBranch().filter(entry => entry.type === "label")).toMatchObject([
+	const fork = session.fork(second.id);
+	expect(session.getLabel(third.id)).toBe("other");
+	expect(fork.getLabel(first.id)).toBe("start");
+	expect(fork.getLabel(second.id)).toBe("end");
+	expect(fork.getLabel(third.id)).toBeUndefined();
+	expect(fork.getBranch().filter(entry => entry.type === "label")).toMatchObject([
 		{ targetId: first.id, label: "start", timestamp: start.timestamp },
 		{ targetId: second.id, label: "end", timestamp: end.timestamp },
 	]);
@@ -43,10 +44,10 @@ it("复制时移除中间标签并重连子节点与压缩保留区", () => {
 	session.appendMessage(user("followup"));
 	const summary = session.appendCompaction({ summary: "summary", firstKeptEntryId: label.id, tokensBefore: 200 });
 
-	session.createBranchedSession(summary.id);
-	expect(session.getEntry(model.id)?.parentId).toBe(first.id);
-	expect(session.getEntry(summary.id)).toMatchObject({ firstKeptEntryId: model.id });
-	expect(session.buildSessionProjection().messages).toMatchObject([
+	const fork = session.fork(summary.id);
+	expect(fork.getEntry(model.id)?.parentId).toBe(first.id);
+	expect(fork.getEntry(summary.id)).toMatchObject({ firstKeptEntryId: model.id });
+	expect(fork.buildSessionProjection().messages).toMatchObject([
 		{ role: "compactionSummary", summary: "summary" }, user("followup"),
 	]);
 });

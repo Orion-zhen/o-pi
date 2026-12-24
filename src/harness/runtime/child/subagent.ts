@@ -25,7 +25,7 @@ async function runTask(task: ChildTask, approve: ParentApproval, remote: RemoteW
 	const manager = SessionManager.open(task.sessionFile, remote ? cwd : undefined, cwd);
 	const runtime = await openWorkspaceSession(manager, {
 		remote, signal, trust: new Map(task.trusted === undefined ? [] : [[cwd, task.trusted]]),
-		event: { type: "session_start", reason: "startup" }, cachedScope: undefined,
+		cachedScope: undefined,
 		mcp: { changed() {}, openUrl() {} },
 		host: { kind: "subagent", ui, parentApproval: approve, tools: task.tools, selection: task, profile: task.profile },
 		onModels(_config, error) { if (error) ui.notify(error); },
@@ -36,7 +36,7 @@ async function runTask(task: ChildTask, approve: ParentApproval, remote: RemoteW
 	pause.addEventListener("abort", requestPause, { once: true });
 	signal.addEventListener("abort", abort, { once: true });
 	try {
-		if (!pause.aborted) await session.start();
+		if (!pause.aborted) await runtime.start("startup");
 		signal.throwIfAborted();
 		if (pause.aborted) return send({ type: "paused" });
 		session.subscribe(event => {
@@ -52,7 +52,7 @@ async function runTask(task: ChildTask, approve: ParentApproval, remote: RemoteW
 			if (task.codexSpeed && task.codexSpeed !== "normal" && supportsCodexSpeed(session.model?.provider)) {
 				session.appendEntry(CODEX_SPEED_ENTRY, task.codexSpeed);
 			}
-			await session.prompt(task.task);
+			await session.prompt(task.task, "followUp");
 		}
 		await session.waitForIdle();
 		if (pause.aborted) {

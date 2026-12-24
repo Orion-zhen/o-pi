@@ -1,7 +1,7 @@
 import type { CapturedPreview } from "../types.ts";
 import type { ShellLimits } from "../runtime/config.ts";
 import { SHELL_STRUCTURED_BYTES } from "./structured.ts";
-import { decodeUtf8Prefix, takeTailBytes, trimLeadingUtf8Continuation } from "./utf8.ts";
+import { decodeUtf8Prefix, trimLeadingUtf8Continuation } from "./utf8.ts";
 
 /** 统计整个输出，内存中只保留固定大小的原始头尾窗口。 */
 export class OutputWindow {
@@ -39,9 +39,8 @@ export class OutputWindow {
 	}
 
 	liveText(): string {
-		const tail = this.recentBytes(this.tail.length);
-		const bytes = this.totalBytes <= tail.byteLength ? tail : trimLeadingUtf8Continuation(tail);
-		return takeTailBytes(decodeUtf8Prefix(bytes), this.limits.live_output_bytes);
+		const tail = this.recentBytes(Math.min(this.tail.length, this.limits.live_output_bytes + 3));
+		return decodeUtf8Prefix(this.totalBytes <= tail.length ? tail : trimLeadingUtf8Continuation(tail));
 	}
 
 	private preview(budget: number): CapturedPreview {

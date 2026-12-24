@@ -1,27 +1,26 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { CONFIG_DEFINITIONS, projectConfigPath } from "../../config/loader.ts";
-import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser";
-import { isRecord } from "../../platform/record.ts";
+import { applyEdits, modify } from "jsonc-parser";
+import { parseConfigObject } from "../../config/jsonc.ts";
 import { replaceConfigFile } from "../../config/file.ts";
 import { PROJECT_RESOURCE_MAX_BYTES, projectResourceVersion, readProjectResource } from "../../workspace/resources/text.ts";
-import { manualToolNames, toolEntries } from "./entries.ts";
-
-const emptySettings = "{}\n";
+import { isStringArray } from "../../platform/record.ts";
+import { manualToolNames } from "./entries.ts";
 
 async function readProjectSettings(root: string) {
 	const config = projectConfigPath(root, CONFIG_DEFINITIONS.tools);
-	if (!lstatSync(config, { throwIfNoEntry: false })) return { file: config, bom: "", text: emptySettings, entries: undefined, stat: undefined };
+	if (!lstatSync(config, { throwIfNoEntry: false })) return { file: config, bom: "", text: "{}\n", entries: undefined, stat: undefined };
 	const file = realpathSync.native(config);
 	const { bytes, stat } = await readProjectResource(file);
 	const original = bytes.toString("utf8");
+	const { value, syntaxErrors } = parseConfigObject(original);
+	const error = syntaxErrors[0];
+	if (error) throw new Error(`tools.jsonc: ${error.error} @${error.offset}`);
+	if (!value) throw new Error("tools.jsonc must be an object.");
+	const entries = value.default_tools;
+	if (entries !== undefined && !isStringArray(entries)) throw new Error("tools.jsonc: default_tools must be an array of strings.");
 	const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
-	const text = original.slice(bom.length) || emptySettings;
-	const errors: ParseError[] = [];
-	const settings: unknown = parse(text, errors, { allowTrailingComma: true });
-	const error = errors[0];
-	if (error) throw new Error(`tools.jsonc: ${printParseErrorCode(error.error)} @${error.offset}`);
-	if (!isRecord(settings)) throw new Error("tools.jsonc must be an object.");
-	return { file, bom, text, entries: toolEntries(settings.default_tools), stat };
+	return { file, bom, text: original.slice(bom.length), entries, stat };
 }
 
 export async function readProjectToolDefaults(root: string): Promise<string[] | undefined> {

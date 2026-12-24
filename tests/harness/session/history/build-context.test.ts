@@ -33,14 +33,14 @@ it("重开会话后分支摘要和压缩摘要各自生效，沿用所在分支�
 });
 
 it("续写 Pi 的零保留压缩会话时，只把最新摘要和新对话交给模型", () => {
-	const session = createTestSession();
-	const timestamp = session.getHeader().timestamp;
-	session.copyEntries(session.getHeader(), [
+	const source = createTestSession();
+	const { timestamp } = source.getHeader();
+	const session = SessionManager.fromEntries(source.getCwd(), { header: source.getHeader(), entries: [
 		{ type: "message", id: "question", parentId: null, timestamp, message: user("早期问题") },
 		{ type: "compaction", id: "first", parentId: "question", timestamp, summary: "早期摘要", firstKeptEntryId: "first", tokensBefore: 1000 },
 		{ type: "message", id: "followup", parentId: "first", timestamp, message: user("后续问题") },
 		{ type: "compaction", id: "second", parentId: "followup", timestamp, summary: "最新摘要", firstKeptEntryId: "second", tokensBefore: 2000 },
-	]);
+	] }, source.getSessionDir());
 	const resumed = SessionManager.open(session.getSessionFile());
 	resumed.appendMessage(user("继续"));
 	expect(resumed.buildSessionProjection().messages).toMatchObject([

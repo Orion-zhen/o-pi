@@ -47,8 +47,8 @@ it("正文速度先于宿主事件发布，跨请求独立，并随会话落盘�
 		observed.push(getAssistantPerformance(event.message));
 		partials.push(getAssistantPerformance(event.assistantMessageEvent.partial));
 	});
-	await session.prompt("first");
-	await session.prompt("second");
+	await session.prompt("first", "followUp");
+	await session.prompt("second", "followUp");
 
 	expect(observed).toHaveLength(2);
 	expect(observed[0]?.bodyTps[0]).toBeGreaterThan(0);

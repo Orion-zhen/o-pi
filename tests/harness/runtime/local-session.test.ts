@@ -92,7 +92,7 @@ it("外部配置中单个服务损坏时仍可打开历史，用其他有效服�
 	expect(session.modelRuntime.getError()).toMatch(/broken.*baseUrl/);
 	expect(session.modelRuntime.getError()).toContain("malformed");
 	expect(session.modelRuntime.getError()).not.toContain("secret-value");
-	await session.prompt("继续");
+	await session.prompt("继续", "followUp");
 	expect(JSON.stringify(server.requests[0]?.messages)).toContain("原消息");
 });
 
@@ -100,9 +100,9 @@ it("原生会话从 auth.json 解析用户密钥，并在下一轮读取轮换�
 	const store = path.join(temp.path, "agent/auth.json");
 	await writeFile(store, JSON.stringify({ fixture: { type: "api_key", key: "${TOKEN}", env: { TOKEN: "stored" } } }));
 	await open(SessionManager.create(cwd));
-	await session.prompt("first");
+	await session.prompt("first", "followUp");
 	await writeFile(store, JSON.stringify({ fixture: { type: "api_key", key: "rotated" } }));
-	await session.prompt("next");
+	await session.prompt("next", "followUp");
 	expect(authorization).toEqual(["Bearer stored", "Bearer rotated"]);
 });
 
@@ -132,7 +132,7 @@ it("选择初始模型等待凭据轮换时取消启动，不等待持锁会话�
 
 it("提交后立即等待空闲，会等到输入处理和 SDK 回复都结束", async () => {
 	await open(SessionManager.create(cwd));
-	const pending = session.prompt("hello");
+	const pending = session.prompt("hello", "followUp");
 	await session.waitForIdle();
 	expect(session.isIdle).toBe(true);
 	expect(session.getLastAssistantText()).toBe("done");
@@ -144,13 +144,13 @@ it("首条消息与排队的 follow-up 同文时，直到实际投递才从队�
 	const queues: (readonly string[])[] = [];
 	session.agent.subscribe(async event => {
 		if (event.type === "turn_start" && !queues.length) {
-			await session.prompt("same", { streamingBehavior: "followUp" });
+			await session.prompt("same", "followUp");
 		}
 		if (event.type === "message_start" && event.message.role === "user") {
 			queues.push(session.input.queue.followUp.map(item => item.text));
 		}
 	});
-	await session.prompt("same");
+	await session.prompt("same", "followUp");
 	expect(queues).toEqual([["same"], []]);
 	expect(server.requests.map(r => r.messages.filter(m => m.role === "user").length)).toEqual([1, 2]);
 });
@@ -165,11 +165,11 @@ it.each(["发送", "取回后取消"])("真实 read 执行期间排队，%s时�
 	session.agent.subscribe(async event => {
 		if (event.type === "tool_execution_start") { entered.resolve(); await release.promise; }
 	});
-	const pending = session.prompt("initial");
+	const pending = session.prompt("initial", "followUp");
 	try {
 		await entered.promise;
-		await session.prompt("later", { streamingBehavior: "followUp" });
-		await session.prompt("now", { streamingBehavior: "steer" });
+		await session.prompt("later", "followUp");
+		await session.prompt("now", "steer");
 		const queued = session.input.queue;
 		expect(queued).toMatchObject({ steering: [{ text: "now" }], followUp: [{ text: "later" }] });
 		expect(server.requests).toHaveLength(1);
@@ -199,7 +199,7 @@ async function openWarmSession(api = "openai-completions", field = "max_completi
 			compat: field === "max_tokens" ? { maxTokensField: field } : {}, promptCache: { long: 11 }, cost: { input: 5, cacheWrite: 5, cacheRead: 0.1, output: 5 } }] } } }));
 	first = { text: "answer", usage: { prompt_tokens: 1000000, completion_tokens: 1, total_tokens: 1000001 } };
 	await open(manager, "idle");
-	await session.prompt("warm this prefix");
+	await session.prompt("warm this prefix", "followUp");
 	return manager;
 }
 
@@ -212,13 +212,13 @@ it("同名模型重载后停止旧会话请求的保温", async ({ signal }) => 
 
 it("后台保温请求失败不记用量，下一次保温仍能成功", async () => {
 	const manager = await openWarmSession();
-	const stream = vi.spyOn(session.modelRuntime.collection, "streamSimple").mockImplementationOnce(() => { throw new Error("offline"); });
-	try {
-		await expect.poll(() => manager.getBranch().at(-1)?.type, { timeout: 5000 }).toBe("usage");
-		expect(stream).toHaveBeenCalledTimes(2);
-		expect(manager.getBranch().filter(entry => entry.type === "usage")).toHaveLength(1);
-		expect(session.cacheWarmingStatus.state).toBe("scheduled");
-	} finally { stream.mockRestore(); }
+	first = { disconnect: true };
+	await expect.poll(() => [server.requests.length, session.cacheWarmingStatus.state], { timeout: 5000 }).toEqual([2, "scheduled"]);
+	expect(manager.getBranch().at(-1)?.type).toBe("message");
+	await expect.poll(() => manager.getBranch().at(-1)?.type, { timeout: 5000 }).toBe("usage");
+	expect(server.requests).toHaveLength(3);
+	expect(manager.getBranch().filter(entry => entry.type === "usage")).toHaveLength(1);
+	expect(session.cacheWarmingStatus.state).toBe("scheduled");
 });
 
 it("保温用量写入失败时通知停用，不发布用量，恢复文件后主对话可继续", async () => {
@@ -242,7 +242,7 @@ it("保温用量写入失败时通知停用，不发布用量，恢复文件后�
 		await rmdir(file);
 		await rename(backup, file);
 	}
-	await session.prompt("继续");
+	await session.prompt("继续", "followUp");
 	expect(session.getLastAssistantText()).toBe("done");
 	expect(server.requests).toHaveLength(3);
 });
@@ -297,7 +297,7 @@ it("等待 MCP 工具时暂停，重开后才发出首个请求且只投递一�
 	} }));
 	const manager = SessionManager.create(cwd);
 	await open(manager);
-	const task = session.prompt("原任务");
+	const task = session.prompt("原任务", "followUp");
 	try {
 		await expect.poll(() => session.isStreaming).toBe(true);
 		session.pause();
@@ -317,7 +317,7 @@ it("继续时首个请求使用暂停期间切换的工具及对应指令", asyn
 	session.loadout.setActiveToolsByName(["read"]);
 	first = { tool: "read", args: { path: "source" } };
 	const unsubscribe = session.subscribe(event => { if (event.type === "tool_execution_end") session.pause(); });
-	await session.prompt("原任务");
+	await session.prompt("原任务", "followUp");
 	unsubscribe();
 	session.selection.set("codemode", true);
 	await session.resume();
@@ -330,7 +330,7 @@ it("生成最终回答时暂停，等回答完成后不再提供继续", async (
 	await open(SessionManager.create(cwd));
 	first = { text: "", chunks: ["第一段", "第二段"], intervalMs: 80 };
 	session.subscribe(event => { if (event.type === "message_update") session.pause(); });
-	await session.prompt("原任务");
+	await session.prompt("原任务", "followUp");
 	expect(session.getLastAssistantText()).toBe("第一段第二段");
 	expect(session.canResume).toBe(false);
 	expect(server.requests).toHaveLength(1);
@@ -342,14 +342,14 @@ it.each(["继续", "改发消息"])("生成工具调用时暂停，重开后%s�
 	session.loadout.setActiveToolsByName(["read"]);
 	first = { tool: "read", args: { path: "source" }, thinking: "准备读取" };
 	session.subscribe(event => { if (event.type === "message_update") session.pause(); });
-	await session.prompt("原任务");
+	await session.prompt("原任务", "followUp");
 	expect(server.requests).toHaveLength(1);
 	await close();
 	await writeFile(path.join(cwd, "source"), "updated-while-paused");
 	await attach(SessionManager.open(manager.getSessionFile()));
 	expect(session.canResume).toBe(true);
 	if (action === "继续") await session.resume();
-	else await session.prompt("新任务");
+	else await session.prompt("新任务", "followUp");
 	expect(session.canResume).toBe(false);
 	expect(server.requests).toHaveLength(2);
 	const messages = server.requests[1]?.messages ?? [];
@@ -365,7 +365,7 @@ it("继续时保留用户在模型请求期间执行的 Bash 输出", async ({ s
 	session.loadout.setActiveToolsByName(["read"]);
 	const release = Promise.withResolvers<ModelResponse>();
 	first = release.promise;
-	const running = session.prompt("原任务");
+	const running = session.prompt("原任务", "followUp");
 	try {
 		await expect.poll(() => server.requests.length).toBe(1);
 		await session.bash.executeBash("echo shell-note", false, signal);
@@ -388,7 +388,7 @@ it("本批工具全部执行后暂停，重开只继续模型推理", async () =
 	await writeFile(file, "first-read");
 	first = { tool: "read", args: { path: "source" } };
 	session.subscribe(event => { if (event.type === "tool_execution_end") session.pause(); });
-	await session.prompt("读取文件");
+	await session.prompt("读取文件", "followUp");
 	await close();
 	await writeFile(file, "second-read");
 	await attach(SessionManager.open(manager.getSessionFile()));
@@ -406,10 +406,10 @@ it.each([false, true])("重开后继续 edit 沿用暂停前读取的文件版�
 	await open(manager);
 	session.loadout.setActiveToolsByName(["read", "edit"]);
 	first = { tool: "read", args: { path: "source" } };
-	await session.prompt("先读");
+	await session.prompt("先读", "followUp");
 	first = { tool: "edit", args: { path: "source", edits: [{ old: "original", new: "changed" }] } };
 	session.subscribe(event => { if (event.type === "message_update") session.pause(); });
-	await session.prompt("再改");
+	await session.prompt("再改", "followUp");
 	await close();
 	if (changed) await writeFile(file, "original text with external changes");
 	await attach(SessionManager.open(manager.getSessionFile()));
@@ -428,7 +428,7 @@ it("取消后等待 agent_end 的订阅者结算再关闭，重开只读到已�
 		if (event.type === "message_update") streaming.resolve(await session.readSystemPrompt());
 		if (event.type === "agent_end") { ended.resolve(); await release.promise; }
 	});
-	const prompt = session.prompt("cancel");
+	const prompt = session.prompt("cancel", "followUp");
 	expect(await streaming.promise).toContain("Workspace:");
 	let closed = false;
 	const closing = close().then(() => { closed = true; });
@@ -466,7 +466,7 @@ it.each([true, false])("信任=%s 时按作用域读取指令和技能，项目�
 	const ask = vi.fn(async () => trusted ? "仅本次信任" : "仅本次不信任");
 	await attach(SessionManager.create(cwd), signal, ask);
 	const preview = await session.readSystemPrompt();
-	await session.prompt("check resource scope");
+	await session.prompt("check resource scope", "followUp");
 	expect(ask).toHaveBeenCalledOnce();
 	expect(server.requests[0]?.model).toBe(trusted ? "flat" : "patch");
 	expect(server.requests[0]?.messages[0]?.content).toBe(preview);
@@ -488,7 +488,7 @@ it.skipIf(process.platform === "win32")("脚本并发提交的 Bash 按序执行
 			tools.bash({ command: "cat result" }),
 		]);
 		text(write.exit_code + ":" + read.output);` } };
-	await session.prompt("执行命令并读取结果");
+	await session.prompt("执行命令并读取结果", "followUp");
 	expect(server.requests[1]?.messages.findLast(m => m.role === "tool")?.content).toContain("7:ready");
 	expect(session.messages.find(message => message.role === "toolResult")).toMatchObject({
 		nestedCalls: { complete: true, calls: [

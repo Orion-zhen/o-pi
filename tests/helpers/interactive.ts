@@ -4,7 +4,7 @@ import { SessionApprovalStore } from "../../src/harness/tools/approval/rules/sto
 
 export function openInteractiveSessionForTest(cwd: string, overrides: Partial<InteractionHandlers> = {}) {
 	return InteractiveSession.open(SessionManager.create(cwd), {
-		event: { type: "session_start", reason: "startup" },
+		reason: "startup",
 		lifetime: new InteractionLifetime(() => {}), target: undefined, trust: new Map(), approvalStore: new SessionApprovalStore(),
 	}, {
 		ui: { notify() {}, async select() { return undefined; }, async input() { return undefined; } },

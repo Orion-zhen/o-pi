@@ -80,7 +80,7 @@ it("查询可用的 PowerShell 时，列表中的命令名仍参与策略匹配"
 	await setShellFacts({
 		lookup: { action: "ask", reason: "确认命令查询", commands: { legacy: { command: ["Get-Command", "powershell"] } } },
 	});
-	expect(await decide(query)).toMatchObject({ kind: "ask", reason: "确认命令查询" });
+	expect(await decide(query)).toMatchObject({ kind: "ask", items: [{ reason: "确认命令查询" }] });
 });
 
 it("进程属性列表按静态字段匹配策略，不依赖运行时的 CPU 值", async () => {
@@ -144,7 +144,7 @@ it("管道中完整的确定匹配优先，可能匹配仍须保持阶段顺序"
 	});
 	const maybe = "Show-Report $column", exact = "Show-Report Private", save = "Save-Report";
 	expect(await decide(`${maybe} | ${save} | ${exact} | ${save}`)).toMatchObject({ kind: "deny", rule_name: "export" });
-	expect(await decide(`${maybe} | ${save} | ${exact}`)).toMatchObject({ kind: "ask", reason: expect.stringContaining("保护私有列") });
+	expect(await decide(`${maybe} | ${save} | ${exact}`)).toMatchObject({ kind: "ask", items: [{ reason: expect.stringContaining("保护私有列") }] });
 	expect((await decide(`${save} | ${maybe}`)).kind).toBe("allow");
 });
 

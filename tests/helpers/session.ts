@@ -9,7 +9,7 @@ export async function openTestSession(manager: SessionManager, {
 }: { kind?: "interactive" | "subagent"; signal?: AbortSignal; select?: () => Promise<string> } = {}) {
 	const ui = { notify() {}, select, async input() { return undefined; } };
 	const runtime = await openWorkspaceSession(manager, {
-		event: { type: "session_start", reason: "startup" }, signal,
+		signal,
 		remote: undefined, cachedScope: undefined,
 		trust: new Map(), onModels(_config, error) { if (error) throw new Error(error); },
 		mcp: { changed() {}, openUrl() {} },
@@ -17,7 +17,7 @@ export async function openTestSession(manager: SessionManager, {
 			kind, ui, title: { changed() {} }, resourceWarnings() {}, attention() {},
 			approval: async () => ({ kind: "denied" }), store: new SessionApprovalStore(), observeSubagent() { return { event() {}, close() {} }; } },
 	});
-	try { await runtime.session.start(); }
+	try { await runtime.start("startup"); }
 	catch (err) { await runtime.dispose(); throw err; }
 	return runtime;
 }

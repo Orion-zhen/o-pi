@@ -2,8 +2,8 @@ import ignore from "ignore";
 
 import type { FsOperationContext } from "../../contracts/result.ts";
 import type { IgnoreConfig } from "../../contracts/visibility.ts";
-import type { NativeFileSystem } from "../../contracts/native.ts";
 import { skipNativeIoError } from "../../kernel/native-error.ts";
+import type { NodeNativeFileSystem } from "../../platform/node/native-filesystem.ts";
 import type { CompiledVisibilityRuleSet, MatchedIgnoreRule, VisibilityRuleFile } from "./model.ts";
 
 const BUILTIN_RULES: Readonly<Record<IgnoreConfig["builtinProfile"], readonly string[]>> = {
@@ -18,7 +18,7 @@ export function compileBaseVisibilityRules(config: IgnoreConfig, caseInsensitive
 }
 
 export async function compileVisibilityRuleFiles(
-	native: NativeFileSystem, files: readonly VisibilityRuleFile[], caseInsensitive: boolean, context: FsOperationContext,
+	native: NodeNativeFileSystem, files: readonly VisibilityRuleFile[], caseInsensitive: boolean, context: FsOperationContext,
 ): Promise<CompiledVisibilityRuleSet[]> {
 	const sets: CompiledVisibilityRuleSet[] = [];
 	for (const file of files) {

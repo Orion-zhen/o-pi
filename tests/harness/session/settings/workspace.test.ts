@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../src/harness/config/loader.ts";
 import type { SessionPreferences } from "../../../../src/harness/session/settings/types.ts";
-import { initialToolNames } from "../../../../src/harness/tools/defaults/config.ts";
+import { localToolEntries } from "../../../../src/harness/tools/defaults/config.ts";
 import { openSettings } from "./fixture.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
@@ -123,6 +123,6 @@ it("项目可覆盖全局空工具列表，但不能关闭用户提醒", async (
 	await writeConfigs(agent, { tools: { default_tools: [] }, notices: { approval: { enabled: true } } });
 	await writeConfigs(join(temp.path, ".pi"), { tools: { default_tools: ["codemode"] }, notices: { approval: { enabled: false } } });
 	const settings = await openSettings(temp.path);
-	expect(initialToolNames(settings.tools, false).filter(name => name !== "tool_search")).toEqual(["codemode"]);
+	expect(localToolEntries(settings.tools)).toEqual(["codemode"]);
 	expect(settings.notices.approval.enabled).toBe(true);
 });

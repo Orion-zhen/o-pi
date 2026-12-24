@@ -4,7 +4,7 @@ import { ModelServices } from "./model-catalog.ts";
 import { setCodexSpeed } from "../../harness/models/codex-speed/state.ts";
 import { serializeSessionBranch } from "../../harness/session/history/export.ts";
 import type { AppHost } from "../app-host.ts";
-import type { SessionStartEvent } from "../../harness/session/events.ts";
+import type { SessionStartReason } from "../../harness/session/events.ts";
 import type { SessionManager } from "../../harness/session/history/manager.ts";
 import type { SessionHost } from "../../harness/session/options.ts";
 import type { WorkspaceSession } from "../../harness/session/workspace-session.ts";
@@ -53,7 +53,7 @@ export class InteractionLifetime {
 }
 
 interface InteractiveOptions {
-	event: SessionStartEvent;
+	reason: SessionStartReason;
 	trust: Map<string, boolean>;
 	approvalStore: SessionApprovalStore;
 	lifetime: InteractionLifetime;
@@ -93,7 +93,7 @@ export class InteractiveSession {
 	}
 
 	static async open(manager: SessionManager, options: InteractiveOptions, handlers: InteractionHandlers) {
-		const { lifetime, event, trust, cachedScope, target } = options;
+		const { lifetime, reason, trust, cachedScope, target } = options;
 		const { signal } = lifetime;
 		const { ui, auth } = handlers;
 		let remote: RemoteWorkspace | undefined;
@@ -103,7 +103,7 @@ export class InteractiveSession {
 			const modelServices = new ModelServices();
 			if (remote && remote.root !== target?.path) throw new Error("远程工作区路径已变化，请重新连接。");
 			runtime = await openWorkspaceSession(manager, {
-				remote, signal, event, trust, cachedScope,
+				remote, signal, trust, cachedScope,
 				host: { ...handlers, kind: "interactive", store: options.approvalStore },
 				mcp: {
 					changed: handlers.changed,
@@ -118,7 +118,7 @@ export class InteractiveSession {
 			const active = new InteractiveSession(runtime, remote, handlers, lifetime, modelServices, cachedScope);
 			await active.input.load();
 			signal.throwIfAborted();
-			await runtime.session.start();
+			await runtime.start(reason);
 			signal.throwIfAborted();
 			return active;
 		} catch (error) {

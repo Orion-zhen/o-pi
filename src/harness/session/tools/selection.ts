@@ -33,35 +33,34 @@ export class SessionSelection {
 		return this.session.settingsManager.tools.defaults.default_tools;
 	}
 
-	bind(names: string[]) {
-		this.restoreNames(this.assigned ?? names);
-	}
-
 	namesForReload() { return [...this.session.loadout.getActiveToolNames(), ...this.pendingMcp]; }
 
 	async initialize(previous?: string[]) {
-		if (this.assigned) return;
-		const { session } = this;
+		if (this.host.kind === "subagent") return this.session.loadout.restore(this.host.tools);
+		const { settingsManager, sessionManager } = this.session;
 		this.defaults = await this.workspace.loadDefaults({
-			base: this.baseTools, settings: session.settingsManager.tools,
-			ctx: { isProjectTrusted: () => session.settingsManager.isProjectTrusted(), ui: this.host.ui },
+			settings: settingsManager.tools, trusted: settingsManager.isProjectTrusted(), ui: this.host.ui,
 		});
-		this.restoreNames(previous ?? this.branchNames(session.sessionManager.getBranch(), this.baseTools));
+		if (previous) return this.restoreNames(previous);
+		const defaults = this.defaultNames(this.baseTools);
+		// 首次声明沿用本地配置或远端随包预设的顺序，分支决定启用哪些工具。
+		const order = this.defaults.scope === "user" ? defaults : this.baseTools;
+		this.restoreNames(branchToolSelection(sessionManager.getBranch()) ?? defaults, order);
 	}
 
 	restore(branch: readonly SessionEntry[]) {
 		this.session.mcp.restore(branch);
-		this.restoreNames(this.branchNames(branch, this.session.loadout.getActiveToolNames()));
+		this.restoreNames(branchToolSelection(branch) ?? this.defaultNames(this.session.loadout.getActiveToolNames()));
 	}
 
-	private branchNames(branch: readonly SessionEntry[], base: string[]) {
-		return branchToolSelection(branch) ?? resolveToolDefaults(base, this.defaults?.entries).filter(name => !isMcpToolName(name));
+	private defaultNames(base: string[]) {
+		return resolveToolDefaults(base, this.defaults?.entries).filter(name => !isMcpToolName(name));
 	}
 
-	private restoreNames(names: string[]) {
+	private restoreNames(names: string[], order?: string[]) {
 		this.restored = new Set(names);
 		this.pendingMcp = new Set(names.filter(name => isMcpToolName(name) && !this.session.mcp.catalog.has(name)));
-		this.session.loadout.restore([...names, ...this.directMcp()]);
+		this.session.loadout.restore([...names, ...this.directMcp()], order);
 	}
 
 	private *directMcp() {
@@ -123,7 +122,7 @@ export class SessionSelection {
 		const { defaults } = this;
 		if (!defaults?.save) return null;
 		const entries = defaults.scope === "project" ? defaults.entries : this.session.settingsManager.tools.user.default_tools;
-		const expected = new Set((entries ?? defaults.base).filter(name => !isMcpToolName(name)));
+		const expected = new Set((entries ?? this.baseTools).filter(name => !isMcpToolName(name)));
 		if (defaults.scope === "project" || !entries) return editable.some(tool => tool.enabled !== expected.has(tool.name));
 		expected.delete("tool_search");
 		const current = editable.filter(tool => tool.enabled);

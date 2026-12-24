@@ -63,7 +63,7 @@ describe("原生会话集成", () => {
 	async function call(host: TestSession, response: ModelResponse) {
 		let next: ModelResponse | undefined = response;
 		reply = () => { const result = next ?? { text: "done" }; next = undefined; return result; };
-		await host.session.prompt("执行文件操作");
+		await host.session.prompt("执行文件操作", "followUp");
 		const result = host.session.messages.findLast((message) => message.role === "toolResult");
 		if (result?.role !== "toolResult") throw new Error("缺少工具结果");
 		return result;
@@ -176,7 +176,7 @@ describe("原生会话集成", () => {
 		expect(host.session.model?.inputLimits).toEqual({ images: { resize: { maxWidth: 2300, maxHeight: 2300 } } });
 		host.session.settingsManager.session.save([[["images", "auto_resize"], autoResize]]);
 		const image = { type: "image", data: bytes.toString("base64"), mimeType: "image/png" } as const;
-		await host.session.prompt("Read image", { images: [image] });
+		await host.session.prompt("Read image", "followUp", [image]);
 		const images = host.session.messages.flatMap((message) =>
 			(message.role === "user" || message.role === "toolResult") && Array.isArray(message.content) ? message.content.filter((block): block is ImageContent => block.type === "image") : []);
 		expect(images).toHaveLength(2);
@@ -188,7 +188,7 @@ describe("原生会话集成", () => {
 		const small = host.session.modelRuntime.getModel("sdk-fixture", "small");
 		if (!small) throw new Error("small model missing");
 		await host.session.setModel(small);
-		await host.session.prompt("Next image", { images: [image] });
+		await host.session.prompt("Next image", "followUp", [image]);
 		const next = host.session.messages.findLast((message) => message.role === "user");
 		if (!next || !Array.isArray(next.content)) throw new Error("attachment missing");
 		const attachment = next.content.find((block): block is ImageContent => block.type === "image");
@@ -225,10 +225,10 @@ describe("原生会话集成", () => {
 		const data = createCanvas(256, 128).toBuffer("image/png").toString("base64");
 		session.agent.subscribe(async event => {
 			if (event.type !== "agent_start") return;
-			await session.prompt("follow-up", { streamingBehavior: "followUp", images: [{ type: "image", data, mimeType: "image/png" }] });
+			await session.prompt("follow-up", "followUp", [{ type: "image", data, mimeType: "image/png" }]);
 			await session.setModel(small);
 		});
-		await session.prompt("initial");
+		await session.prompt("initial", "followUp");
 		const entry = session.sessionManager.getBranch().findLast(e => e.type === "message" && e.message.role === "user");
 		if (entry?.type !== "message" || entry.message.role !== "user" || !Array.isArray(entry.message.content)) throw new Error("缺少排队消息");
 		const image = entry.message.content.find(block => block.type === "image");
@@ -247,7 +247,7 @@ describe("原生会话集成", () => {
 		} }));
 		const host = await createRuntime();
 		host.session.settingsManager.session.save([[["images", "auto_resize"], autoResize]]);
-		await host.session.prompt("Read image");
+		await host.session.prompt("Read image", "followUp");
 		const result = host.session.messages.find((message) => message.role === "toolResult" && message.toolName === "read");
 		if (!result || result.role !== "toolResult") throw new Error("缺少 read 结果");
 		const image = result.content.find((block) => block.type === "image");
@@ -279,13 +279,13 @@ describe("原生会话集成", () => {
 		await writeConfigs(agentDir, { session: { compaction: { enabled: true, reserve_tokens: 16000, keep_recent_tokens: 1 } } });
 		const { session } = await createRuntime();
 		reply = () => ({ text: "已检查", usage: { prompt_tokens: 111990, completion_tokens: 10, total_tokens: 112000 } });
-		await session.prompt("检查文件");
+		await session.prompt("检查文件", "followUp");
 		expect(server.requests).toHaveLength(1);
 		await session.bash.executeBash("echo latest-shell-output", false, signal);
 		const tokens = session.recovery.getContextUsage()?.tokens;
 		expect(tokens).toBeGreaterThan(112000);
 		reply = request => ({ text: request.tools ? "完成" : "文件检查摘要" });
-		await session.prompt("继续");
+		await session.prompt("继续", "followUp");
 		expect(session.sessionManager.getBranch().find(entry => entry.type === "compaction")).toMatchObject({ tokensBefore: tokens });
 		const last = JSON.stringify(server.requests.at(-1)?.messages);
 		expect(last).toContain("文件检查摘要");
@@ -298,14 +298,14 @@ describe("原生会话集成", () => {
 		session.loadout.setActiveToolsByName(["read"]);
 		reply = async request => {
 			if (!request.tools) {
-				if (!paused) await session.prompt("压缩期间补充要求", { streamingBehavior: "steer" });
+				if (!paused) await session.prompt("压缩期间补充要求", "steer");
 				return { text: "压缩后的任务摘要" };
 			}
 			if (request.messages.some(m => m.role === "tool")) return { text: "完成" };
 			return { tool: "read", args: { path: "input.txt" }, usage: { prompt_tokens: 120000, completion_tokens: 10, total_tokens: 120010 } };
 		};
 		if (paused) session.subscribe(event => { if (event.type === "message_update" && server.requests.length === 1) session.pause(); });
-		await session.prompt("执行任务");
+		await session.prompt("执行任务", "followUp");
 		if (paused) {
 			expect(server.requests).toHaveLength(1);
 			await session.resume();
@@ -328,7 +328,7 @@ describe("原生会话集成", () => {
 			if (event.type === "tool_execution_end") completed.push(event.toolName);
 		});
 		try {
-			await host.session.prompt("Read input and write output");
+			await host.session.prompt("Read input and write output", "followUp");
 		} finally {
 			unsubscribe();
 		}

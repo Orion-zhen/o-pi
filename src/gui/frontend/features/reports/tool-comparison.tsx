@@ -1,9 +1,11 @@
-import type { NumericSummary, RateSummary, ToolStatistics } from "../../../../harness/observability/telemetry/report/types.ts";
+import type { LiveTelemetryReport, NumericSummary, RateSummary } from "../../../../harness/observability/telemetry/report/types.ts";
 import { useState } from "react";
 import { MetricPicker, Ranking } from "./charts.tsx";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { changingText, duration, Facts, Group, number, percent, ReportData } from "./shared.tsx";
+
+type ToolStatistics = LiveTelemetryReport["report"]["tools"][number];
 
 export const ratePercent = (rate: RateSummary) => rate.value === undefined ? undefined : rate.value * 100;
 export const rateText = (rate: RateSummary) => rate.samples ? `${percent(ratePercent(rate))} · ${number(rate.numerator)} / ${number(rate.samples)}` : "暂无样本";

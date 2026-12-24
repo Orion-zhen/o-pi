@@ -3,7 +3,9 @@ import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { localSkill } from "../skills/frontmatter.ts";
 import { parseFrontmatter } from "../../workspace/resources/frontmatter.ts";
-import type { Skill } from "../skills/types.ts";
+import type { IndexedSkill } from "../skills/types.ts";
+import { localSource } from "../skills/loader.ts";
+import { userPromptPaths } from "../templates/discovery.ts";
 import { fileSource, type SourceInfo, type ResourceDiagnostic } from "../../workspace/resources/source.ts";
 import { promptTemplate, type PromptTemplate } from "../templates/template.ts";
 import { getPathComparisonKey, pathsEqual } from "../../platform/storage/agent-paths.ts";
@@ -22,14 +24,26 @@ interface ResourceScope {
 
 /** 只收集 Markdown。每个名称保留优先级最高的文件，不把远端会话存储目录当作项目。 */
 export class WorkspaceResources {
-	readonly skills = new Map<string, Skill>();
+	private readonly localSkills = new Map<string, IndexedSkill>();
+	private withRemote: ReadonlyMap<string, IndexedSkill> | undefined;
 	readonly prompts = new Map<string, PromptTemplate>();
 	readonly diagnostics: ResourceDiagnostic[] = [];
 	private seen: Record<Group, Set<string>> = { skills: new Set(), prompts: new Set() };
 
 	private conflicts = new Map<string, { active: string; ignored: string[] }>();
 
-	conflict(group: Group, name: string, active: string, ignored: string) {
+	skills(trusted: boolean): ReadonlyMap<string, IndexedSkill> {
+		return trusted && this.withRemote ? this.withRemote : this.localSkills;
+	}
+
+	setRemoteSkills(skills: Iterable<IndexedSkill>) {
+		const index = new Map<string, IndexedSkill>();
+		for (const skill of skills) this.keep("skills", index, skill);
+		for (const skill of this.localSkills.values()) this.keep("skills", index, skill);
+		this.withRemote = index;
+	}
+
+	private conflict(group: Group, name: string, active: string, ignored: string) {
 		const label = group === "skills" ? `技能 /skill:${name}` : `模板 /${name}`;
 		const previous = this.conflicts.get(label);
 		this.conflicts.set(label, { active, ignored: [...(previous?.ignored ?? []), ignored] });
@@ -41,7 +55,7 @@ export class WorkspaceResources {
 		}
 	}
 
-	private keep<T extends Skill | PromptTemplate>(group: Group, map: Map<string, T>, item: T) {
+	private keep<T extends IndexedSkill | PromptTemplate>(group: Group, map: Map<string, T>, item: T) {
 		const existing = map.get(item.name);
 		if (existing) this.conflict(group, item.name, fileSource(existing), fileSource(item));
 		else map.set(item.name, item);
@@ -80,11 +94,12 @@ export class WorkspaceResources {
 			return;
 		}
 		const skill = localSkill(info, parsed.frontmatter, warn);
-		if (skill) this.keep(group, this.skills, skill);
+		if (skill) this.keep(group, this.localSkills, { ...skill, source: localSource });
 	}
 
 	load(cwd: string, agentDir: string, settings: WorkspaceSettings, local: boolean) {
-		this.skills.clear();
+		this.localSkills.clear();
+		this.withRemote = undefined;
 		this.prompts.clear();
 		this.diagnostics.length = 0;
 		this.conflicts.clear();
@@ -98,6 +113,7 @@ export class WorkspaceResources {
 		scopes.push({ scope: "user", baseDir: agentDir, config: settings.resources.global });
 		this.loadGroup("skills", scopes, cwd);
 		this.loadGroup("prompts", scopes, cwd);
+		for (const path of userPromptPaths()) this.extend("prompts", path, "user");
 	}
 
 	private loadGroup(group: Group, scopes: ResourceScope[], cwd: string) {

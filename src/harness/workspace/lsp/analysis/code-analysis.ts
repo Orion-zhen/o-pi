@@ -9,7 +9,6 @@ import type {
 	CodeAnalysisInput,
 	CodeAnalysisTarget,
 	CodeDocument,
-	CodeFeatureResult,
 	CodeFileAnalysis,
 	IndexedCodeUnit,
 } from "../../code-index/types.ts";
@@ -120,9 +119,9 @@ function fileResult(coverage: CodeAnalysisCoverage): PendingFileAnalysis {
 	return { coverage, relations: [] };
 }
 
-function selectionResult(coverage: CodeAnalysisCoverage, selection: CodeFeatureResult<DocumentSelection>): PendingFileAnalysis {
-	if (selection.status !== "ok") return fileResult({ ...coverage, symbols: selection.status });
-	const { file, relations, symbols } = selection.value;
+function selectionResult(coverage: CodeAnalysisCoverage, selection: DocumentSelection | undefined): PendingFileAnalysis {
+	if (selection === undefined) return fileResult({ ...coverage, symbols: "unavailable" });
+	const { file, relations, symbols } = selection;
 	return {
 		coverage: { ...coverage, symbols: coverage.symbols === "skipped" ? "skipped" : symbols },
 		file, relations,
@@ -136,16 +135,16 @@ async function analyzeDocumentSelection(
 	client: LspClient,
 	requests: AnalysisRequests,
 	select: (units: readonly IndexedCodeUnit[]) => readonly IndexedCodeUnit[] | undefined,
-): Promise<CodeFeatureResult<DocumentSelection>> {
+): Promise<DocumentSelection | undefined> {
 	const loaded = await requests.run(async (signal) => {
 		const document = await input.load(relativePath);
 		if (document === undefined || signal.aborted) return undefined;
 		const syntax = await input.syntax(document, signal);
 		return { document, syntax };
 	});
-	if (loaded.status !== "ok") return loaded;
-	const { document, syntax } = loaded.value;
-	const result = await client.withDocument(lspDocument(document.filePath, document.text, languageId), requests.signal, async (session) => {
+	if (loaded === undefined) return undefined;
+	const { document, syntax } = loaded;
+	return client.withDocument(lspDocument(document.filePath, document.text, languageId), requests.signal, async (session) => {
 		const response = await session.symbols();
 		const index = new SourceIndex(document.text);
 		const parsed = response.status === "ok" ? analyzeLspDocument(document, index, response.value) : undefined;
@@ -182,7 +181,6 @@ async function analyzeDocumentSelection(
 				} })),
 		} } };
 	});
-	return result === undefined ? { status: "unavailable" } : { status: "ok", value: result };
 }
 
 function unitForSeed(units: readonly IndexedCodeUnit[], seed: WorkspaceSymbolSeed): IndexedCodeUnit | undefined {

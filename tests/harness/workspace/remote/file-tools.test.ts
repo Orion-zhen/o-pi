@@ -60,7 +60,7 @@ for (const site of ["local", "ssh"]) {
 		await writeFile(config, JSON.stringify({ tools: { write: { facts: {
 			locked: { path_globs: [path.join(root, "locked.txt")], action: "deny", reason: "locked file" },
 		} } } }));
-		const approve = (input: { path: string; content: string }) => tools.approve({ type: "tool_call", toolName: "write", toolCallId: "w", input }, ctx);
+		const approve = (input: { path: string; content: string }) => tools.approve({ toolName: "write", toolCallId: "w", input }, ctx);
 		expect(await approve({ path: "locked.txt", content: "blocked" })).toMatchObject({ block: true, reason: expect.stringContaining("locked file") });
 		const ordinary = { path: "approved.txt", content: "saved" };
 		expect(await approve(ordinary)).toBeUndefined();

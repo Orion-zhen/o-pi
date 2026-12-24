@@ -83,13 +83,10 @@ export class RelationLocations {
 		}
 		const pending = this.requests.run(async (signal) => {
 			const document = await this.input.load(path);
-			if (document === undefined || signal.aborted) return undefined;
+			if (document === undefined) { this.failures.add("unavailable"); return undefined; }
+			if (signal.aborted) return undefined;
 			const analysis = await this.input.syntax(document, signal);
 			return { document, analysis, index: new SourceIndex(document.text) };
-		}).then((result) => {
-			if (result.status === "ok") return result.value;
-			this.failures.add(result.status);
-			return undefined;
 		});
 		this.snapshots.set(path, pending);
 		return pending;

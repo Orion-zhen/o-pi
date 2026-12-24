@@ -13,25 +13,30 @@ interface AggregateTelemetryOptions {
 	invalidLines: number;
 }
 
-export function aggregateTelemetry(records: readonly TelemetryRecord[], options: AggregateTelemetryOptions) {
-	const query = options.query;
-	const runs = records.filter(record => record.type === "run")
-		.filter(run => matchesRun(run, query)).sort((a, b) => compare(a.at, b.at));
+export function collectTelemetry(records: readonly TelemetryRecord[], query?: TelemetryReportQuery) {
+	const runs = records.filter(record => record.type === "run").filter(run => !query || matchesRun(run, query));
+	if (query) runs.sort((a, b) => compare(a.at, b.at));
 	const byRun = new Map<string, RunCalls>(runs.map(run => [run.run_id, { cwd: run.cwd, calls: [] }]));
 	const calls: CallRecord[] = [];
 	for (const call of records) {
 		if (call.type !== "call") continue;
 		const run = byRun.get(call.run_id);
-		if (!run || !matchesCall(call, query)) continue;
+		if (!run || (query && !matchesCall(call, query))) continue;
 		calls.push(call);
 		// 脚本子调用计入工具统计，但不参与模型决策分析。
 		if (call.parent_call_id === undefined) run.calls.push(call);
 	}
 	const modelRuns = [...byRun.values()];
 	for (const run of modelRuns) run.calls.sort((a, b) => a.call_index - b.call_index || compare(a.at, b.at));
-	const modelCalls = modelRuns.flatMap(run => run.calls);
-	const candidateObservations = collectCandidateObservations(modelRuns);
-	const byTool = [...Map.groupBy(calls, call => call.tool)].sort(([a], [b]) => compare(a, b));
+	const tools = [...Map.groupBy(calls, call => call.tool)].sort(([a], [b]) => compare(a, b))
+		.map(([tool, group]) => toolStatistics(tool, group));
+	return { runs, calls: calls.length, tools, modelRuns, modelCalls: modelRuns.flatMap(run => run.calls) };
+}
+
+export function aggregateTelemetry(records: readonly TelemetryRecord[], options: AggregateTelemetryOptions) {
+	const { query } = options;
+	const { runs, calls, tools, modelRuns, modelCalls } = collectTelemetry(records, query);
+	const candidateObservations = collectCandidateObservations(modelRuns, "offline");
 	return {
 		metadata: {
 			generated_at: new Date().toISOString(),
@@ -43,11 +48,22 @@ export function aggregateTelemetry(records: readonly TelemetryRecord[], options:
 		inventory: {
 			runs: runs.length,
 			sessions: new Set(runs.map((run) => run.session_id)).size,
-			calls: calls.length,
-			tools: byTool.length,
+			calls,
+			tools: tools.length,
 		},
 		runs,
-		tools: byTool.map(([tool, group]) => summarizeTool(tool, group)),
+		tools: tools.map(({ summary, calls, scopeErrors, fanouts }) => ({
+			...summary,
+			input_path_count: numericFieldSummary(calls, "input_path_count"),
+			scope_count: numericFieldSummary(calls, "scope_count"),
+			scope_error_calls: scopeErrors.filter(count => count > 0).length,
+			repair: {
+				...summary.repair,
+				observed_calls: summary.repair.repaired_rate.samples,
+				fanout_scopes: numericSummary(fanouts.map(fanout => fanout.count)),
+				fanout_separators: frequency(fanouts.map(fanout => fanout.separator)),
+			},
+		})),
 		edit: analyzeEdits(modelRuns),
 		grep: summarizeGrep(modelCalls, candidateObservations),
 		search_effectiveness: summarizeSearchEffectiveness(modelCalls, candidateObservations),
@@ -55,14 +71,14 @@ export function aggregateTelemetry(records: readonly TelemetryRecord[], options:
 	};
 }
 
-function summarizeTool(tool: string, calls: readonly CallRecord[]) {
+function toolStatistics(tool: string, calls: readonly CallRecord[]) {
 	const errors = calls.filter(call => call.status === "error");
 	const repairs = calls.flatMap(call => call.repair ?? []);
 	const fanouts = repairs.flatMap(repair => repair.fanout ?? []);
 	const scopeErrors = calls.map(call => numericField(call, "scope_error_count") ?? 0);
 	const multiScope = (call: CallRecord) => (numericField(call, "input_path_count") ?? 0) > 1
 		|| (numericField(call, "scope_count") ?? 0) > 1;
-	return {
+	const summary = {
 		tool,
 		calls: calls.length,
 		success_rate: matchingRate(calls, call => call.status === "success"),
@@ -71,20 +87,15 @@ function summarizeTool(tool: string, calls: readonly CallRecord[]) {
 		output_chars: numericSummary(calls.map((call) => call.output_chars)),
 		truncation_rate: matchingRate(calls, call => call.truncated === true),
 		error_codes: frequency(errors.flatMap(call => call.error?.code ?? [])),
-		input_path_count: numericFieldSummary(calls, "input_path_count"),
-		scope_count: numericFieldSummary(calls, "scope_count"),
 		multi_scope_calls: calls.filter(multiScope).length,
-		scope_error_calls: scopeErrors.filter(count => count > 0).length,
 		scope_errors: scopeErrors.reduce((sum, value) => sum + value, 0),
 		repair: {
-			observed_calls: repairs.length,
 			repaired_rate: matchingRate(repairs, repair => repair.status === "repaired"),
 			operations: frequency(repairs.flatMap(repair => repair.operations)),
 			fanout_calls: fanouts.length,
-			fanout_scopes: numericSummary(fanouts.map(fanout => fanout.count)),
-			fanout_separators: frequency(fanouts.map(fanout => fanout.separator)),
 		},
 	};
+	return { summary, calls, scopeErrors, fanouts };
 }
 
 function numericFieldSummary(calls: readonly CallRecord[], key: string) {

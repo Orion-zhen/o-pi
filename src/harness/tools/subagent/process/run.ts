@@ -77,7 +77,7 @@ export async function runAgentProcess(timeoutMs: number, cwd: string, task: Chil
 			if (!dirty) return;
 			dirty = false;
 			lastUpdate = Date.now();
-			deliver(() => onUpdate?.({ ...progress.activity(), durationMs: lastUpdate - start }));
+			deliver(() => onUpdate?.({ ...progress.responseModel, durationMs: lastUpdate - start }));
 		}
 		function scheduleProgress() {
 			if (!onUpdate) return;

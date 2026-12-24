@@ -42,6 +42,10 @@ export function frequency(values: readonly string[]): Record<string, number> {
 	return Object.fromEntries([...counts].sort(([left], [right]) => compare(left, right)));
 }
 
+export function meanSummary(values: readonly number[]): { mean?: number } {
+	return values.length ? { mean: values.reduce((sum, value) => sum + value, 0) / values.length } : {};
+}
+
 export function numericSummary(values: readonly number[]): NumericSummary {
 	const samples = values.length;
 	const sorted = [...values].sort((left, right) => left - right);
@@ -51,7 +55,7 @@ export function numericSummary(values: readonly number[]): NumericSummary {
 	const percentile = (q: number) => sorted[Math.ceil(q * samples) - 1] as number;
 	return {
 		samples, min, max: percentile(1),
-		mean: values.reduce((sum, value) => sum + value, 0) / samples,
+		...meanSummary(values),
 		p50: percentile(0.5), p95: percentile(0.95),
 	};
 }

@@ -225,9 +225,9 @@ export class AppClient implements HostConnection {
 	}
 	private async createSession(source: HostSession) {
 		const signal = this.beginNavigation();
-		const { manager, event } = await source.withInteractive(this, interactive => newSessionFrom(source, interactive.runtime.session));
+		const { manager, reason } = await source.withInteractive(this, interactive => newSessionFrom(source, interactive.runtime.session));
 		if (signal.aborted) return;
-		const session = this.host.register(manager, event);
+		const session = this.host.register(manager, reason);
 		await this.select(session, { signal, draftFrom: source.pending ? source.id : undefined });
 		if (!signal.aborted) await this.host.discardDraft(source, session);
 	}
@@ -240,8 +240,8 @@ export class AppClient implements HostConnection {
 		const signal = this.beginNavigation();
 		return source.withInteractive(this, interactive => interactive.change(async () => {
 			if (signal.aborted) return;
-			const { manager, event, selectedText } = forkSession(source, interactive.runtime.session, entryId);
-			const forked = this.host.register(manager, event);
+			const { manager, reason, selectedText } = forkSession(interactive.runtime.session, entryId);
+			const forked = this.host.register(manager, reason);
 			await this.select(forked, { signal });
 			if (!signal.aborted && selectedText) this.emit({ type: "editor", sessionId: forked.id, text: selectedText, mode: "replace" });
 		}));

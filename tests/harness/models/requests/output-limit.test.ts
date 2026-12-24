@@ -17,7 +17,7 @@ it.each(protocols)("$field 留空不发送，重载后应用模型定义及覆�
 	const requests = captureModelRequests();
 	const request = async (expected: number | undefined) => {
 		const count = requests.length;
-		await runtime.session.prompt("test");
+		await runtime.session.prompt("test", "followUp");
 		expect(requests).toHaveLength(count + 1);
 		const payload = requests.at(-1)?.body;
 		if (expected === undefined) for (const key of tokenFields) expect(payload).not.toHaveProperty(key);

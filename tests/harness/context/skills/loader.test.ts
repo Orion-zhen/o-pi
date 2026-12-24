@@ -2,9 +2,9 @@ import { mkdir, realpath, rename, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { WorkspaceResources } from "../../../../src/harness/context/resources/catalog.ts";
 import { describe, expect, it } from "vitest";
-import { collectModelInvocableSkillIndex, loadSkill, selectSkills } from "../../../../src/harness/context/skills/loader.ts";
+import { loadSkill } from "../../../../src/harness/context/skills/loader.ts";
 import { projectSkillHeaders, readProjectSkill } from "../../../../src/harness/context/skills/project-headers.ts";
-import { RemoteProjectSkills } from "../../../../src/harness/runtime/workspace-bindings/remote/skills.ts";
+import { discoverRemoteSkills } from "../../../../src/harness/runtime/workspace-bindings/remote/skills.ts";
 import { useTempDir } from "../../../helpers/lifecycle.ts";
 
 const temp = useTempDir("o-pi-skill-loader-");
@@ -17,9 +17,8 @@ describe("skill loader", () => {
 		await symlink(original, alias, "dir");
 		const resources = new WorkspaceResources();
 		resources.extend("skills", alias, "project");
-		const [candidate] = selectSkills([...resources.skills.values()], { isProjectTrusted: () => true });
+		const candidate = resources.skills(true).get("review");
 		if (!candidate) throw new Error("Missing local skill");
-		expect(candidate.name).toBe("review");
 		expect(await loadSkill(candidate)).toMatchObject({ body: "body", root: await realpath(original) });
 	});
 
@@ -40,27 +39,22 @@ describe("skill loader", () => {
 	});
 
 	it.skipIf(process.platform === "win32")("远端技能索引保留名称，撤销信任后排除远端技能", async () => {
-		const project = new RemoteProjectSkills({ paths: path, skillSourceId: `test:${temp.path}`, readSkill: readProjectSkill, skillHeaders: () => Array.fromAsync(projectSkillHeaders(temp.path)) });
+		const workspace = { paths: path, skillSourceId: `test:${temp.path}`, readSkill: readProjectSkill, skillHeaders: () => Array.fromAsync(projectSkillHeaders(temp.path)) };
 		const dir = path.join(temp.path, ".pi", "skills");
 		await mkdir(dir, { recursive: true });
 		await mkdir(path.join(temp.path, ".git"));
 		await writeFile(path.join(dir, "SKILL.md"), '---\nname: "true"\ndescription: Remote skill\n---\nremote body');
-		try {
-			const resources = new WorkspaceResources();
-			await project.discover(resources);
-			const skills = [...resources.skills.values()];
-			const [candidate] = selectSkills(skills, { isProjectTrusted: () => true }, project);
-			expect(candidate).toMatchObject({ name: "true", path: path.join(dir, "SKILL.md") });
-			if (!candidate) throw new Error("Missing remote skill");
-			expect((await loadSkill(candidate)).body).toBe("remote body");
-			expect(collectModelInvocableSkillIndex(skills, { isProjectTrusted: () => false }, project)).toEqual([]);
-			await writeFile(candidate.path, "---\ndescription: Remote skill\n---\nremote body");
-			await expect(loadSkill(candidate)).rejects.toThrow('skill frontmatter name "skills" does not match discovered name "true"');
-			await rename(candidate.path, path.join(dir, "moved.md"));
-			await symlink("moved.md", candidate.path);
-			await expect(loadSkill(candidate)).rejects.toThrow("Project skill path changed");
-		} finally {
-			project.clear();
-		}
+		const resources = new WorkspaceResources();
+		await discoverRemoteSkills(workspace, resources);
+		const candidate = resources.skills(true).get("true");
+		expect(candidate).toMatchObject({ name: "true", path: path.join(dir, "SKILL.md") });
+		if (!candidate) throw new Error("Missing remote skill");
+		expect((await loadSkill(candidate)).body).toBe("remote body");
+		expect(resources.skills(false).size).toBe(0);
+		await writeFile(candidate.path, "---\ndescription: Remote skill\n---\nremote body");
+		await expect(loadSkill(candidate)).rejects.toThrow('skill frontmatter name "skills" does not match discovered name "true"');
+		await rename(candidate.path, path.join(dir, "moved.md"));
+		await symlink("moved.md", candidate.path);
+		await expect(loadSkill(candidate)).rejects.toThrow("Project skill path changed");
 	});
 });

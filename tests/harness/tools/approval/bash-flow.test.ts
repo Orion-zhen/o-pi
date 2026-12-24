@@ -10,7 +10,7 @@ const { decide, withPathFact } = fixture;
 it("后续候选超限时，先前已确定的写入目标仍能触发拒绝", async () => {
 	const branches = ["a", "b", "c", "d"].map((name) => `if test -f flag; then ${name}=x; else ${name}=y; fi`);
 	const request = await bashRequest(['echo >report', ...branches, 'echo "$a$b$c$d"'].join("; "));
-	expect(decide(request)).toMatchObject({ kind: "ask", reason: "确认动态命令" });
+	expect(decide(request)).toMatchObject({ kind: "ask", items: [{ reason: "确认动态命令" }] });
 	expect(decide(request, withPathFact(`${request.cwd}/report`))).toMatchObject({ kind: "deny", rule_name: "protected" });
 });
 
@@ -19,7 +19,7 @@ it.skipIf(process.platform === "win32")("cd 失败后退出时，不可达的或
 	expect(decide(request).kind).toBe("allow");
 	expect(decide(request, withPathFact(`${request.cwd}/build/report`)).kind).toBe("deny");
 	const mixed = await bashRequest("cd ./build || exit 1 && echo >report || git push");
-	expect(decide(mixed)).toMatchObject({ kind: "ask", reason: "确认发布目标" });
+	expect(decide(mixed)).toMatchObject({ kind: "ask", items: [{ reason: "确认发布目标" }] });
 });
 
 it.each([
@@ -28,7 +28,7 @@ it.each([
 	"trap 'echo cleanup' EXIT; cd ./build || exit 1",
 ])("不能证明失败出口不可达时仍检查右侧命令：%s", async (prefix) => {
 	const request = await bashRequest(`${prefix} || git push`);
-	expect(decide(request)).toMatchObject({ kind: "ask", reason: "确认发布目标" });
+	expect(decide(request)).toMatchObject({ kind: "ask", items: [{ reason: "确认发布目标" }] });
 });
 
 it("已选中的 if 分支不再审批后面的 elif 和 else，但继续检查分支后的写入", async () => {
@@ -65,7 +65,7 @@ it("有限循环中的裸命令名按每轮取值审批，保留脚本参数", a
 
 it("嵌套有限循环按每轮的命令名和子命令匹配规则", async () => {
 	const request = await bashRequest('for cmd in echo git; do for op in status push; do $cmd ${op}; done; done');
-	expect(decide(request)).toMatchObject({ kind: "ask", reason: "确认发布目标", items: [{ unit: { commands: [["git", "push"]] } }] });
+	expect(decide(request)).toMatchObject({ kind: "ask", items: [{ unit: { commands: [["git", "push"]] }, reason: "确认发布目标" }] });
 });
 
 it.each([
@@ -77,7 +77,7 @@ it.each([
 	'for cmd in bun node; do $cmd -v; IFS=n; done',
 	'for cmd in node; do read cmd; $cmd -v; done',
 ])("循环命令名无法确定为单个字段时仍要求确认：%s", async command => {
-	expect(decide(await bashRequest(command))).toMatchObject({ kind: "ask", reason: "确认动态命令" });
+	expect(decide(await bashRequest(command))).toMatchObject({ kind: "ask", items: [{ reason: "确认动态命令" }] });
 });
 
 it("按分支选择子脚本时，管道规则仍能拒绝其中一个脚本", async () => {

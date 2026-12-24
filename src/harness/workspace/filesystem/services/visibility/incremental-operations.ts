@@ -15,34 +15,35 @@ import type { GitTrackedFilesLoader } from "./git-tracked-files.ts";
 import type { VisibilityRuleFile } from "./model.ts";
 import { compileBaseVisibilityRules, compileVisibilityRuleFiles } from "./rule-compiler.ts";
 
-export async function createVisibilityOperations(
-	namespace: WorkspaceNamespace,
-	policy: VisibilityPolicy,
-	loader: GitTrackedFilesLoader,
-): Promise<VisibilityOperations> {
-	const { gitignore, piignore, builtinProfile } = policy.ignore;
-	const directoryRules = gitignore.enabled || piignore.enabled;
-	const mode = gitignore.enabled && gitignore.trackedFilesBypass ? "tracked" : "config";
-	const git = directoryRules || builtinProfile !== "none"
-		? await loader.load(namespace.rootIdentity.canonicalPath, mode, namespace.context.signal)
-		: undefined;
-	const caseInsensitive = git?.ignoreCase ?? (process.platform === "win32" || process.platform === "darwin");
-	const base = compileBaseVisibilityRules(policy.ignore, caseInsensitive);
-	const evaluator = new VisibilityEvaluator(base, git?.paths ?? new Set(), policy, caseInsensitive, namespace.homeDirectory, path);
-	return new IncrementalVisibilityOperations(namespace, policy, evaluator, directoryRules, caseInsensitive);
-}
-
 /** 按目录增量加载规则，同一次调用中只读取一次。 */
-class IncrementalVisibilityOperations implements VisibilityOperations {
+export class IncrementalVisibilityOperations implements VisibilityOperations {
 	private readonly prepared = new Map<string, Promise<FsResult<void>>>();
+	private readonly directoryRules: boolean;
+	private initialization?: Promise<VisibilityEvaluator>;
 
 	constructor(
 		private readonly namespace: WorkspaceNamespace,
 		private readonly policy: VisibilityPolicy,
-		private readonly evaluator: VisibilityEvaluator,
-		private readonly directoryRules: boolean,
-		private readonly caseInsensitive: boolean,
-	) {}
+		private readonly loader: GitTrackedFilesLoader,
+	) {
+		this.directoryRules = policy.ignore.gitignore.enabled || policy.ignore.piignore.enabled;
+	}
+
+	private get evaluator(): Promise<VisibilityEvaluator> {
+		return this.initialization ??= this.createEvaluator();
+	}
+
+	private async createEvaluator(): Promise<VisibilityEvaluator> {
+		const { namespace, policy } = this;
+		const { gitignore, builtinProfile } = policy.ignore;
+		const mode = gitignore.enabled && gitignore.trackedFilesBypass ? "tracked" : "config";
+		const git = this.directoryRules || builtinProfile !== "none"
+			? await this.loader.load(namespace.rootIdentity.canonicalPath, mode, namespace.context.signal)
+			: undefined;
+		const caseInsensitive = git?.ignoreCase ?? (process.platform === "win32" || process.platform === "darwin");
+		const base = compileBaseVisibilityRules(policy.ignore, caseInsensitive);
+		return new VisibilityEvaluator(base, git?.paths ?? new Set(), policy, caseInsensitive, namespace.homeDirectory, path);
+	}
 
 	async evaluate(ref: ExistingRef): Promise<FsResult<VisibilityAnnotation>> {
 		if (this.namespace.context.signal.aborted) return aborted(ref.displayPath);
@@ -50,7 +51,13 @@ class IncrementalVisibilityOperations implements VisibilityOperations {
 		if (!identity.ok) return identity;
 		const prepared = await this.prepareParentRules(ref);
 		if (!prepared.ok) return prepared;
-		return fsSuccess(this.evaluator.evaluate(ref, identity.value.lexicalPath));
+		try {
+			const evaluator = await this.evaluator;
+			if (this.namespace.context.signal.aborted) return aborted(ref.displayPath);
+			return fsSuccess(evaluator.evaluate(ref, identity.value.lexicalPath));
+		} catch (error) {
+			return fsFailure(mapNativeError(error, ref.displayPath));
+		}
 	}
 
 	async prepareDirectory(directory: DirectoryRef, entries: readonly VisibilityDirectoryEntry[]): Promise<FsResult<void>> {
@@ -115,7 +122,8 @@ class IncrementalVisibilityOperations implements VisibilityOperations {
 			files.push({ sourceType, sourcePath: path.posix.join(baseDirectory, name), absolutePath, baseDirectory });
 		}
 		if (files.length === 0) return;
-		this.evaluator.addRules(await compileVisibilityRuleFiles(native, files, this.caseInsensitive, context));
+		const evaluator = await this.evaluator;
+		evaluator.addRules(await compileVisibilityRuleFiles(native, files, evaluator.caseInsensitive, context));
 	}
 }
 

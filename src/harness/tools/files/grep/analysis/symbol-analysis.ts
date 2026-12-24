@@ -1,10 +1,10 @@
 import type { AnalyzedFileIndex, CodeDocument, CodeFileAnalysis, CodeAnalysisTarget } from "../../../../workspace/code-index/types.ts";
+import { WorkerTaskAbortedError } from "../../../../platform/workers/worker-task-pool.ts";
 import { fail } from "../../shared/result.ts";
 import type { GrepCommandContext } from "../command.ts";
 import type { QueryPlan } from "../query-plan.ts";
 import type { TextScanResult } from "../scan/text-scanner.ts";
 import type { GrepDocuments } from "./documents.ts";
-import { AbortGrepParse } from "./parser-pool.ts";
 import type { GrepCodeUnit } from "./syntax.ts";
 
 export interface GrepFileAnalysis {
@@ -41,7 +41,7 @@ export async function analyzeFiles(plan: QueryPlan, documents: GrepDocuments, sc
 			if (analysis.status === "parsed") files.push({ analysis, selectedIds: [] });
 		}
 	} catch (error) {
-		if (signal.aborted || error instanceof AbortGrepParse) return aborted();
+		if (signal.aborted || error instanceof WorkerTaskAbortedError) return aborted();
 		throw error;
 	}
 	if (signal.aborted) return aborted();

@@ -55,9 +55,9 @@ async function start(manager = SessionManager.create(cwd)) {
 describe("原生会话提示词增量", () => {
 	it("相同指令不追加 system 消息，实际请求只包含精简提示词和启用工具规则", async () => {
 		const { session } = await start();
-		await session.prompt("first");
+		await session.prompt("first", "followUp");
 		const systems = session.messages.filter((message) => message.role === "system");
-		await session.prompt("second");
+		await session.prompt("second", "followUp");
 		expect(session.messages.filter((message) => message.role === "system")).toEqual(systems);
 		expect(server.requests[1]?.messages.slice(0, server.requests[0]?.messages.length)).toEqual(server.requests[0]?.messages);
 		const prompt = getCurrentSystemPrompt(session.messages);
@@ -74,7 +74,7 @@ describe("原生会话提示词增量", () => {
 		await writeFile(path.join(dir, "review.md"), "---\nname: scout\ndescription: Inspect changes\ntools: read\n---\nCHILD_ONLY");
 		const { session } = await start();
 		session.selection.set("subagent", true);
-		await session.prompt("first");
+		await session.prompt("first", "followUp");
 		expect(getCurrentSystemMessage(session.messages)?.sections?.subagents).toContain("- scout: Inspect changes");
 		expect(getCurrentSystemPrompt(session.messages)).not.toContain("CHILD_ONLY");
 	});
@@ -82,12 +82,12 @@ describe("原生会话提示词增量", () => {
 	it("无命名预设时，委派指导仍随 subagent 工具启停", async () => {
 		const { session } = await start();
 		session.selection.set("subagent", true);
-		await session.prompt("first");
+		await session.prompt("first", "followUp");
 		const enabled = getCurrentSystemMessage(session.messages)?.sections;
 		expect(enabled?.subagent_policy).toBeTruthy();
 
 		session.selection.set("subagent", false);
-		await session.prompt("second");
+		await session.prompt("second", "followUp");
 		const disabled = getCurrentSystemMessage(session.messages)?.sections;
 		expect(disabled).not.toHaveProperty("subagent_policy");
 		expect(disabled?.tool_policy).toBe(enabled?.tool_policy);
@@ -98,11 +98,11 @@ describe("原生会话提示词增量", () => {
 		const model = host.session.modelRuntime.getModel("fixture", id);
 		if (!model) throw new Error("model missing");
 		await host.session.setModel(model);
-		await host.session.prompt("first");
+		await host.session.prompt("first", "followUp");
 		const original = structuredClone(host.session.messages);
 		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_BETA");
 		host.session.selection.set("read", true);
-		await host.session.prompt("second");
+		await host.session.prompt("second", "followUp");
 		expect(host.session.messages.slice(0, original.length)).toEqual(original);
 		expect(getCurrentSystemPrompt(host.session.messages)).toContain("PROJECT_BETA");
 		expect(getCurrentSystemPrompt(host.session.messages)).not.toContain("PROJECT_ALPHA");
@@ -114,9 +114,9 @@ describe("原生会话提示词增量", () => {
 
 	it("压缩快照恢复后保留项目指令，未变更的段落不再追加", async () => {
 		let host = await start();
-		await host.session.prompt("first");
+		await host.session.prompt("first", "followUp");
 		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_BETA");
-		await host.session.prompt("second");
+		await host.session.prompt("second", "followUp");
 		const manager = host.session.sessionManager;
 		const kept = manager.getBranch().findLast((entry) => entry.type === "message" && entry.message.role === "user");
 		if (!kept) throw new Error("user entry missing");
@@ -126,32 +126,32 @@ describe("原生会话提示词增量", () => {
 		await host.dispose();
 		host = await start(SessionManager.open(file));
 		const count = host.session.messages.filter((message) => message.role === "system").length;
-		await host.session.prompt("after compaction");
+		await host.session.prompt("after compaction", "followUp");
 		expect(getCurrentSystemPrompt(host.session.messages)).toBe(prompt);
 		expect(host.session.messages.filter((message) => message.role === "system")).toHaveLength(count);
 	});
 
 	it("恢复和分支导航重放各自的指令状态，模型切换使用当前指令", async () => {
 		let host = await start();
-		await host.session.prompt("first");
+		await host.session.prompt("first", "followUp");
 		const firstLeaf = host.session.sessionManager.getLeafId();
 		if (!firstLeaf) throw new Error("leaf missing");
 		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_BETA");
-		await host.session.prompt("second");
+		await host.session.prompt("second", "followUp");
 		const file = host.session.sessionManager.getSessionFile();
 		await host.dispose();
 		host = await start(SessionManager.open(file));
-		await host.session.prompt("resume");
+		await host.session.prompt("resume", "followUp");
 		expect(getCurrentSystemPrompt(host.session.messages)).toContain("PROJECT_BETA");
 		await host.session.recovery.navigateTree(firstLeaf, { kind: "none" });
 		await writeFile(path.join(cwd, "AGENTS.md"), "PROJECT_ALPHA");
-		await host.session.prompt("branch");
+		await host.session.prompt("branch", "followUp");
 		expect(JSON.stringify(server.requests.at(-1))).not.toContain("PROJECT_BETA");
 		const model = host.session.modelRuntime.getModel("fixture", "flat");
 		if (!model) throw new Error("model missing");
 		const systems = host.session.messages.filter(message => message.role === "system");
 		await host.session.setModel(model);
-		await host.session.prompt("switch model");
+		await host.session.prompt("switch model", "followUp");
 		expect(host.session.messages.filter(message => message.role === "system")).toEqual(systems);
 		expect(JSON.stringify(server.requests.at(-1))).toContain("PROJECT_ALPHA");
 		expect(JSON.stringify(server.requests.at(-1))).not.toContain("PROJECT_BETA");

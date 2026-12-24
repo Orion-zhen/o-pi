@@ -6,8 +6,8 @@ import { resolveOPetEndpoint } from "./endpoint.ts";
 const TOOL_PROGRESS_INTERVAL_MS = 1_500;
 
 export function openPet(sessionId: string) {
-	let endpoint: string;
-	try { endpoint = resolveOPetEndpoint(); } catch { return; }
+	const endpoint = resolveOPetEndpoint();
+	if (endpoint === undefined) return;
 	const client = new OPetClient(sessionId, endpoint);
 	let startedAt: number | undefined;
 	let lastOutcome: "success" | "error" = "success";

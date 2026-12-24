@@ -5,7 +5,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DiscordPresenceCoordinatorClient } from "../../../../src/harness/integrations/discord-presence/coordinator/client.ts";
-import { startContext, presenceCommand, presenceMessageUpdate } from "../../../../src/harness/integrations/discord-presence/session.ts";
+import { presenceCommand, presenceMessageUpdate } from "../../../../src/harness/integrations/discord-presence/session.ts";
 import { hostSite } from "../../../../src/harness/workspace/site.ts";
 import { DiscordPresenceService } from "../../../../src/harness/integrations/discord-presence/service.ts";
 import { useTestConfigs, useTempDir } from "../../../helpers/lifecycle.ts";
@@ -30,14 +30,14 @@ function configure(config: object) {
 
 function runtime() {
 	const notify = vi.fn();
-	const ctx = { cwd: temp.path, model: { id: "gpt", name: "GPT" }, isIdle: true, sessionName: "Session" };
-	const service = new DiscordPresenceService();
-	const command = presenceCommand(service, ctx, hostSite);
+	const ctx = { cwd: temp.path, model: { id: "gpt", name: "GPT" }, sessionName: "Session" };
+	const service = new DiscordPresenceService(ctx, hostSite);
+	const command = presenceCommand(service);
 	return {
-		notify, service, complete: command.getArgumentCompletions,
-		start: () => service.startSession(startContext(ctx, hostSite)),
-		turn() { ctx.isIdle = false; service.onTurnStart(); },
-		settle() { ctx.isIdle = true; service.onAgentSettled(); },
+		notify, service, session: ctx, complete: command.getArgumentCompletions,
+		start: () => service.reload(),
+		turn() { service.onTurnStart(); },
+		settle() { service.onAgentSettled(); },
 		command: (args: string) => command.handler(args, { ui: { notify } }),
 	};
 }
@@ -59,16 +59,19 @@ it("交互会话从流式编辑到执行结束，重载保留活动，切换档�
 	const prefix = '{"path":"src/ma';
 	stream({ type: "toolcall_delta", contentIndex: 0, delta: prefix, partial: assistant([{ ...call, arguments: { path: "src/ma" } }], "pending") });
 	expect(latest()?.details).toBe("Editing");
-	await pi.command("reload");
+	const reload = pi.command("reload");
+	pi.session.model = { id: "next", name: "provider/Next" };
+	pi.session.sessionName = "Renamed";
+	pi.service.publish();
+	await reload;
+	expect(vi.mocked(coordinator.activate).mock.lastCall?.[2]).toMatchObject({ details: "Editing", state: "Renamed · Next" });
 	const completed = { ...call, arguments: args };
 	const partial = assistant([completed], "pending");
 	stream({ type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(args).slice(prefix.length), partial });
 	expect(latest()?.details).toBe("Editing main.ts");
 	stream({ type: "toolcall_end", contentIndex: 0, toolCall: completed, partial });
 	pi.service.onToolStart(call.id, call.name, args);
-	expect(latest()?.details).toBe("Editing main.ts");
-	pi.service.onModelSelect({ id: "next", name: "provider/Next" });
-	pi.service.onSessionName("Renamed");
+
 	expect(latest()).toMatchObject({ details: "Editing main.ts", state: "Renamed · Next" });
 	expect(pi.complete("profile m")).toEqual([{ label: "profile minimal", value: "profile minimal" }]);
 	const published = vi.mocked(coordinator.request).mock.calls.length;
@@ -92,7 +95,11 @@ it("临时开关和重载不重置进程计时，新会话重新使用配置档�
 	await first.command("reload");
 	expect(first.notify).toHaveBeenLastCalledWith("Discord presence: off; profile=standard; connection=disabled", "info");
 	expect(coordinator.activate).toHaveBeenCalledTimes(1);
-	await first.command("on");
+	first.turn();
+	const enabling = first.command("on");
+	first.settle();
+	await enabling;
+	expect(vi.mocked(coordinator.activate).mock.lastCall?.[2]?.details).toBe("Idle");
 	await first.command("reload");
 	await first.command("profile minimal");
 	await first.service.shutdown();

@@ -19,7 +19,9 @@ const request: ShellApprovalRequest = {
 	units: [{ action: "write_redirect", target: { kind: "path", value: "/project/output.txt" }, remember: true }],
 };
 function ask(request: ShellApprovalRequest, reason: string): Extract<ApprovalDecision, { kind: "ask" }> {
-	return { kind: "ask", reason, items: request.units.map((unit) => ({ unit, reason })) };
+	const [first, ...others] = request.units;
+	if (!first) throw new Error("缺少审批目标");
+	return { kind: "ask", items: [{ unit: first, reason }, ...others.map(unit => ({ unit, reason }))] };
 }
 const decision = ask(request, "写入项目文件");
 function render(approval: ShellApprovalDetails) {
@@ -97,7 +99,7 @@ describe("Shell 审批呈现", () => {
 		const request = shell === "bash" ? await buildBashApprovalRequest(command, call, { runtime: localApprovalPaths, askpass: true }) : await buildPowerShellApprovalRequest(command, call, localApprovalPaths);
 		const unit = request.units.find(({ action }) => action === "write_redirect");
 		if (!unit) throw new Error("缺少重定向");
-		const { dialogs, pending, dialog } = openShell({ request, decision: { kind: "ask", reason: "target", items: [{ unit, reason: "target" }] }, options: singleUseOptions });
+		const { dialogs, pending, dialog } = openShell({ request, decision: { kind: "ask", items: [{ unit, reason: "target" }] }, options: singleUseOptions });
 		expect(JSON.stringify(dialogs.list())).not.toContain("private-value");
 		expect(dialog.approval.items[0]?.target).toContain(expression);
 		expect(dialogs.reveal(dialog.id).items[0]?.target).toContain("private-value.log");
@@ -131,7 +133,7 @@ describe("Shell 审批呈现", () => {
 		const dialogs = new SessionDialogs(() => {}, () => 0);
 		const unit: ApprovalUnit = { action: "write_file", target: { kind: "path", value: "/project/a.txt" }, remember: true };
 		const pending = dialogs.approve({ request: { tool: "write", cwd: "/project", unit, detail: { path: "a.txt", content: "hello" } },
-			decision: { kind: "ask", reason: "write", items: [{ unit, reason: "write" }] }, options: APPROVAL_OPTIONS });
+			decision: { kind: "ask", items: [{ unit, reason: "write" }] }, options: APPROVAL_OPTIONS });
 		const [dialog] = dialogs.list();
 		if (dialog?.kind !== "toolApproval") throw new Error("缺少文件审批");
 		expect(dialog.title).toBe("写入文件");

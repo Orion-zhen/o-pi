@@ -6,7 +6,6 @@ import type { ExistingRef, TargetRef } from "./contracts/path.ts";
 import type { FilesystemPolicy } from "./contracts/policy.ts";
 import { fsFailure, fsSuccess, type FsOperationContext, type FsResult } from "./contracts/result.ts";
 import type { WorkspaceFileSystem, WorkspaceIdentity } from "./contracts/workspace.ts";
-import { mapNativeError } from "./kernel/native-error.ts";
 import { createWorkspaceNamespace, type NativePathIdentity } from "./kernel/namespace.ts";
 import { NodeNativeFileSystem } from "./platform/node/native-filesystem.ts";
 import { MutationQueue } from "./platform/node/mutation-queue.ts";
@@ -14,7 +13,7 @@ import { WorkspaceContentService } from "./services/content.ts";
 import { WorkspaceDiscoveryService } from "./services/discovery.ts";
 import { WorkspaceMutationService } from "./services/mutation.ts";
 import { GitTrackedFilesLoader } from "./services/visibility/git-tracked-files.ts";
-import { createVisibilityOperations } from "./services/visibility/incremental-operations.ts";
+import { IncrementalVisibilityOperations } from "./services/visibility/incremental-operations.ts";
 
 export interface WorkspaceNativeBridge {
 	readonly rootIdentity: NativePathIdentity;
@@ -62,29 +61,25 @@ export class FileSystemRuntime {
 			context,
 		});
 		if (!resolved.ok) return resolved;
+		if (signal.aborted) return runtimeClosed(options.cwd);
 		const namespace = resolved.value;
-		try {
-			const visibility = await createVisibilityOperations(namespace, options.policy.visibility, this.git);
-			if (signal.aborted) return runtimeClosed(options.cwd);
-			const content = new WorkspaceContentService(namespace);
-			return fsSuccess({
-				filesystem: {
-					identity: namespace.rootIdentity.canonicalPath as WorkspaceIdentity,
-					root: namespace.root,
-					paths: namespace,
-					content,
-					visibility,
-					discovery: new WorkspaceDiscoveryService(namespace, visibility, content),
-					mutations: new WorkspaceMutationService(namespace, this.mutationQueue, options.onCommitted),
-				},
-				context,
-				nativeBridge: namespace,
-				get disposed() { return controller.signal.aborted || owner.aborted; },
-				dispose: () => controller.abort(new Error("Workspace filesystem lease is closed.")),
-			});
-		} catch (error) {
-			return fsFailure(mapNativeError(error, namespace.root.displayPath));
-		}
+		const visibility = new IncrementalVisibilityOperations(namespace, options.policy.visibility, this.git);
+		const content = new WorkspaceContentService(namespace);
+		return fsSuccess({
+			filesystem: {
+				identity: namespace.rootIdentity.canonicalPath as WorkspaceIdentity,
+				root: namespace.root,
+				paths: namespace,
+				content,
+				visibility,
+				discovery: new WorkspaceDiscoveryService(namespace, visibility, content),
+				mutations: new WorkspaceMutationService(namespace, this.mutationQueue, options.onCommitted),
+			},
+			context,
+			nativeBridge: namespace,
+			get disposed() { return controller.signal.aborted || owner.aborted; },
+			dispose: () => controller.abort(new Error("Workspace filesystem lease is closed.")),
+		});
 	}
 
 	dispose(): void {

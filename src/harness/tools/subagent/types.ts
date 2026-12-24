@@ -43,7 +43,6 @@ export interface ProcessRunProgress {
 	durationMs: number;
 	model?: string;
 	thinkingLevel?: ModelThinkingLevel;
-	currentTool?: string;
 }
 
 interface ProcessSnapshot extends ProcessRunProgress {

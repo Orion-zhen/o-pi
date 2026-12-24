@@ -12,7 +12,7 @@ import type { Attention } from "../harness/integrations/attention.ts";
 import { piUpdateNotice } from "../harness/integrations/pi-update.ts";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
-import type { SessionStartEvent } from "../harness/session/events.ts";
+import type { SessionStartReason } from "../harness/session/events.ts";
 import type { ClientEvent } from "../protocol/events.ts";
 import type { GuiConfigDocument } from "../protocol/config/preferences.ts";
 import { lspManager } from "../harness/workspace/lsp/index.ts";
@@ -100,7 +100,7 @@ export class AppHost {
 		this.signal.throwIfAborted();
 		this.applyGuiConfig(config);
 		await withWorkspaceLocation(cwd, process.cwd(), this.signal, "create", async (workspace, takeRemote) => {
-			const session = this.register(createWorkspaceManager(workspace), { type: "session_start", reason: "startup" });
+			const session = this.register(createWorkspaceManager(workspace), "startup");
 			// 启动期间连接的页面也需要收到项目信任等交互。
 			if (!this.initial) this.initial = session;
 			for (const client of this.clients) if (!client.selected) void client.select(session, { open: takeRemote }).catch(error => client.reportError(error));
@@ -188,17 +188,17 @@ export class AppHost {
 			if (workspaces) this.emit({ type: "workspaces", value: workspaces });
 		});
 	}
-	register(manager: SessionManager, event: SessionStartEvent = { type: "session_start", reason: "resume" }): HostSession {
+	register(manager: SessionManager, reason: SessionStartReason = "resume"): HostSession {
 		if (this.closed) throw new Error("宿主已关闭。");
 		if (this.sessions.has(manager.getSessionId())) throw new Error("会话标识重复，请导入为新会话。");
-		const session = new HostSession(this, manager, event);
+		const session = new HostSession(this, manager, reason);
 		this.assertWorkspaceOpen(session.cwd);
 		this.sessions.set(session.id, session);
 		this.activityChanged();
 		return session;
 	}
 	newSession(workspace: WorkspaceLocation): HostSession {
-		return this.register(createWorkspaceManager(workspace), { type: "session_start", reason: "new" });
+		return this.register(createWorkspaceManager(workspace), "new");
 	}
 	private registeredSession(file: string) {
 		return this.sessions.values().find(session => session.file === file);

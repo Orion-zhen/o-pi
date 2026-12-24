@@ -1,12 +1,8 @@
-import type { AgentEvent, AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "./history/types.ts";
 
-export interface SessionStartEvent {
-	type: "session_start";
-	reason: "startup" | "reload" | "new" | "resume" | "fork";
-	previousSessionFile?: string;
-}
+export type SessionStartReason = "startup" | "reload" | "new" | "resume" | "fork";
 
 export interface MessageUpdateEvent {
 	type: "message_update";
@@ -54,12 +50,9 @@ export type AgentSettledEvent = Extract<AgentSessionEvent, { type: "agent_settle
 export type ToolExecutionStartEvent = Extract<AgentSessionEvent, { type: "tool_execution_start" }>;
 export type ToolExecutionUpdateEvent = Extract<AgentSessionEvent, { type: "tool_execution_update" }>;
 export type ToolExecutionEndEvent = Extract<AgentSessionEvent, { type: "tool_execution_end" }>;
-export interface TurnStartEvent { type: "turn_start"; turnIndex: number; timestamp: number }
 export interface ToolCallEvent {
-	type: "tool_call";
 	toolName: string;
 	toolCallId: string;
 	parentToolCallId?: string;
 	input: Record<string, unknown>;
 }
-export type ToolResultEvent = Omit<ToolCallEvent, "type"> & AgentToolResult<unknown> & { type: "tool_result"; isError: boolean };

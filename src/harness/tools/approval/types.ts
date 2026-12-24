@@ -85,14 +85,19 @@ export type SingleTargetRequest = FileApprovalRequest | WebFetchApprovalRequest;
 export type ApprovalUnit = ShellUnit | SingleTargetRequest["unit"];
 export type ApprovalRequest = ShellApprovalRequest | SingleTargetRequest;
 
-interface ApprovalAskItem {
+export interface ApprovalAskItem {
 	unit: ApprovalUnit;
 	reason: string;
 }
 
+export interface AskDecision {
+	kind: "ask";
+	items: readonly [ApprovalAskItem, ...ApprovalAskItem[]];
+}
+
 export type ApprovalDecision =
 	| { kind: "allow" }
-	| { kind: "ask"; reason: string; items: ApprovalAskItem[] }
+	| AskDecision
 	| { kind: "deny"; reason: string; rule_name?: string };
 
 type ApprovalDefaultAction = "allow" | "ask" | "deny";

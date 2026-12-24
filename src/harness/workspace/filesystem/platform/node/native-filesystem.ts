@@ -17,7 +17,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {
-	NativeFileSystemError, type NativeAtomicReplaceOptions, type NativeDirectoryEntry, type NativeFileSystem,
+	NativeFileSystemError, type NativeAtomicReplaceOptions, type NativeDirectoryEntry,
 	type NativeMetadata, type NativeOpenFile, type NativeOperationOptions, type NativePathKind,
 } from "../../contracts/native.ts";
 import { isNativeError } from "../../kernel/native-error.ts";
@@ -36,7 +36,7 @@ export function directoryExists(pathname: string, signal?: AbortSignal): Promise
 	});
 }
 
-export class NodeNativeFileSystem implements NativeFileSystem {
+export class NodeNativeFileSystem {
 	async lstat(pathname: string, options: NativeOperationOptions = {}): Promise<NativeMetadata> {
 		return runNative("lstat", pathname, options.signal, async () => metadataFromStats(await lstat(pathname, { bigint: true }), pathname));
 	}
@@ -109,11 +109,10 @@ export class NodeNativeFileSystem implements NativeFileSystem {
 					await temporary.handle.close();
 				}
 				throwIfAborted(options.signal, "atomic-replace", pathname);
-				await options.beforeCommit();
 				await retryWindowsIo(() => {
 					throwIfAborted(options.signal, "rename", pathname);
 					return rename(temporary.path, pathname);
-				}, options.signal);
+				}, options.signal, options.beforeCommit);
 			} catch (error) {
 				// 清理不随写入取消，也不覆盖原始失败。
 				await retryWindowsIo(() => unlink(temporary.path)).catch(() => {});
@@ -153,13 +152,14 @@ async function createTemporaryFile(destination: string, mode: number | undefined
 }
 
 /** Windows 扫描程序可能短暂占用临时文件或目标文件，只重试共享冲突。 */
-async function retryWindowsIo(run: () => Promise<void>, signal?: AbortSignal): Promise<void> {
-	if (process.platform !== "win32") return run();
+async function retryWindowsIo(run: () => Promise<void>, signal?: AbortSignal, beforeAttempt?: () => Promise<void>): Promise<void> {
+	const attempts = process.platform === "win32" ? WINDOWS_IO_ATTEMPTS : 1;
 	for (let attempt = 1; ; attempt++) {
+		if (beforeAttempt) await beforeAttempt();
 		try {
 			return await run();
 		} catch (error) {
-			if (attempt === WINDOWS_IO_ATTEMPTS || !WINDOWS_TRANSIENT_CODES.has(nodeErrorCode(error) ?? "")) throw error;
+			if (attempt === attempts || !WINDOWS_TRANSIENT_CODES.has(nodeErrorCode(error) ?? "")) throw error;
 			await delay(10 * 2 ** (attempt - 1), undefined, { signal });
 		}
 	}

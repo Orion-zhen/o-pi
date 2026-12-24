@@ -7,7 +7,6 @@ export function analyzeEdits(runs: readonly RunCalls[]) {
 		calls: edits.length,
 		successful_calls: edits.filter((call) => call.status === "success").length,
 		failed_calls: edits.filter((call) => call.status === "error").length,
-		no_change_calls: edits.filter((call) => call.fields?.["changed"] === false).length,
 		edits_per_call: numericSummary(edits.flatMap((call) => numericField(call, "input_edit_count") ?? [])),
 		batches: batchStatistics(editRuns),
 	};

@@ -1,7 +1,7 @@
 import { bindSubagent } from "../../tools/subagent/register.ts";
 import type { SessionConfig } from "../options.ts";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import type { SessionStartEvent, ToolCallEvent, ToolResultEvent } from "../events.ts";
+import type { SessionStartReason, ToolCallEvent } from "../events.ts";
 import { createApprovalGate } from "../../tools/approval/session.ts";
 import { createFileTools } from "../../tools/files/register.ts";
 import { workspaceRegistrar } from "../../tools/register.ts";
@@ -45,14 +45,15 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 	const gate = createApprovalGate(port, target, host);
 	bindShellTools(register, target.shell);
 	const files = createFileTools(register, appendEntry, target.files);
-	const keepObservations = (reason: SessionStartEvent["reason"] | "quit") => reason === "reload" || session.canResume;
-	bindSkillTool(register, appendEntry, () => session.skills);
+	const keepObservations = (reason: SessionStartReason | "quit") => reason === "reload" || session.canResume;
+	bindSkillTool(register, appendEntry, session.resources);
 	const closeWeb = createWebTools(register);
 	const subagent = child ? undefined : bindSubagent(register, {
 		...port, loadout: session.loadout, get pause() { return session.suspension.signal; },
 		resumeRun: id => session.activeBatch.resumeRun(id),
 		deferRun: (id, run) => session.activeBatch.defer(id, run),
 	}, workspace.agentWorkspace, host.observeSubagent, host.approval);
+	let turnIndex = 0;
 	const commands: WorkspaceCommand[] = [lspCommand(target.lsp, target.site.cwd), gate.command, skillStatusCommand, ...(subagent ? [subagent.command] : [])];
 	return {
 		...bindToolCatalog(session, catalog), commands, context,
@@ -60,9 +61,9 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 		runUserBash(command: string, signal: AbortSignal, onChunk: (text: string) => void) {
 			return captureUserBash(onData => target.shell.runUserBash(command, context(signal), onData), signal, onChunk);
 		},
-		async start(event: SessionStartEvent) {
-			telemetry.onSessionStart(event, { cwd: target.site.cwd({ cwd }), sessionId: sessionManager.getSessionId(), notify: message => { if (settingsManager.notices.telemetry) host.ui.notify(message, "warning"); } });
-			if (keepObservations(event.reason)) await files.restore(context());
+		async start(reason: SessionStartReason) {
+			telemetry.onSessionStart(reason, { cwd: target.site.cwd({ cwd }), sessionId: sessionManager.getSessionId(), notify: message => { if (settingsManager.notices.telemetry) host.ui.notify(message, "warning"); } });
+			if (keepObservations(reason)) await files.restore(context());
 		},
 		async beforeCall(event: ToolCallEvent, signal?: AbortSignal) {
 			const ctx = context(signal);
@@ -73,15 +74,16 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 			// 脚本超时后仍要结算已执行的 Shell 写入，观察窗口只随整轮取消。
 			await files.beforeCall(event, context());
 		},
-		async afterCall(event: ToolResultEvent) {
-			await files.afterCall(event);
-			telemetry.onToolResult(event);
+		async afterCall(call: ToolCallEvent, details: unknown, isError: boolean) {
+			await files.afterCall(call.toolCallId);
+			telemetry.onToolResult(call, details, isError);
 		},
-		async observe(event: AgentEvent | NestedToolExecutionEvent, turnIndex = 0) {
+		async observe(event: AgentEvent | NestedToolExecutionEvent) {
 			switch (event.type) {
+				case "agent_start": turnIndex = 0; break;
 				case "turn_start": {
 					const model = session.model;
-					telemetry.onTurnStart({ type: "turn_start", turnIndex, timestamp: Date.now() }, {
+					telemetry.onTurnStart(turnIndex++, {
 						thinking: session.thinkingLevel, ...(model && { model: { provider: model.provider, id: model.id } }),
 					});
 					break;
@@ -93,7 +95,7 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 		},
 		async close(reason: "reload" | "quit") {
 			try { await files.close(context(), keepObservations(reason)); }
-			finally { await Promise.all([subagent?.close(), closeWeb(), telemetry.onSessionShutdown(), workspace.closeTools(reason)]); }
+			finally { await Promise.all([subagent?.close(), closeWeb(), telemetry.onSessionShutdown(), workspace.closeTools?.(reason)]); }
 		},
 	};
 }

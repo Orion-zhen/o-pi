@@ -70,7 +70,7 @@ it.runIf(findPowerShell())("远端不继承登录环境时，PowerShell 默认�
 	const workspace = await openWorkspace({ ...process.env, POWERSHELL_TELEMETRY_OPTOUT: "0" });
 	await using session = remoteTools(workspace, host.path);
 	const input = { command: "Write-Output $env:POWERSHELL_TELEMETRY_OPTOUT" };
-	expect(await session.tools.approve({ type: "tool_call", toolName: "powershell", toolCallId: "powershell-1", input }, session.ctx)).toBeUndefined();
+	expect(await session.tools.approve({ toolName: "powershell", toolCallId: "powershell-1", input }, session.ctx)).toBeUndefined();
 	expect((await session.run("powershell", input)).structuredContent).toMatchObject({ exit_code: 0, output: expect.stringMatching(/^1\s*$/u) });
 });
 
@@ -122,7 +122,7 @@ it("同批写入中一项被审批拒绝，另一项仍返回进度并完成写�
 	const results = await Promise.all(files.map(async id => {
 		const input = { path: id, content: "saved" };
 		const call = { toolName: "write", toolCallId: id };
-		const blocked = await tools.approve({ type: "tool_call", ...call, input }, ctx);
+		const blocked = await tools.approve({ ...call, input }, ctx);
 		const result = blocked ?? await session.run("write", input, undefined, progress, id);
 		await tools.files.toolEnd({ type: "tool_execution_end", ...call, isError: !!blocked, result });
 		return result;

@@ -51,7 +51,7 @@ it("重复暂停并恢复并行子代理，复用已完成结果和子会话中�
 	});
 	try {
 		for (const [i, release] of releases.entries()) {
-			const running = i === 0 ? session.prompt("parent-task") : session.resume();
+			const running = i === 0 ? session.prompt("parent-task", "followUp") : session.resume();
 			await fast.promise;
 			await expect.poll(() => attempts, { timeout: 5000 }).toBe(i + 1);
 			session.pause();
@@ -87,7 +87,7 @@ it("子代理等待自动重试时暂停，恢复后从子检查点继续而不�
 		const details: unknown = event.partialResult.details;
 		if (isSubagentCard(details) && details.status === "running" && details.model) sessionFile = details.sessionFile;
 	});
-	const running = session.prompt("parent-task");
+	const running = session.prompt("parent-task", "followUp");
 	try {
 		await expect.poll(() => {
 			if (!sessionFile) return false;
@@ -118,7 +118,7 @@ it("重开会话后排队的子代理沿用委派选择，不重试已失败或�
 		if (seen.length === 1) return { text: "", finish: "length" };
 		return seen.length === 2 ? release.promise : { text: task };
 	};
-	const running = session.prompt("parent-task");
+	const running = session.prompt("parent-task", "followUp");
 	try {
 		await expect.poll(() => seen.length, { timeout: 5000 }).toBe(2);
 		session.pause();
@@ -155,7 +155,7 @@ it("三名子代理同时请求模型，全部返回后才依次启动两条 Bas
 	session.subscribe(event => {
 		if (event.type === "tool_execution_start" && event.toolName === "bash") commands.push(event.args.command);
 	});
-	const running = session.prompt("委派审查");
+	const running = session.prompt("委派审查", "followUp");
 	try {
 		await expect.poll(() => children, { timeout: 5000 }).toBe(3);
 		expect(commands).toEqual([]);
@@ -180,7 +180,7 @@ it("同轮工具按 Bash 分组，组内并行，失败后仍按提交顺序返�
 		if (event.type === "tool_execution_start") trace.push(`+${event.toolName}`);
 		if (event.type === "tool_execution_end") trace.push(`-${event.toolName}`);
 	});
-	await session.prompt("合并文件后读取");
+	await session.prompt("合并文件后读取", "followUp");
 	expect(trace.slice(0, 10)).toEqual(["+write", "+write", "-write", "-write", "+bash", "-bash", "+bash", "-bash", "+read", "+write"]);
 	const results = session.messages.filter(m => m.role === "toolResult");
 	expect(results.map(m => m.toolName)).toEqual(calls.map(c => c.tool));
@@ -203,7 +203,7 @@ it("脚本同时提交的调用也按 Bash 分组，不等待外层脚本结束"
 			tools.read("result.txt"),
 		]);
 		return results[3];` } };
-	await session.prompt("合并文件后读取");
+	await session.prompt("合并文件后读取", "followUp");
 	const result = session.messages.find(m => m.role === "toolResult");
 	expect(trace).toEqual(["+write", "+write", "-write", "-write", "+bash", "-bash", "+read", "-read"]);
 	expect(result?.content).toContainEqual({ type: "text", text: expect.stringContaining("ab") });
@@ -225,7 +225,7 @@ it("预检拒绝的调用不会卡住前组，也不会越过前组提前报错"
 			{ tool: "bash", args: { command: "printf last" } },
 		] };
 	};
-	await session.prompt("继续执行有效命令");
+	await session.prompt("继续执行有效命令", "followUp");
 	expect(schema).toMatchObject({ properties: { command: { type: "string" } } });
 	expect(completed).toEqual(["bash", "missing", "bash"]);
 	expect(session.messages.filter(m => m.role === "toolResult").map(m => m.isError)).toEqual([false, true, false]);
@@ -242,7 +242,7 @@ it("在前组结束时取消，不执行排队中的 Bash 和文件修改", asyn
 	session.subscribe(event => {
 		if (event.type === "tool_execution_end" && event.toolName === "read") session.agent.abort();
 	});
-	await session.prompt("取消后续调用");
+	await session.prompt("取消后续调用", "followUp");
 	const results = session.messages.filter(m => m.role === "toolResult");
 	expect(results.map(m => m.isError)).toEqual([false, true, true]);
 	expect(results.slice(1).map(m => m.durationMs)).toEqual([undefined, undefined]);
@@ -257,7 +257,7 @@ it("并行组启动时暂停，整组写完后才暂停，继续时不重复保�
 		calls: files.map(name => ({ tool: "write", args: { path: name, content: name } })),
 	};
 	session.subscribe(event => { if (event.type === "tool_execution_start") session.pause(); });
-	await session.prompt("并行写入两个文件");
+	await session.prompt("并行写入两个文件", "followUp");
 	expect(session.canResume).toBe(true);
 	for (const name of files) expect(await readFile(path.join(cwd, name), "utf8")).toBe(name);
 	await session.resume();
@@ -273,7 +273,7 @@ it.skipIf(process.platform === "win32")("暂停等待当前 Bash 完成，下一
 		{ tool: "bash", args: { command: "echo end >> steps" } },
 	] };
 	const steps = () => readFile(path.join(cwd, "steps"), "utf8");
-	const running = session.prompt("分步执行");
+	const running = session.prompt("分步执行", "followUp");
 	try { await expect.poll(steps).toBe("start\n"); }
 	finally { session.pause(); await writeFile(path.join(cwd, "go"), ""); await running; }
 	expect(await steps()).toBe("start\ndone\n");
@@ -291,7 +291,7 @@ it("整轮都被 SDK 预检拒绝时，仍按顺序发布失败并提交结果",
 	reply = request => request.messages.some(m => m.role === "tool") ? { text: "done" } : {
 		calls: names.map(tool => ({ tool, args: {} })),
 	};
-	await session.prompt("尝试不可用的工具");
+	await session.prompt("尝试不可用的工具", "followUp");
 	expect(ended).toEqual(names);
 	const results = session.messages.filter(m => m.role === "toolResult");
 	expect(results.map(m => m.toolName)).toEqual(names);
@@ -305,7 +305,7 @@ it("模型未提供调用 ID 时，在启动首个工具前拒绝整轮", async 
 		if (event.type === "tool_execution_start") started.push(event.toolName);
 	});
 	reply = () => ({ calls: ["first", "second"].map(name => ({ id: "", tool: "bash", args: { command: `printf ${name}` } })) });
-	await session.prompt("检查无效调用");
+	await session.prompt("检查无效调用", "followUp");
 	expect(started).toEqual([]);
 	expect(session.state.errorMessage).toMatch(/tool call id/i);
 });
@@ -326,7 +326,7 @@ it.each(["read", "missing"])("%s 结束事件转发失败时收齐当前组，�
 		{ tool: "write", args: { path: "sibling.txt", content: "done" } },
 		{ tool: "bash", args: { command: "printf unexpected" } },
 	] });
-	await session.prompt("停止后续调用");
+	await session.prompt("停止后续调用", "followUp");
 	expect(session.state.errorMessage).toBe("observer failed");
 	expect(trace.slice(0, 2)).toEqual([`+${tool}`, "+write"]);
 	expect(trace.slice(2, 4).sort()).toEqual([`-${tool}`, "-write"]);
@@ -343,7 +343,7 @@ it("进度通知失败时等待命令收尾，不启动后续修改", async () =
 	session.subscribe(event => {
 		if (event.type === "tool_execution_update") throw new Error("update failed");
 	});
-	await session.prompt("等待命令退出");
+	await session.prompt("等待命令退出", "followUp");
 	expect(session.state.errorMessage).toBe("update failed");
 	expect(await readFile(path.join(cwd, "finished.txt"), "utf8")).toBe("done");
 	await expect(readFile(path.join(cwd, "later.txt"))).rejects.toMatchObject({ code: "ENOENT" });
@@ -354,7 +354,7 @@ it("截断的回复由 SDK 拒绝，不启动文件修改", async () => {
 	reply = request => request.messages.some(m => m.role === "tool") ? { text: "done" } : {
 		finish: "length", calls: ["a", "b"].map(name => ({ tool: "write", args: { path: name, content: name } })),
 	};
-	await session.prompt("截断文件修改");
+	await session.prompt("截断文件修改", "followUp");
 	const results = session.messages.filter(m => m.role === "toolResult");
 	expect(results.map(m => m.isError)).toEqual([true, true]);
 	for (const name of ["a", "b"]) await expect(readFile(path.join(cwd, name))).rejects.toMatchObject({ code: "ENOENT" });

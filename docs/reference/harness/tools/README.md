@@ -21,7 +21,7 @@ GUI 在输入框下方打开工具选择器，TUI 输入 `/tools`。模型能否
 | 本地 | 随包预设、用户配置、受信任项目配置依次生效 | 用户 `configs/tools.jsonc` |
 | [SSH 或 WSL](../../remote-worker.md) | 随包预设，受信任项目可覆盖。不读取两端的用户工具选择 | 远端项目 `.pi/configs/tools.jsonc`，未信任时不能保存 |
 
-- 省略 `default_tools` 时继承上一层。非空列表替换普通工具集合。
+- 省略 `default_tools` 时继承上一层。非空字符串数组替换普通工具集合。远端项目配置为空文件或 `default_tools` 类型错误时，会话报告错误并停用默认工具保存，修正配置后重载即可。
 - 用户配置和远端项目配置中的空列表清空普通工具。本地项目空列表继承用户选择。
 - 所有平台默认启用 `bash`。工作区的 `PATH` 中有 `pwsh` 或 `powershell` 时，可手动启用 `powershell`。
 - `tool_search` 随[候选工具](codemode.md#工具发现)自动管理，不作为普通工具保存。

@@ -43,8 +43,9 @@ export async function executePdfFetch(
 				? await renderPages(document, ranges, resource.textPages)
 				: await extractText(document, ranges, resource.textPages, intent);
 			signal.throwIfAborted();
-			const stored = options.snapshots.setPdf(cacheKey, { ...resource, textPages: output.textPages }, snapshot === "hit" ? resource : undefined);
-			const { media, selection, omissions } = output;
+			const { media, selection, omissions, textPages } = output;
+			const previous = snapshot === "hit" ? resource : undefined;
+			const stored = textPages !== previous?.textPages && options.snapshots.setPdf(cacheKey, { ...resource, textPages }, previous);
 			const details: WebFetchSuccessDetails = {
 				status: "success", scope: "static_response", page_kind: "pdf", text_source: media ? "metadata" : "pdf",
 				completeness: media ? "complete" : "partial", omissions,
@@ -97,15 +98,18 @@ async function renderPages(document: PdfDocument, ranges: ResolvedReadRange[], t
 interface PageSpan { number: number; start: number; end: number }
 
 async function extractText(document: PdfDocument, ranges: ResolvedReadRange[], cached: WebFetchPdf["textPages"], window: TextWindow): Promise<PdfOutput> {
-	const textPages = new Map(cached);
+	let textPages: Map<number, string> | undefined;
 	const spans: PageSpan[] = [];
 	const chunks: string[] = [];
 	let length = 0;
 	let emptyPages = false;
 	for (const range of ranges) {
 		for (let number = range.start; number <= range.end; number++) {
-			const text = textPages.get(number) ?? await document.readPageText(number);
-			textPages.set(number, text);
+			let text = cached.get(number);
+			if (text === undefined) {
+				text = await document.readPageText(number);
+				(textPages ??= new Map(cached)).set(number, text);
+			}
 			emptyPages ||= text.length === 0;
 			const chunk = `${text}\n\n`;
 			spans.push({ number, start: length, end: length + chunk.length });
@@ -118,7 +122,7 @@ async function extractText(document: PdfDocument, ranges: ResolvedReadRange[], c
 	const { range } = selectText(text, window);
 	const note = emptyPages ? '\nPages without extractable text are not searched. Use mode="image" to inspect them.' : "";
 	return {
-		selection: { range, text: pageText(text, range, spans) + note }, pages: { pages: formatReadRanges(ranges) }, textPages,
+		selection: { range, text: pageText(text, range, spans) + note }, pages: { pages: formatReadRanges(ranges) }, textPages: textPages ?? cached,
 		omissions: [{ kind: "pdf_content", reason: emptyPages ? "no_text_layer" : "pdf_text_only" }],
 	};
 }

@@ -1,21 +1,20 @@
 import { createMcpToolName } from "@earendil-works/pi-mcp";
-import type { McpExposure } from "../types.ts";
 import type { ToolSelection } from "../../discovery/directory.ts";
 import { serverNamespace } from "./discovery.ts";
 import { createMcpToolDefinition } from "./definition.ts";
 import type { McpToolSelection } from "./selection.ts";
-import { createMcpResourceToolDefinitions } from "./resources.ts";
+import { createMcpResourceToolDefinitions, type McpResourceExposure } from "./resources.ts";
 import { getMcpToolExposure } from "../validate.ts";
 import { exposureOf, type McpServer, type StartedServer } from "../server.ts";
 
 export function connectionTools(enabled: McpServer[], catalog: ToolSelection, selection: McpToolSelection) {
 	const resourceServers = () => enabled.flatMap(({ entry, connection }) =>
 		connection?.hasResources && exposureOf(entry) !== "hidden" ? [connection] : []);
-	let resourceToolsExposure: McpExposure = "hidden";
+	let resourceToolsExposure: McpResourceExposure = "hidden";
 
 	function syncResourceTools() {
-		const exposures = new Set(resourceServers().map(server => exposureOf(server.entry)));
-		const next = (["direct", "codemode", "deferred"] as const).find(candidate => exposures.has(candidate)) ?? "hidden";
+		const servers = resourceServers();
+		const next = servers.some(server => exposureOf(server.entry) === "direct") ? "direct" : servers.length ? "deferred" : "hidden";
 		if (next === resourceToolsExposure) return;
 		const wasDirect = resourceToolsExposure === "direct";
 		resourceToolsExposure = next;

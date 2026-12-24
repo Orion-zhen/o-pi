@@ -88,10 +88,8 @@ export class InteractiveInput {
 				if (command.name === "mcp" && isMcpLogin(args)) this.mcpLogin = login = task;
 				await task;
 			} else {
-				await session.prompt(route ?? messageText(input), {
-					images: input.images.map(({ data, mimeType }) => ({ type: "image", data, mimeType })),
-					streamingBehavior: input.behavior,
-				});
+				await session.prompt(route ?? messageText(input), input.behavior,
+					input.images.map(({ data, mimeType }) => ({ type: "image", data, mimeType })));
 			}
 		} finally {
 			if (login && this.mcpLogin === login) {

@@ -15,7 +15,7 @@ import { readCurrentSystemPrompt } from "../../../../src/harness/context/system-
 import { openRemoteWorkspace, type RemoteWorkspace } from "../../../../src/harness/workspace/remote/workspace.ts";
 import { remoteTools } from "./tools.ts";
 
-function promptOptions(selectedTools: string[], skills: SystemPromptOptions["skills"] = []): SystemPromptOptions {
+function promptOptions(selectedTools: string[], skills: SystemPromptOptions["skills"] = new Map()): SystemPromptOptions {
 	return { selectedTools, visibleTools: selectedTools, toolGuidelines: [], discovery: {}, skills };
 }
 
@@ -41,9 +41,9 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const session = createRemoteSession(workspace);
 		await mkdir(local, { recursive: true });
 		await writeFile(path.join(local, "AGENTS.md"), "host preview instruction");
-		const base = promptOptions(["skill"], [
-			{ name: "preview", description: "preview skill", path: filePath, scope: "user", disableModelInvocation: false },
-		]);
+		const base = promptOptions(["skill"], new Map([
+			["preview", { name: "preview", description: "preview skill", path: filePath, scope: "user", disableModelInvocation: false }],
+		]));
 		const original = structuredClone(base);
 		const ctx = { cwd: local, sessionManager: SessionManager.create(local, local), live: undefined,
 			isProjectTrusted: () => false, promptOptions: () => base };
@@ -285,10 +285,10 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await after.files.restore(ctx);
 			const input = { command: `printf ' via bash' >> ${name}` };
 			const call = { toolName: "bash", toolCallId: "bash-1" };
-			expect(await after.approve({ type: "tool_call", ...call, input }, ctx)).toBeUndefined();
+			expect(await after.approve({ ...call, input }, ctx)).toBeUndefined();
 			const bash = await executeTool(after.registered, "bash", input, ctx);
 			expect(bash.structuredContent).toMatchObject({ exit_code: 0 });
-			await after.files.afterCall({ type: "tool_result", ...call, input, ...bash });
+			await after.files.afterCall(call.toolCallId);
 			await after.files.toolEnd({ type: "tool_execution_end", ...call, isError: false, result: bash });
 			const result = await executeTool(after.registered, "edit", { path: name, edits: [{ old: "before", new: "after" }] }, ctx);
 			expect(result.details).toMatchObject({ status: "applied" });
@@ -414,7 +414,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const tool = async (name: string, args: unknown) => textResult(await executeTool(registered, name, args, ctx));
 		async function writeNote(content: string) {
 			const input = { path: "skill://review/approved.txt", content };
-			expect(await tools.approve({ type: "tool_call", toolName: "write", toolCallId: "write-1", input }, ctx)).toBeUndefined();
+			expect(await tools.approve({ toolName: "write", toolCallId: "write-1", input }, ctx)).toBeUndefined();
 			const result = await executeTool(registered, "write", input, ctx);
 			expect(result.details).toMatchObject({ status: "written" });
 		}
@@ -431,7 +431,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			await tools.discover();
 			expect(await tool("read", { path: file })).toContain("host");
 			const pending = { path: "skill://review/approved.txt", content: "old approval" };
-			expect(await tools.approve({ type: "tool_call", toolName: "write", toolCallId: "write-1", input: pending }, ctx)).toBeUndefined();
+			expect(await tools.approve({ toolName: "write", toolCallId: "write-1", input: pending }, ctx)).toBeUndefined();
 			await load();
 			expect(await tool("write", pending)).toContain("mount changed after approval");
 			expect(await tool("read", { path: file })).toContain("project");
@@ -468,7 +468,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 			const session = createRemoteSession(ws);
 			const tools = workspaceTools(session, dir);
 		const { registered } = tools;
-			return { ws, approve: (input: {command: string}) => tools.approve({ type: "tool_call", toolName: "bash", input, toolCallId: "bash-env" }, ctx),
+			return { ws, approve: (input: {command: string}) => tools.approve({ toolName: "bash", input, toolCallId: "bash-env" }, ctx),
 				run: (input: {command: string}) => executeTool(registered, "bash", input, ctx) };
 		}
 		try {
@@ -514,7 +514,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const tool = (input: { command: string }) => executeTool(registered, "bash", input, ctx);
 		try {
 			const input = { command: 'printf "seen:%s|%s|%s|%s" "$OPI_TEST_TOKEN" "$OPI_TEST_PROJECT" "$VIRTUAL_ENV" "$PI_SESSION_ID"' };
-			expect(await tools.approve({ type: "tool_call", toolName: "bash", input, toolCallId: "env" }, ctx)).toBeUndefined();
+			expect(await tools.approve({ toolName: "bash", input, toolCallId: "env" }, ctx)).toBeUndefined();
 			await writeFile(shellConfig, JSON.stringify({ ...config, environment: { inherit: false } }));
 			await rename(path.join(venv, "pyvenv.cfg"), path.join(venv, "removed.cfg"));
 			expect(textResult(await tool(input))).toContain(`seen:|remote|${venv}|${sessionManager.getSessionId()}`);
@@ -542,7 +542,7 @@ describe.runIf(process.env.OPI_TEST_SSHD === "1")("真实 SSH 工作区", () => 
 		const tools = workspaceTools(session, dir, sessionManager);
 		const { registered } = tools;
 		const command = 'bash "skill://check/check task.sh"';
-		const approve = (input: { command: string; workdir?: string }) => tools.approve({ type: "tool_call", toolName: "bash", input, toolCallId: "bash-1" }, ctx);
+		const approve = (input: { command: string; workdir?: string }) => tools.approve({ toolName: "bash", input, toolCallId: "bash-1" }, ctx);
 		try {
 			await tools.discover();
 			await tools.load("check", ctx);

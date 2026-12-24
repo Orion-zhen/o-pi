@@ -5,7 +5,7 @@ import { SessionDialogs } from "./dialogs.ts";
 import { sessionEntryToContextMessages } from "../../harness/context/messages.ts";
 import type { SessionManager } from "../../harness/session/history/manager.ts";
 import { lstatSync, statSync } from "node:fs";
-import type { SessionStartEvent } from "../../harness/session/events.ts";
+import type { SessionStartReason } from "../../harness/session/events.ts";
 import { AttachmentStore } from "../history/attachment-store.ts";
 import { SubagentRuns } from "../updates/subagent-runs.ts";
 import { TranscriptHistory } from "../history/projection.ts";
@@ -68,10 +68,10 @@ export class HostSession {
 	private stamp: string | undefined;
 	private awaitingMessage: boolean;
 
-	constructor(readonly host: AppHost, manager: SessionManager, private startEvent: SessionStartEvent) {
+	constructor(readonly host: AppHost, manager: SessionManager, private startReason: SessionStartReason) {
 		this.file = manager.getSessionFile();
 		this.resources = { state: "unloaded", manager };
-		this.awaitingMessage = startEvent.reason === "startup" || startEvent.reason === "new";
+		this.awaitingMessage = startReason === "startup" || startReason === "new";
 		this.id = manager.getSessionId();
 		this.cwd = managerWorkspace(manager);
 		this.sdkCwd = manager.getCwd();
@@ -213,7 +213,7 @@ export class HostSession {
 		const subagents = new SubagentRuns(this.sessionStorageKey, payloads);
 		this.titleGeneration = undefined;
 		const task = this.origin.run(client, () => InteractiveSession.open(manager, {
-			event: this.startEvent, trust: this.host.projectTrust, approvalStore: this.approvalStore,
+			reason: this.startReason, trust: this.host.projectTrust, approvalStore: this.approvalStore,
 			cachedScope: this.scopedModels, lifetime, target: this.target, takeRemote,
 		}, sessionHandlers(this, dialogs, subagents))).then(async interactive => {
 			let updates: ReturnType<typeof subscribeSession>;
@@ -223,7 +223,7 @@ export class HostSession {
 			// 退出中的启动正常结算，但不重新挂载正在释放的资源。
 			if (!this.closed) {
 				this.resources = loaded;
-				this.startEvent = { type: "session_start", reason: "resume" };
+				this.startReason = "resume";
 				this.publishSnapshot();
 			}
 			return loaded;

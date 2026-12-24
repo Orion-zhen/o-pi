@@ -17,7 +17,6 @@ import type { InitialSelection } from "../models/selection/session.ts";
 import type { TelemetryService } from "../observability/telemetry/service.ts";
 import type { AgentInstructions } from "../context/resources/agent-profile.ts";
 import type { WorkspaceResources } from "../context/resources/catalog.ts";
-import type { SessionStartEvent } from "./events.ts";
 
 export type SessionHost = {
 	kind: "interactive";
@@ -44,19 +43,13 @@ export interface SessionConfig {
 	telemetry: TelemetryService;
 	mcp: import("./tools/mcp.ts").McpPresentation;
 	resources: WorkspaceResources;
-	loadResources(): void;
 	agent: Agent;
 	settingsManager: WorkspaceSettings;
 	modelRuntime: WorkspaceModels;
 	cacheWarmer: CacheWarmer;
 	sessionManager: SessionManager;
-	initialActiveToolNames: string[];
-	sessionStartEvent: SessionStartEvent;
 }
 
 export type PromptImage = ImageContent & { mimeType: typeof INLINE_IMAGE_TYPES[number] };
 
-export interface PromptOptions {
-	images?: PromptImage[];
-	streamingBehavior?: "steer" | "followUp";
-}
+export type PromptMode = "steer" | "followUp";

@@ -1,14 +1,7 @@
 import { basename, dirname } from "node:path";
 import type { SourceInfo } from "../../workspace/resources/source.ts";
-import type { Skill } from "./types.ts";
+import { SkillLoadError, type Skill } from "./types.ts";
 import { parseFrontmatter } from "../../workspace/resources/frontmatter.ts";
-
-export class SkillFrontmatterError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "SkillFrontmatterError";
-	}
-}
 
 export function parseSkillFile(raw: string, fallbackName: string) {
 	const { frontmatter, body } = parseSkillFrontmatter(raw);
@@ -16,12 +9,12 @@ export function parseSkillFile(raw: string, fallbackName: string) {
 	const description = stringField(frontmatter, "description");
 
 	if (!isValidSkillName(name)) {
-		throw new SkillFrontmatterError("skill name must be 1-64 lowercase alphanumeric/hyphen characters without edge or repeated hyphens.");
+		throw new SkillLoadError("SKILL_INVALID", "skill name must be 1-64 lowercase alphanumeric/hyphen characters without edge or repeated hyphens.");
 	}
 	if (description === undefined || description.trim().length === 0) {
-		throw new SkillFrontmatterError("skill description is required.");
+		throw new SkillLoadError("SKILL_INVALID", "skill description is required.");
 	}
-	if (description.length > 1024) throw new SkillFrontmatterError("skill description must be 1-1024 characters.");
+	if (description.length > 1024) throw new SkillLoadError("SKILL_INVALID", "skill description must be 1-1024 characters.");
 	return { name, description, body, disableModelInvocation: frontmatter["disable-model-invocation"] === true };
 }
 
@@ -30,7 +23,7 @@ function parseSkillFrontmatter(raw: string) {
 		return parseFrontmatter(raw);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		throw new SkillFrontmatterError(`failed to parse skill frontmatter: ${message}`);
+		throw new SkillLoadError("SKILL_INVALID", `failed to parse skill frontmatter: ${message}`);
 	}
 }
 

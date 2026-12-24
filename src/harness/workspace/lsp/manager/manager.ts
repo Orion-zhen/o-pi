@@ -111,14 +111,13 @@ export class LspManager {
 		if (route === undefined) return undefined;
 		const requests = new AnalysisRequests(input.signal, milliseconds(workspace.config.request_timeout_seconds));
 		try {
-			const result = await requests.run(async (signal) => {
+			return await requests.run(async (signal) => {
 				const client = workspace.client(route.server);
 				const symbols = await client.documentSymbols(lspDocument(input.filePath, input.content, route.languageId), signal);
 				return symbols.status === "ok" ? analyzeLspDocument({
 					path: path.relative(input.workspaceRoot, input.filePath).split(path.sep).join("/"), filePath: input.filePath,
 				}, new SourceIndex(input.content), symbols.value) : undefined;
 			});
-			return result.status === "ok" ? result.value : undefined;
 		} finally {
 			requests.dispose();
 		}

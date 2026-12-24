@@ -6,7 +6,7 @@ import { approvalText, hasSensitiveEnvironment } from "../presentation.ts";
 import type { ReviewOpinion } from "./dialog-types.ts";
 import type { ModelUsage } from "../../../observability/stats/background-usage.ts";
 import type { ReviewPlan } from "./timing.ts";
-import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest } from "../types.ts";
+import type { ApprovalGateConfig, ApprovalRequest, AskDecision } from "../types.ts";
 import { reviewContext, reviewPrompt } from "./context.ts";
 
 const parameters = obj({ decision: { ...oneOf(["allow", "deny"]), type: "string" }, reason: str() });
@@ -31,7 +31,7 @@ function parseReview(response: AssistantMessage): ReviewOpinion {
 }
 
 export function prepareReview(ctx: GateContext, config: ApprovalGateConfig["ai_review"], id: string, request: ApprovalRequest,
-	decision: Extract<ApprovalDecision, { kind: "ask" }>, recordUsage: (message: ModelUsage) => void): ReviewPlan | undefined {
+	decision: AskDecision, recordUsage: (message: ModelUsage) => void): ReviewPlan | undefined {
 	if (!config.enabled) return;
 	if ("units" in request ? hasSensitiveEnvironment(request) : request.tool === "webfetch" && request.detail.redacted) return "unavailable";
 	return {

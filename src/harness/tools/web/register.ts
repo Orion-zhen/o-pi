@@ -71,7 +71,6 @@ export function createWebTools(registerTool: RegisterWorkspaceTool) {
 			promptGuidelines: [WEB_CONTENT_GUIDELINE],
 			parameters: webSearchParameters,
 			outputSchema: webSearchOutputSchema,
-			annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 			async execute(_toolCallId, params, signal, onUpdate) {
 				const result = toolResult(await runtime.search(params, webContext(signal, onUpdate)));
 				if (result.details.status === "success") result.structuredContent = webSearchStructuredOutput(result.details);

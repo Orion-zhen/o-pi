@@ -3,105 +3,70 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, fstatSync, ftruncateSync, mkdirSync, openSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { normalizePath, resolvePath, getDefaultSessionDirPath } from "../../platform/storage/agent-paths.ts";
-import { migrateSessionEntries, loadSessionFile, getSessionHeaderCwd } from "./jsonl.ts";
+import { loadSessionFile, type SessionData } from "./jsonl.ts";
 import { buildSessionProjection, buildContextEntries } from "./projection.ts";
 import type { CustomMessage, BashExecutionMessage } from "./messages.ts";
 import { CURRENT_SESSION_VERSION } from "./types.ts";
 import type {
-	SessionEntry, FileEntry, SessionHeader, CompactionEntry, BranchSummaryEntry, ContextEdit, ContextEditEntry,
+	SessionEntry, SessionHeader, CompactionEntry, BranchSummaryEntry, ContextEdit, ContextEditEntry,
 	CustomEntry, CustomMessageEntry, LabelEntry, ModelChangeEntry, SessionInfoEntry, SessionMessageEntry,
 	SessionProjection, ThinkingLevelChangeEntry, UsageEntry,
 } from "./types.ts";
 
 function generateId(existing: { has(id: string): boolean }, batch?: ReadonlySet<string>): string {
-	for (let i = 0; i < 100; i++) {
-		const id = randomUUID().slice(0, 8);
-		if (!existing.has(id) && !batch?.has(id)) return id;
-	}
-	return randomUUID();
+	let id: string;
+	do { id = randomUUID().slice(0, 8); } while (existing.has(id) || batch?.has(id));
+	return id;
 }
 
+type SessionFile =
+	| { state: "new"; path?: string; data?: SessionData }
+	| { state: "empty"; path: string; data?: never }
+	| { state: "ready" | "unterminated"; path: string; data: SessionData };
+
 export class SessionManager {
-	private header: SessionHeader;
-	private sessionFile: string;
-	private sessionDir: string;
-	private cwd: string;
-	private needsSeparator = false;
-	private flushed = false;
-	private existingEmpty = false;
-	private fileEntries: FileEntry[];
-	private byId: Map<string, SessionEntry> = new Map();
-	private labelsById = new Map<string, LabelEntry>();
+	private readonly header: Readonly<SessionHeader>;
+	private readonly sessionFile: string;
+	private readonly sessionDir: string;
+	private readonly cwd: string;
+	private readonly entries: SessionEntry[];
+	private readonly byId = new Map<string, SessionEntry>();
+	private readonly labelsById = new Map<string, LabelEntry>();
+	private fileState: SessionFile["state"];
 	private leafId: string | null = null;
 
-	private constructor(
-		cwd: string,
-		customSessionDir: string | undefined,
-		file?: string,
-		initial?: ReturnType<typeof loadSessionFile>,
-	) {
+	private constructor(cwd: string, customSessionDir?: string, file: SessionFile = { state: "new" }) {
 		this.cwd = resolvePath(cwd);
 		this.sessionDir = customSessionDir ? normalizePath(customSessionDir) : getDefaultSessionDirPath(this.cwd);
-		this.header = initial?.header ?? this.newHeader();
-		this.sessionFile = file ?? this.newFilePath();
-		this.fileEntries = initial?.entries ?? [this.header];
-		this.buildIndex();
-	}
-
-	private newHeader(source?: SessionHeader, parentSession?: string): SessionHeader {
-		return {
-			...source, type: "session", version: CURRENT_SESSION_VERSION, id: uuidv7(), timestamp: new Date().toISOString(), cwd: this.cwd,
-			...(parentSession !== undefined && { parentSession }),
-		};
-	}
-
-	private newFilePath(): string {
-		const { timestamp, id } = this.header;
-		return join(this.sessionDir, `${timestamp.replace(/[:.]/g, "-")}_${id}.jsonl`);
-	}
-
-	newSession(options: { parentSession: string }): void {
-		this.startSession([], undefined, options.parentSession);
-	}
-
-	private startSession(entries: SessionEntry[], source?: SessionHeader, parentSession?: string) {
-		this.header = this.newHeader(source, parentSession);
-		this.sessionFile = this.newFilePath();
-		this.fileEntries = [this.header, ...entries];
-		this.buildIndex();
-		this.needsSeparator = false;
-		this.flushed = false;
-		this.existingEmpty = false;
-	}
-
-	private buildIndex(): void {
-		migrateSessionEntries(this.fileEntries, this.header);
-		this.byId.clear();
-		this.labelsById.clear();
-		this.leafId = null;
-		for (const entry of this.fileEntries) {
-			if (entry.type === "session") continue;
-			this.index(entry);
-		}
+		const timestamp = new Date().toISOString();
+		this.fileState = file.state;
+		this.header = file.state === "new" || file.state === "empty"
+			? { type: "session", version: CURRENT_SESSION_VERSION, timestamp, ...file.data?.header, id: uuidv7(), cwd: this.cwd }
+			: file.data.header;
+		this.sessionFile = file.path ?? join(this.sessionDir, `${timestamp.replace(/[:.]/g, "-")}_${this.header.id}.jsonl`);
+		this.entries = file.data?.entries ?? [];
+		for (const entry of this.entries) this.index(entry);
 	}
 
 	private writeInitialFile(): void {
 		const file = this.sessionFile;
 		mkdirSync(dirname(file), { recursive: true });
-		const fd = openSync(file, this.existingEmpty ? "r+" : "wx", 0o600);
+		const empty = this.fileState === "empty";
+		const fd = openSync(file, empty ? "r+" : "wx", 0o600);
 		try {
-			if (this.existingEmpty && fstatSync(fd).size) throw new Error(`会话文件已被修改：${file}`);
+			if (empty && fstatSync(fd).size) throw new Error(`会话文件已被修改：${file}`);
 			try {
-				for (const entry of this.fileEntries) writeFileSync(fd, `${JSON.stringify(entry)}\n`);
+				writeFileSync(fd, `${JSON.stringify(this.header)}\n`);
+				for (const entry of this.entries) writeFileSync(fd, `${JSON.stringify(entry)}\n`);
 			} catch (error) {
-				if (this.existingEmpty) ftruncateSync(fd, 0);
+				if (empty) ftruncateSync(fd, 0);
 				else unlinkSync(file);
 				throw error;
 			}
 		} finally {
 			closeSync(fd);
 		}
-		this.flushed = true;
+		this.fileState = "ready";
 	}
 
 	getCwd(): string {
@@ -117,27 +82,22 @@ export class SessionManager {
 	}
 
 	get persistedFile(): string | undefined {
-		return this.flushed || this.existingEmpty ? this.sessionFile : undefined;
+		return this.fileState === "new" ? undefined : this.sessionFile;
 	}
 
 	getSessionFile(): string {
 		return this.sessionFile;
 	}
 
-	private hasConversation(): boolean {
-		return this.fileEntries.some(
-			(e) => e.type === "message" && (e.message.role === "user" || e.message.role === "assistant"),
-		);
-	}
-
 	private persistEntries(entries: SessionEntry[]): void {
-		if (!this.flushed) {
-			if (this.existingEmpty || this.hasConversation()) this.writeInitialFile();
-		} else {
-			const lines = entries.map(entry => JSON.stringify(entry)).join("\n");
-			appendFileSync(this.sessionFile, `${this.needsSeparator ? "\n" : ""}${lines}\n`);
-			this.needsSeparator = false;
+		if (this.fileState === "new" || this.fileState === "empty") {
+			const hasConversation = entries.some(e => e.type === "message" && (e.message.role === "user" || e.message.role === "assistant"));
+			if (this.fileState === "empty" || hasConversation) this.writeInitialFile();
+			return;
 		}
+		const lines = entries.map(entry => JSON.stringify(entry)).join("\n");
+		appendFileSync(this.sessionFile, `${this.fileState === "unterminated" ? "\n" : ""}${lines}\n`);
+		this.fileState = "ready";
 	}
 
 	private index(entry: SessionEntry): void {
@@ -153,11 +113,11 @@ export class SessionManager {
 	}
 
 	private appendBatch(entries: SessionEntry[]): void {
-		this.fileEntries.push(...entries);
+		this.entries.push(...entries);
 		try {
 			this.persistEntries(entries);
 		} catch (error) {
-			this.fileEntries.length -= entries.length;
+			this.entries.length -= entries.length;
 			throw error;
 		}
 		for (const entry of entries) this.index(entry);
@@ -202,7 +162,7 @@ export class SessionManager {
 	}
 
 	getSessionName(): string | undefined {
-		return this.fileEntries.findLast(entry => entry.type === "session_info")?.name?.trim() || undefined;
+		return this.entries.findLast(entry => entry.type === "session_info")?.name?.trim() || undefined;
 	}
 
 	appendCustomMessageEntry<T = unknown>(
@@ -271,7 +231,7 @@ export class SessionManager {
 		return buildSessionProjection(this.getBranch());
 	}
 
-	getHeader(): SessionHeader {
+	getHeader(): Readonly<SessionHeader> {
 		return this.header;
 	}
 
@@ -280,7 +240,7 @@ export class SessionManager {
 	}
 
 	getEntries(): SessionEntry[] {
-		return this.fileEntries.filter((e): e is SessionEntry => e.type !== "session");
+		return this.entries.slice();
 	}
 
 	branch(leafId: string | null): void {
@@ -315,7 +275,7 @@ export class SessionManager {
 			...result, fromHook: false });
 	}
 
-	createBranchedSession(leafId: string): void {
+	private branchEntries(leafId: string): SessionEntry[] {
 		const path = this.getBranch(leafId);
 		if (path.length === 0) {
 			throw new Error(`Entry ${leafId} not found`);
@@ -351,8 +311,15 @@ export class SessionManager {
 			pathEntryIds.add(id);
 			parentId = id;
 		}
-		this.startSession(entries, this.getHeader(), this.sessionFile);
-		this.persistEntries(entries);
+		return entries;
+	}
+
+	fork(leafId: string | null): SessionManager {
+		const entries = leafId === null ? [] : this.branchEntries(leafId);
+		const header = { ...this.header, version: CURRENT_SESSION_VERSION, timestamp: new Date().toISOString(), parentSession: this.sessionFile };
+		const manager = new SessionManager(this.cwd, this.sessionDir, { state: "new", data: { header, entries } });
+		manager.persistEntries(entries);
+		return manager;
 	}
 
 	static create(cwd: string, sessionDir?: string): SessionManager {
@@ -362,40 +329,27 @@ export class SessionManager {
 	static open(path: string, sessionDir?: string, cwdOverride?: string): SessionManager {
 		const resolvedPath = resolvePath(path);
 		const loaded = loadSessionFile(resolvedPath);
-		const cwd = cwdOverride ?? (loaded && getSessionHeaderCwd(loaded.header)) ?? process.cwd();
-		const manager = new SessionManager(cwd, sessionDir, resolvedPath, loaded);
-		if (loaded) {
-			manager.flushed = true;
-			manager.needsSeparator = loaded.needsSeparator;
-		} else {
-			const info = statSync(resolvedPath, { throwIfNoEntry: false });
-			if (info?.size) throw new Error(`Session file is not a valid pi session: ${resolvedPath}`);
-			manager.existingEmpty = info !== undefined;
-		}
-		return manager;
+		const cwd = cwdOverride ?? (typeof loaded?.data.header.cwd === "string" ? loaded.data.header.cwd : process.cwd());
+		if (loaded) return new SessionManager(cwd, sessionDir, loaded);
+		const info = statSync(resolvedPath, { throwIfNoEntry: false });
+		if (info?.size) throw new Error(`Session file is not a valid pi session: ${resolvedPath}`);
+		return new SessionManager(cwd, sessionDir, { path: resolvedPath, state: info ? "empty" : "new" });
 	}
 
-	static forkFrom(
-		sourcePath: string,
-		targetCwd: string,
-		sessionDir?: string,
-	): SessionManager {
+	static forkFrom(sourcePath: string, targetCwd: string, sessionDir?: string): SessionManager {
 		const resolvedSourcePath = resolvePath(sourcePath);
-		const resolvedTargetCwd = resolvePath(targetCwd);
 		const loaded = loadSessionFile(resolvedSourcePath);
 		if (!loaded) throw new Error(`Cannot fork: source session file is empty or invalid: ${resolvedSourcePath}`);
-		const { header, entries } = loaded;
-		const manager = SessionManager.create(resolvedTargetCwd, sessionDir);
-		manager.copyEntries({ ...header, parentSession: resolvedSourcePath, timestamp: new Date().toISOString() }, entries.slice(1));
-		return manager;
+		const { header, entries } = loaded.data;
+		return SessionManager.fromEntries(targetCwd, {
+			header: { ...header, parentSession: resolvedSourcePath, timestamp: new Date().toISOString() }, entries,
+		}, sessionDir);
 	}
 
 	/** 导入和跨工作区复制都创建新文件，保留来源条目身份。 */
-	copyEntries(header: SessionHeader, entries: FileEntry[]): void {
-		if (this.flushed) throw new Error("复制目标必须是新会话。");
-		this.header = { ...header, id: this.header.id, cwd: this.cwd };
-		this.fileEntries = [this.header, ...entries];
-		this.buildIndex();
-		this.writeInitialFile();
+	static fromEntries(cwd: string, source: SessionData, sessionDir?: string): SessionManager {
+		const manager = new SessionManager(cwd, sessionDir, { state: "new", data: { header: source.header, entries: source.entries.slice() } });
+		manager.writeInitialFile();
+		return manager;
 	}
 }

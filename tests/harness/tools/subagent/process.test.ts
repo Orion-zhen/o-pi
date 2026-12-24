@@ -145,7 +145,7 @@ it("按预设委派时保留任务原文，侧栏收到关联消息的增量，�
 	expect(s.observed[1]).toHaveProperty("message", expect.objectContaining({ role: "assistant" }));
 	const snapshots = progress.mock.calls.map(([p]) => p.details);
 	expect(snapshots[0]?.status).toBe("pending");
-	expect(snapshots).toContainEqual(expect.objectContaining({ status: "running", currentTool: "read", sessionFile: requested.sessionFile }));
+	expect(snapshots).toContainEqual(expect.objectContaining({ status: "running", model: "test/child", sessionFile: requested.sessionFile }));
 	expect(snapshots.every(p => !("output" in p))).toBe(true);
 	expect(s.appendUsage.mock.calls).toMatchObject([[{ kind: "subagent", usage: usage(6, 2) }],
 		[{ kind: "subagent", note: "scout:review", provider: "test", model: "served-model", usage: billed }]]);
@@ -271,7 +271,7 @@ it("进度展示失败时先停止子进程，再向工具调用方传播原错�
 		return child;
 	});
 	const pending = session().run({ task: "inspect" }, undefined, ({ details }) => {
-		if (details.status === "running" && details.currentTool === "read") throw failure;
+		if (details.status === "running" && details.model === "test/child") throw failure;
 	});
 	await expect(pending.catch(cause => { expect(child.exitCode).toBe(1); throw cause; })).rejects.toBe(failure);
 	expect(child.kill).toHaveBeenCalledWith("SIGTERM");

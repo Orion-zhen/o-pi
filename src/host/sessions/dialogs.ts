@@ -44,15 +44,15 @@ export class SessionDialogs {
 			const details = (reveal: boolean): ShellApprovalDetails => ({
 				shell: request.tool, cwd: approvalText(request.cwd), command: approvalText(request.detail.command),
 				environment: approvalEnvironment(request.detail.environment, reveal),
-				items: decision.items.map(({ unit, reason }) => ({
-					action: unit.action, kind: unit.target.kind, target: approvalTarget(request, unit, reveal), reason: approvalItemReason({ unit, reason }),
+				items: decision.items.map(item => ({
+					action: item.unit.action, kind: item.unit.target.kind, target: approvalTarget(request, item.unit, reveal), reason: approvalItemReason(item),
 				})),
 			});
 			content = { ...initial, kind: "shellApproval", title: request.tool === "bash" ? "执行 Bash 命令" : "执行 PowerShell 命令", approval: details(false) };
 			if (content.approval.environment.some((entry) => entry.kind === "hidden")) reveal = () => details(true);
 		} else {
 			content = { ...initial, kind: "toolApproval", title: { write: "写入文件", edit: "修改文件", webfetch: "访问网络地址" }[request.tool],
-				approval: targetApprovalDetails(request), reason: approvalText(decision.reason) };
+				approval: targetApprovalDetails(request), reason: approvalItemReason(decision.items[0]) };
 		}
 		return new Promise(resolve => {
 			const pending = this.open(content, opts, (value, dialog, owner) => {

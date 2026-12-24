@@ -2,8 +2,9 @@ import { execFile } from "node:child_process";
 import type path from "node:path";
 import { promisify } from "node:util";
 
-import { NativeFileSystemError, type NativeFileSystem } from "../../contracts/native.ts";
+import { NativeFileSystemError } from "../../contracts/native.ts";
 import { isNativeError, skipNativeIoError } from "../../kernel/native-error.ts";
+import type { NodeNativeFileSystem } from "../../platform/node/native-filesystem.ts";
 import { SharedBuild } from "./shared-build.ts";
 
 const execFileAsync = promisify(execFile);
@@ -41,7 +42,7 @@ export class GitTrackedFilesLoader {
 	private readonly pending = new Map<string, SharedBuild<GitCacheEntry>>();
 	private epoch = 0;
 
-	constructor(private readonly native: NativeFileSystem, private readonly paths: typeof path.posix) {}
+	constructor(private readonly native: NodeNativeFileSystem, private readonly paths: typeof path.posix) {}
 
 	async load(workspaceRoot: string, mode: GitStateMode, signal: AbortSignal): Promise<GitTrackedFiles> {
 		const key = `${mode}:${workspaceRoot}`;

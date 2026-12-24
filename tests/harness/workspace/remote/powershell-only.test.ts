@@ -15,7 +15,7 @@ it.runIf(target)("只有 PowerShell 的 Windows 工作区可运行模型工具�
 		await using session = remoteTools(ws, temp.path);
 		const { ctx, tools } = session;
 		const input = { command: "Write-Output $env:PI_SESSION_ID" };
-		expect(await tools.approve({ type: "tool_call", toolName: "powershell", toolCallId: "powershell-1", input }, ctx)).toBeUndefined();
+		expect(await tools.approve({ toolName: "powershell", toolCallId: "powershell-1", input }, ctx)).toBeUndefined();
 		const result = await session.run("powershell", input);
 		expect(result.structuredContent).toMatchObject({ exit_code: 0, output: expect.stringContaining(ctx.sessionManager.getSessionId()) });
 		await expect(session.bash("pwd", () => {})).rejects.toThrow(/bash/i);

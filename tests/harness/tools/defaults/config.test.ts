@@ -2,7 +2,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { openSettings } from "../../session/settings/fixture.ts";
 import { beforeEach, expect, it } from "vitest";
-import { initialToolNames, localToolEntries, saveUserToolDefaults } from "../../../../src/harness/tools/defaults/config.ts";
+import { resolveToolDefaults } from "../../../../src/harness/tools/defaults/entries.ts";
+import { localToolEntries, saveUserToolDefaults } from "../../../../src/harness/tools/defaults/config.ts";
 import { writeConfigs } from "../../../helpers/configs.ts";
 import { preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
@@ -27,13 +28,13 @@ it("首次保存选择后，会话从全局设置读取默认工具", async () =
 it("本地项目空列表继承用户选择，非空列表替换用户选择", async () => {
 	await writeConfigs(agentDir, { tools: { default_tools: ["read", "bash"] } });
 	const settings = await openSettings(temp.path);
-	expect(initialToolNames(settings.tools, false)).toContain("bash");
+	expect(localToolEntries(settings.tools)).toContain("bash");
 	await writeConfigs(path.join(temp.path, ".pi"), { tools: { default_tools: [] } });
 	settings.reload();
-	expect(initialToolNames(settings.tools, false).filter(name => name !== "tool_search")).toEqual(["read", "bash"]);
+	expect(localToolEntries(settings.tools)).toEqual(["read", "bash"]);
 	await writeConfigs(path.join(temp.path, ".pi"), { tools: { default_tools: ["write", "bash"] } });
 	settings.reload();
-	expect(initialToolNames(settings.tools, false).filter(name => name !== "tool_search")).toEqual(["write", "bash"]);
+	expect(localToolEntries(settings.tools)).toEqual(["write", "bash"]);
 });
 
 it("清空用户选择后只保留自动搜索，保存其他设置不改变空列表", async () => {
@@ -45,7 +46,8 @@ it("清空用户选择后只保留自动搜索，保存其他设置不改变空�
 	const saved = JSON.parse((await readFile(settingsPath, "utf8")).trim());
 	expect(workspace.model.value.default_thinking_level).toBe("low");
 	expect(saved).toMatchObject({ extensions: [], default_tools: [] });
-	expect(initialToolNames((await openSettings(temp.path)).tools, false)).toEqual(["tool_search"]);
+	const { tools } = await openSettings(temp.path);
+	expect(resolveToolDefaults(tools.defaults.default_tools, localToolEntries(tools))).toEqual(["tool_search"]);
 });
 
 it("保存默认工具时不覆盖语法错误的全局设置", async () => {

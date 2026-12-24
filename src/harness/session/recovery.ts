@@ -60,10 +60,12 @@ export class SessionRecovery {
 	constructor(private session: WorkspaceSession) {}
 
 	private summary: SummaryTask | undefined;
-	overflowRecoveryAttempted = false;
+	private overflowRecoveryAttempted = false;
 	private retryAbortController: AbortController | undefined;
 	private retryAttempt = 0;
 	private lastReply: Reply | undefined;
+
+	acceptUser() { this.overflowRecoveryAttempted = false; }
 
 	acceptAssistant(message: AssistantMessage, id: string) {
 		this.lastReply = { id, message };

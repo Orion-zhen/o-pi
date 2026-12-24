@@ -18,6 +18,7 @@ export class NetscapeCookieStore implements CookieStore {
 	/** 返回当前 URL 可发送的 Cookie header；明文名称和值只留在内存和请求头中。 */
 	async getCookieAccess(url: URL): Promise<CookieAccess | WebFetchFailureDetails> {
 		const loaded = await this.load();
+		if (loaded === undefined) return {};
 		if ("status" in loaded) return loaded;
 		const header = await loaded.jar.getCookieString(url.toString(), { http: true });
 		return header.length > 0 ? { header } : {};
@@ -26,49 +27,34 @@ export class NetscapeCookieStore implements CookieStore {
 	async storeFromResponse(url: URL, setCookieHeaders: string[]): Promise<WebFetchFailureDetails | undefined> {
 		if (setCookieHeaders.length === 0) return undefined;
 		const loaded = await this.load();
-		if ("status" in loaded) return loaded;
+		if (loaded === undefined || "status" in loaded) return loaded;
 		for (const header of setCookieHeaders) {
 			await loaded.jar.setCookie(header, url.href, { ignoreError: true, http: true });
 		}
 		return undefined;
 	}
 
-	private async load(): Promise<LoadedCookies | WebFetchFailureDetails> {
+	private async load(): Promise<LoadedCookies | WebFetchFailureDetails | undefined> {
 		let fileStat;
 		let resolved: string;
+		let text: string;
 		try {
 			fileStat = await stat(this.cookiePath);
 			resolved = await realpath(this.cookiePath);
-		} catch (error) {
-			if (isNotFound(error)) {
-				const jar = new CookieJar(undefined, { rejectPublicSuffixes: true });
-				return {
-					realpath: this.cookiePath,
-					mtimeMs: 0,
-					size: 0,
-					jar,
-				};
+			if (!fileStat.isFile()) return cookieError("cookies.txt must be a regular file.");
+			if (process.platform !== "win32" && (fileStat.mode & 0o077) !== 0) {
+				return cookieError("cookies.txt must not be readable by group or other users.");
 			}
-			return cookieError("cookies.txt cannot be read.");
-		}
-		if (!fileStat.isFile()) return cookieError("cookies.txt must be a regular file.");
-		if (process.platform !== "win32" && (fileStat.mode & 0o077) !== 0) {
-			return cookieError("cookies.txt must not be readable by group or other users.");
-		}
-		if (
-			this.loaded !== undefined &&
-			this.loaded.realpath === resolved &&
-			this.loaded.mtimeMs === fileStat.mtimeMs &&
-			this.loaded.size === fileStat.size
-		) {
-			return this.loaded;
-		}
-
-		let text: string;
-		try {
+			if (
+				this.loaded?.realpath === resolved &&
+				this.loaded.mtimeMs === fileStat.mtimeMs &&
+				this.loaded.size === fileStat.size
+			) {
+				return this.loaded;
+			}
 			text = await readFile(this.cookiePath, "utf8");
-		} catch {
-			return cookieError("cookies.txt cannot be read.");
+		} catch (error) {
+			return isNotFound(error) ? undefined : cookieError("cookies.txt cannot be read.");
 		}
 		const jar = new CookieJar(undefined, { rejectPublicSuffixes: true });
 		for (const line of text.split(/\r?\n/)) {

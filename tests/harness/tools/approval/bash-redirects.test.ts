@@ -21,15 +21,18 @@ it.skipIf(process.platform === "win32")("目录变量规则和组合不能因未
 	const r = await bashRequest('D=$(cat pointer); echo >"$D/work/login.ts"; git push');
 	const config = await loadOverrides({ shell: { facts: { output: { path_globs: ["$HOME/login.ts"] } },
 		combinations: { publish: { all: ["output", "release"], action: "deny", reason: "protected release" } } } });
-	expect(decide(r, config)).toMatchObject({ kind: "ask", reason: expect.stringContaining("Possible match (publish)") });
-	expect(decide(r, withPathFact("/protected/**"))).toMatchObject({ kind: "ask", reason: expect.stringContaining("Possible match (protected)") });
+	for (const [policy, rule] of [[config, "publish"], [withPathFact("/protected/**"), "protected"]] as const) {
+		const decision = decide(r, policy);
+		assert(decision.kind === "ask");
+		expect(decision.items.map(item => item.reason)).toContainEqual(expect.stringContaining(`Possible match (${rule})`));
+	}
 	expect(decide(r, withPathFact("**/work/*.ts"))).toMatchObject({ kind: "deny", rule_name: "protected" });
 });
 
 it.skipIf(process.platform === "win32")("全未知目标、动态执行和无法跟踪的目录拼接仍需确认", async () => {
 	for (const command of ['D=$(cat pointer); echo >"$D"', 'D=$(cat pointer); echo >$D/report',
 		'D=$(cat pointer); echo >"$D/../report"', 'D=$(cat pointer); "$D" >report.log']) {
-		expect(decide(await bashRequest(command))).toMatchObject({ kind: "ask", reason: "确认动态命令" });
+		expect(decide(await bashRequest(command))).toMatchObject({ kind: "ask", items: [{ reason: "确认动态命令" }] });
 	}
 });
 

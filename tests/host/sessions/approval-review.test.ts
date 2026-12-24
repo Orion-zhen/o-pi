@@ -7,7 +7,7 @@ const request: SingleTargetRequest = { cwd: "/workspace", tool: "write", unit: {
 function open(timeout?: number, delay = 1000) {
 	const dialogs = new SessionDialogs(() => {}, () => 0);
 	const result = Promise.withResolvers<ReviewOpinion>();
-	const pending = dialogs.approve({ request, decision: { kind: "ask", reason: "write", items: [{ unit: request.unit, reason: "write" }] },
+	const pending = dialogs.approve({ request, decision: { kind: "ask", items: [{ unit: request.unit, reason: "write" }] },
 		options: ["Allow once", "Deny", "Deny with instruction"], ...(timeout && { timeout }), review: { delay, run: () => result.promise } });
 	const [dialog] = dialogs.list();
 	if (!dialog) throw new Error("missing approval");

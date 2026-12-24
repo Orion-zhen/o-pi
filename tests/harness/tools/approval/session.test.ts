@@ -70,7 +70,7 @@ describe("approval gate", () => {
 		delete process.env.BASH_ENV;
 		await setTools({ shell: ask });
 		await mkdir(path.join(dir, "build"));
-		const event = { type: "tool_call", toolName: "bash", toolCallId: "env-snapshot",
+		const event = { toolName: "bash", toolCallId: "env-snapshot",
 			input: { command: 'printf "%s/%s" "$OPI_REPORT" "${PWD##*/}"', workdir: "build" },
 		} as const;
 		const { call, execute, approval } = setupGate(["Allow once"], () => { process.env.OPI_REPORT = "changed"; });
@@ -115,7 +115,7 @@ describe("approval gate", () => {
 		process.env.OPI_REPORT = "before";
 		await mkdir(path.join(dir, "sub"));
 		const { call, execute } = setupGate(["Allow once"], () => { process.env.OPI_REPORT = "after"; });
-		const event = { type: "tool_call", toolName: "powershell", toolCallId: "snapshot", input: { command: "(Get-Location).Path; $env:OPI_REPORT", workdir: "sub" } } as const;
+		const event = { toolName: "powershell", toolCallId: "snapshot", input: { command: "(Get-Location).Path; $env:OPI_REPORT", workdir: "sub" } } as const;
 		expect(await call(event)).toBeUndefined();
 		const output = await execute(event);
 		expect(output).toContain(path.join(dir, "sub"));
@@ -157,7 +157,7 @@ describe("approval gate", () => {
 	it("不受管理的工具不加载审批配置", async () => {
 		await writeFile(configFile("approval-gate"), "{ invalid");
 		const { call } = setupGate();
-		expect(await call({ type: "tool_call", toolCallId: "read", toolName: "read", input: { path: "file" } })).toBeUndefined();
+		expect(await call({ toolCallId: "read", toolName: "read", input: { path: "file" } })).toBeUndefined();
 		await expect(call(bash("echo hello"))).rejects.toThrow();
 	});
 
@@ -435,21 +435,21 @@ function systemPath(...segments: string[]): string {
 }
 
 function bash(command: string): ToolCallEvent {
-	return { type: "tool_call", toolName: "bash", toolCallId: `bash-${command}`, input: { command } };
+	return { toolName: "bash", toolCallId: `bash-${command}`, input: { command } };
 }
 
 function powershell(command: string, toolCallId = `powershell-${command}`): ToolCallEvent {
-	return { type: "tool_call", toolName: "powershell", toolCallId, input: { command } };
+	return { toolName: "powershell", toolCallId, input: { command } };
 }
 
 function write(filePath: string, content = "x"): ToolCallEvent {
-	return { type: "tool_call", toolName: "write", toolCallId: `write-${filePath}`, input: { path: filePath, content } };
+	return { toolName: "write", toolCallId: `write-${filePath}`, input: { path: filePath, content } };
 }
 
 function edit(filePath: string, old = "a"): ToolCallEvent {
-	return { type: "tool_call", toolName: "edit", toolCallId: `edit-${filePath}`, input: { path: filePath, edits: [{ old, new: "b" }] } };
+	return { toolName: "edit", toolCallId: `edit-${filePath}`, input: { path: filePath, edits: [{ old, new: "b" }] } };
 }
 
 function webfetch(url: string): ToolCallEvent {
-	return { type: "tool_call", toolName: "webfetch", toolCallId: `webfetch-${url}`, input: { url } };
+	return { toolName: "webfetch", toolCallId: `webfetch-${url}`, input: { url } };
 }

@@ -1,7 +1,6 @@
 import { enclosingCodeUnits } from "../../../../workspace/code-index/units/enclosing.ts";
 import { hasStructuralRange } from "../../../../workspace/code-index/units/structure.ts";
 import {
-	createSemanticCodeRegion,
 	createVerifiedCodeRegion,
 	type CodeRegion,
 	type SemanticMainRegion,
@@ -37,12 +36,14 @@ export function relatedRegions(files: readonly GrepFileAnalysis[]): SemanticMain
 		const units = new Map(analysis.units.map(unit => [unit.id, unit]));
 		for (const unit of analysis.units) {
 			if (!selectedIds.includes(unit.id)) continue;
-			regions.push(createSemanticCodeRegion({
+			regions.push({
 				...codeRegionMetadata(unit, units),
+				queryMatch: "semantic",
+				displayLines: [],
 				symbolRole: "definition",
 				...(unit.navigation === undefined ? {} : { navigation: unit.navigation }),
 				signals: ["related_symbol"],
-			}));
+			});
 		}
 	}
 	return regions.sort(compareRegions);

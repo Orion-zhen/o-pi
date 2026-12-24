@@ -83,8 +83,9 @@ it("重命名后可重开，fork 保留工具、摘要和独立用量条目", ()
 	expect(reopened.getLeafEntry()).toMatchObject({ id: leaf, parentId: root, fromId: abandoned.id, usage });
 	const clone = SessionManager.forkFrom(file, temp.path, dir);
 	expect(clone.getSessionId()).not.toBe(reopened.getSessionId());
+	const fork = clone.fork(leaf);
 	expect(clone.getEntries()).toEqual(reopened.getEntries());
-	clone.createBranchedSession(leaf);
-	expect(SessionManager.open(clone.getSessionFile()).getBranch().map(e => e.id)).toEqual([root, leaf]);
+	expect(fork.getHeader().parentSession).toBe(clone.getSessionFile());
+	expect(SessionManager.open(fork.getSessionFile()).getBranch().map(e => e.id)).toEqual([root, leaf]);
 	expect(reopened.getEntries().map(e => e.type)).toEqual(["message", "message", "compaction", "usage", "branch_summary"]);
 });

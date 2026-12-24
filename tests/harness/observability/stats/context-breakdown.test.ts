@@ -36,12 +36,12 @@ it("上下文报告区分空会话、手动加载技能、工具对话和压缩�
 	expect(empty).toMatchObject({ turns: null, cache: {}, context: { percent: 0, contextWindow: 128000 } });
 	expect(empty.usage.costUsd).toBeUndefined();
 
-	await session.prompt({ kind: "skill", name: "review", task: "" });
+	await session.prompt({ kind: "skill", name: "review", task: "" }, "followUp");
 	const skills = (await report()).context.items.map(item => item.id);
 	expect(skills).toContain("skills");
 	expect(skills).not.toContain("conversation_history");
 
-	await session.prompt("阅读项目说明");
+	await session.prompt("阅读项目说明", "followUp");
 	const { context: stats } = await report();
 	expect(stats).toMatchObject({ confidence: "mixed", totalTokens: 16000, remainingTokens: 112000, percent: 12.5 });
 	expect(stats.items.map(item => item.id)).toEqual(expect.arrayContaining([

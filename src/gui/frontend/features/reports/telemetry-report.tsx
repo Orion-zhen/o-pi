@@ -1,4 +1,4 @@
-import type { AdoptionWindowStatistics, CandidateRankingReport, EditReport, GrepReport, LiveTelemetryReport, SearchEffectivenessReport, TelemetryReport } from "../../../../harness/observability/telemetry/report/types.ts";
+import type { LiveTelemetryReport } from "../../../../harness/observability/telemetry/report/types.ts";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { AnimatedNumber } from "@/ui/motion/animated-number.tsx";
@@ -6,13 +6,16 @@ import { Bar, changingText, Facts, Group, Metrics, number, percent, ReportData, 
 import { Stack } from "./charts.tsx";
 import { Distribution, ratePercent, rateText, ToolComparison } from "./tool-comparison.tsx";
 
-function Adoption({ label, value }: { label: string; value: AdoptionWindowStatistics }) {
+type Report = LiveTelemetryReport["report"];
+type AdoptionWindow = Report["candidate_ranking"]["file_level"]["productive"];
+
+function Adoption({ label, value }: { label: string; value: AdoptionWindow }) {
 	if (!value.lists) return <Bar label={label} value={undefined} text="暂无样本" />;
 	const rate = value.adoption_rate * 100;
 	return <Bar label={label} value={rate} text={`${percent(rate)} · ${number(value.adopted_lists)} / ${number(value.lists)}`} />;
 }
 
-function GrepDetails({ grep }: { grep: GrepReport }) {
+function GrepDetails({ grep }: { grep: Report["grep"] }) {
 	const rates = [
 		["直接命中", grep.direct_match], ["关联回退", grep.related_fallback],
 		["空结果", grep.empty_result], ["关联恢复", grep.related_recovery],
@@ -48,7 +51,7 @@ function GrepDetails({ grep }: { grep: GrepReport }) {
 	</>;
 }
 
-function SearchDetails({ search }: { search: SearchEffectivenessReport }) {
+function SearchDetails({ search }: { search: Report["search_effectiveness"] }) {
 	return <>
 		<div className="report-block">
 			<Bar label="候选转化率" value={search.candidates > 0 ? search.candidate_conversion_rate * 100 : undefined}
@@ -66,7 +69,7 @@ function SearchDetails({ search }: { search: SearchEffectivenessReport }) {
 	</>;
 }
 
-function CandidateDetails({ candidates }: { candidates: CandidateRankingReport }) {
+function CandidateDetails({ candidates }: { candidates: Report["candidate_ranking"] }) {
 	const { immediate, pre_refinement, productive } = candidates.file_level;
 	const sources = Object.entries(candidates.by_source).sort(([, a], [, b]) => b.participation_productive_rate - a.participation_productive_rate);
 	return <>
@@ -83,7 +86,7 @@ function CandidateDetails({ candidates }: { candidates: CandidateRankingReport }
 	</>;
 }
 
-function SearchResults({ report }: { report: TelemetryReport }) {
+function SearchResults({ report }: { report: Report }) {
 	const { search_effectiveness: search, candidate_ranking: candidates, grep } = report;
 	const grepSummary = grep.direct_match.samples ? `直接命中 ${number(grep.direct_match.numerator)} 次` : `${number(grep.calls)} 次调用`;
 	const adoption = candidates.producer_calls ? `有效采用 ${percent(candidates.file_level.productive.adoption_rate * 100)}` : "暂无样本";
@@ -101,7 +104,7 @@ function SearchResults({ report }: { report: TelemetryReport }) {
 	</Group>;
 }
 
-function EditDetails({ edit }: { edit: EditReport }) {
+function EditDetails({ edit }: { edit: Report["edit"] }) {
 	const { batches } = edit;
 	return <>
 		<Stack parts={[
@@ -109,7 +112,7 @@ function EditDetails({ edit }: { edit: EditReport }) {
 			{ label: "失败", value: edit.failed_calls, color: "var(--destructive)" },
 		]} />
 		<Facts items={[
-			["无变更", number(edit.no_change_calls)], ["批次数", number(batches.batches)], ["多文件批次", number(batches.multi_file_batches)],
+			["批次数", number(batches.batches)], ["多文件批次", number(batches.multi_file_batches)],
 			["部分失败批次", number(batches.partial_failure_batches)], ["潜在可减少调用数", number(batches.potential_call_reduction)],
 		]} />
 		<Distribution label="每次编辑数" value={edit.edits_per_call} />
