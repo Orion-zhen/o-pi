@@ -69,7 +69,7 @@ export function HistorySessionRow({ item, entry, lists, openDisabled, actionsDis
 			returnFocus.current = fromKeyboard;
 			setEditing(false);
 			if (name !== title) run({ action: "renameSession", path, name });
-		}} /> : <Hint content={modified ? new Date(modified).toLocaleString("zh-CN") : undefined}><Button {...entry} {...menu.trigger} ref={button} variant="ghost" className="history-session" aria-label={title}
+		}} /> : <Button {...entry} {...menu.trigger} ref={button} variant="ghost" className="history-session" aria-label={title}
 			aria-current={selected ? "page" : undefined} data-unread={!!activity?.unread} aria-description={activityLabels[state]} disabled={openDisabled}
 			onClick={() => open(item)}>
 			<MorphIcon icon={waiting ? FilledShield : selected ? FilledMessageSquare : MessageSquare} spring="smooth" size="1em"
@@ -78,8 +78,10 @@ export function HistorySessionRow({ item, entry, lists, openDisabled, actionsDis
 			</span>{match && match.source !== "title" && <span className="history-session-excerpt">
 				<SearchExcerptText value={match.excerpt} label={`${match.source === "user" ? "用户" : "助手"}: `} />
 			</span>}</span>
-			{modified && <time dateTime={modified}>{dateFormat.format(new Date(modified))}</time>}
-		</Button></Hint>}
+			{modified && <Hint content={new Date(modified).toLocaleString("zh-CN")}>
+				<time dateTime={modified}>{dateFormat.format(new Date(modified))}</time>
+			</Hint>}
+		</Button>}
 		{controls}
 	</Fade><Feedback compact message={error} tone="error" /></>;
 }

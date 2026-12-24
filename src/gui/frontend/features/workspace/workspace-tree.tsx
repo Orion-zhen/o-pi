@@ -13,7 +13,6 @@ import type { WorkbenchView } from "./use-workbench.ts";
 import { workspaceTreeRows, type TreeRow } from "../../../../client/workspace/workspace-tree-rows.ts";
 import { useNavigableRows } from "@/ui/use-navigable-rows.ts";
 import { useRowActionMenu } from "@/ui/row-action-menu.tsx";
-import { Hint } from "@/ui/tooltip.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { useClipboard } from "@/ui/use-clipboard.ts";
 import { nativeFileEvents } from "./native-file.ts";
@@ -24,16 +23,16 @@ const isEntry = (row: TreeRow) => row.kind === "entry";
 
 type FileActions = { cwd: string; setError: (message: string) => void; openFile: (path: string) => void; referenceFile: (path: string) => boolean };
 
-function FileRow({ lists, cwd, path, file, hasActions, setError, referenceFile, hint, children, ...button }: ComponentProps<"button"> & Omit<FileActions, "openFile"> & {
-	lists: StartupLists | null; path: string; file: boolean; hasActions: boolean; hint: string;
+function FileRow({ lists, cwd, path, file, hasActions, setError, referenceFile, children, ...button }: ComponentProps<"button"> & Omit<FileActions, "openFile"> & {
+	lists: StartupLists | null; path: string; file: boolean; hasActions: boolean;
 }) {
 	const menu = useRowActionMenu(hasActions);
 	const clipboard = useClipboard();
 	const copy = () => clipboard.copy(path);
 	return <motion.div className="file-entry-row overlay-list-row" initial={false} animate={{ ...fade.animate, ...listDepth.visible }}
 		transition={{ duration: 0 }} {...startupRow(lists, path)}>
-		<Hint content={hint}><button type="button" {...button} aria-label={path} {...menu.trigger}
-			{...(hasActions && nativeFileEvents(cwd, path, file, setError))}>{children}</button></Hint>
+		<button type="button" {...button} aria-label={path} {...menu.trigger}
+			{...(hasActions && nativeFileEvents(cwd, path, file, setError))}>{children}</button>
 		{hasActions && <div className="row-actions">
 			<IconButton label={`${clipboard.status === "error" ? "复制失败，重试" : clipboard.status === "copied" ? "已复制路径" : "复制路径"} ${path}`} className="row-action-button" tabIndex={-1}
 				tooltip={clipboard.status === "error" ? "重试复制" : clipboard.status === "copied" ? "已复制" : "复制路径"}
@@ -55,7 +54,7 @@ export const WorkspaceChanges = memo(function WorkspaceChanges({ git, selected, 
 	return <ul ref={list.containerRef} style={list.style} className="workspace-changes" aria-label="工作区变更" {...interaction}>
 		{!changes.length && <li className="file-hint">没有文件变更</li>}
 		<AnimatePresence initial={Boolean(lists)}>{list.rows.map(({ item: change, index, key }) => <li key={key} data-index={index} ref={list.windowed ? list.virtualizer.measureElement : undefined} style={list.rowStyle}>
-			<FileRow lists={lists} {...actions} path={change.path} file hasActions={change.status !== "D"} hint={change.originalPath ? `${change.originalPath} -> ${change.path}` : change.path}
+			<FileRow lists={lists} {...actions} path={change.path} file hasActions={change.status !== "D"}
 				{...list.entryProps(index)} className="file-row file-change-row" data-status={change.status} aria-pressed={selected === change.path}
 				aria-description={gitStatusLabels[change.status]} disabled={!canRead} onClick={() => openFile(change.path)}>
 				<span className="git-status" aria-hidden="true">{change.status}</span>
@@ -98,7 +97,7 @@ export const WorkspaceTree = memo(function WorkspaceTree({ workbench, openFile, 
 				}
 			};
 			return <li key={key} {...li}>
-				<FileRow lists={lists} {...actions} path={entry.path} file={!directory} hasActions={!entry.virtual && change?.status !== "D"} hint={entry.path}
+				<FileRow lists={lists} {...actions} path={entry.path} file={!directory} hasActions={!entry.virtual && change?.status !== "D"}
 					role="treeitem" disabled={!workbench.canRead} aria-level={depth + 1} aria-posinset={row.position} aria-setsize={row.siblings} aria-expanded={directory ? open : undefined}
 					aria-selected={workbench.preview?.path === entry.path} aria-description={state} className="file-row" data-ignored={ignored} data-status={change?.status}
 					style={{ paddingInlineStart: `min(${0.25 + depth}em, 20%)` }} {...navigation} onKeyDown={keyDown} onClick={() => directory ? toggle() : openFile(entry.path)}>
