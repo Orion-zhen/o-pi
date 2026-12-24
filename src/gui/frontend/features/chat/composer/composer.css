@@ -17,9 +17,9 @@
 .composer-input .message-editor { align-self: end; transition: opacity var(--motion-duration-1) var(--motion-ease), background-color var(--motion-duration-1) var(--motion-ease); }
 .composer-card[data-command="true"] .message-editor { font-family: var(--gui-font-code); background: color-mix(in srgb, var(--ring) 4%, transparent); }
 .composer-command-hint { display: flex; overflow: auto; overscroll-behavior: contain; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-3) var(--space-2); color: var(--muted-foreground); font-size: var(--text-ui); overflow-wrap: anywhere; }
-.composer-command-hint > svg { inline-size: 1.25em; block-size: 1.25em; flex-shrink: 0; color: var(--primary); }
+.composer-command-hint > svg { inline-size: var(--icon-medium); block-size: var(--icon-medium); flex-shrink: 0; color: var(--primary); }
 .composer-drop-hint { display: flex; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--ring) 4%, transparent); color: var(--muted-foreground); font-size: var(--text-ui); font-weight: 500; overflow-wrap: anywhere; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity var(--motion-duration-1) var(--motion-ease), visibility var(--motion-duration-1), background-color var(--motion-duration-1) var(--motion-ease), color var(--motion-duration-1) var(--motion-ease); }
-.composer-drop-hint > svg { inline-size: 1.125rem; block-size: 1.125rem; flex-shrink: 0; }
+.composer-drop-hint > svg { inline-size: var(--icon-medium); block-size: var(--icon-medium); flex-shrink: 0; }
 .composer-card[data-file-drop="ready"] { --composer-edge: color-mix(in srgb, var(--ring) 45%, var(--surface-edge)); }
 .composer-card:is([data-file-drop="ready"], [data-file-drop="over"]) .message-editor { opacity: 0; }
 .composer-card:is([data-file-drop="ready"], [data-file-drop="over"]) .composer-drop-hint { opacity: 1; visibility: visible; }
@@ -63,7 +63,7 @@
 	.sling-button { margin-inline-start: 0; }
 	.sling-art { place-self: center; inline-size: var(--send-size); block-size: var(--send-size); }
 	.composer-bottom .send-button { inline-size: var(--action-size); padding: calc((var(--action-size) - var(--send-size)) / 2); }
-	.send-button svg { inline-size: calc(var(--send-size) * 0.6); block-size: calc(var(--send-size) * 0.6); stroke-width: 2.5; }
+	.send-button svg { max-inline-size: calc(var(--send-size) * 0.6); max-block-size: calc(var(--send-size) * 0.6); stroke-width: 2.5; }
 	.send-button:disabled { background-color: var(--accent); color: var(--muted-foreground); opacity: 0.85; }
 }
 @container viewport (height < 32em) {

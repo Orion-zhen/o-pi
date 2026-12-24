@@ -72,7 +72,7 @@ try {
 			await page.waitForTimeout(300);
 		});
 		await measure("设置", async () => {
-			await page.locator('.sidebar [aria-label="设置"]').click();
+			await page.getByRole("button", { name: "设置", exact: true }).click();
 			await page.getByRole("button", { name: "分区调整", exact: true }).waitFor();
 			await page.waitForTimeout(450);
 			await page.getByRole("button", { name: "关闭面板", exact: true }).click();

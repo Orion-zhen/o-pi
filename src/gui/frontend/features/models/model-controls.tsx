@@ -50,9 +50,9 @@ export function CodexSpeedControl({ speed, change, disabled, inMenu }: {
 			<ParameterSelect value={speed} options={CODEX_SPEEDS} change={change} disabled={disabled}>
 				<Hint content={`模型速度：${speed}`}><ToolbarSelectTrigger disabled={disabled} className="codex-speed" data-speed={speed} aria-label={`模型速度：${speed}`}>
 					<span className="codex-speed-label">
-						<motion.span className="codex-speed-icon" initial={false} animate={{ x: accelerated ? -3 : 0 }} transition={controlShift}>
+						<span className="codex-speed-icon">
 							<MorphIcon icon={speed === "ultrafast" ? Rocket : Zap} spring="smooth" size="1em" />
-						</motion.span>
+						</span>
 						<motion.span className="codex-speed-text" initial={false}
 							animate={{ width: accelerated ? textWidth ?? "auto" : 0, marginLeft: accelerated ? "0.5em" : "0em" }} transition={controlShift}>
 							<span ref={text} className="codex-speed-text-content"><TextMorph transition={controlShift}>{accelerated ? speed : ""}</TextMorph></span>

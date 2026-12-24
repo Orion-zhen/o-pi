@@ -98,6 +98,8 @@
 	--text-heading: calc(var(--text-ui) * 9 / 7);
 	--text-process: calc(var(--text-body) * 0.9);
 	--inline-code-scale: 0.8666667;
+	--icon-small: 1em;
+	--icon-medium: 1.25em;
 	--space-1: 0.25rem;
 	--space-2: calc(var(--space-1) * 2);
 	--space-3: calc(var(--space-1) * 3);

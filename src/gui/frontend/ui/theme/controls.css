@@ -1,3 +1,11 @@
+@layer components {
+	:is([data-slot="button"], [data-slot="toggle-group-item"], [data-slot="dropdown-menu-item"]) svg {
+		pointer-events: none; flex-shrink: 0;
+		inline-size: var(--icon-medium);
+		block-size: var(--icon-medium);
+	}
+}
+
 @media (any-pointer: coarse) {
 	:is([data-slot="button"], [data-slot="switch"], [data-slot="toggle-group-item"], [data-slot="select-trigger"],
 		[data-slot="select-item"], [data-slot="dropdown-menu-item"], [data-slot="input"], [data-slot="textarea"],

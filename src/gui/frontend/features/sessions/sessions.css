@@ -14,11 +14,19 @@ input.session-name:focus-visible { outline: 2px solid var(--ring); outline-offse
 .history-heading h2 { font-size: var(--text-caption); font-weight: 500; }
 .history-heading svg { inline-size: 1em; block-size: 1em; }
 .workspace-session-list { display: grid; }
-.history-session { width: 100%; min-width: 0; gap: var(--space-2); padding: 0.75em; justify-content: flex-start; font-size: var(--text-small); font-weight: 400; color: var(--muted-foreground); }
+.history-session { width: 100%; min-width: 0; gap: var(--space-2); padding: 0.75em; justify-content: flex-start; background: transparent; font-size: var(--text-small); font-weight: 400; color: var(--muted-foreground); }
 .history-session[aria-current="page"] { color: var(--foreground); font-weight: 500; }
 .history-session[aria-current="page"] > svg { color: var(--selected-foreground); }
 .history-virtual-row { padding-block-end: var(--space-1); }
 .history-session-row[data-current="true"] { background: var(--selected); }
+.history-session-row:has(> .history-session:active) { background: var(--secondary-active); }
+.history-session-row > .row-actions {
+	interpolate-size: allow-keywords;
+	overflow: clip;
+	transition-property: inline-size, opacity;
+	transition-duration: var(--motion-duration-2);
+}
+.history-session-row .row-action-button:hover { background: var(--secondary-active); }
 .history-session-row > .activity-border, .history-session-row > input.session-name { grid-column: 1 / -1; }
 .history-session-row > input.session-name { font: inherit; }
 button[data-confirming="true"] { color: var(--destructive); }

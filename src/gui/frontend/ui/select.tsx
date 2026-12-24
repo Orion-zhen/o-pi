@@ -16,7 +16,7 @@ export function SelectTrigger({ className, children, density = "default", ...pro
 		fieldSize[density], className,
 	)} {...props}>
 		{children}
-		<Primitive.Icon asChild><ChevronDownIcon data-slot="select-icon" className="size-[1em] shrink-0 text-muted-foreground" /></Primitive.Icon>
+		<Primitive.Icon asChild><ChevronDownIcon data-slot="select-icon" className="size-(--icon-small) shrink-0 text-muted-foreground" /></Primitive.Icon>
 	</Primitive.Trigger>;
 }
 
@@ -36,8 +36,8 @@ export function SelectContent({ children, ...props }: ComponentProps<typeof Prim
 export function SelectItem({ children, ...props }: ComponentProps<typeof Primitive.Item>) {
 	return <Primitive.Item data-slot="select-item" className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-[1em] wrap-anywhere rounded-sm px-2 py-(--menu-item-inset) outline-none select-none data-[highlighted]:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-45" {...props}>
 		<Primitive.ItemText>{children}</Primitive.ItemText>
-		<span className="flex size-[1.15em] items-center justify-center text-(--ring)">
-			<Primitive.ItemIndicator><CheckIcon className="size-[1em]" /></Primitive.ItemIndicator>
+		<span className="flex size-(--icon-medium) items-center justify-center text-(--ring)">
+			<Primitive.ItemIndicator><CheckIcon className="size-(--icon-small)" /></Primitive.ItemIndicator>
 		</span>
 	</Primitive.Item>;
 }

@@ -15,7 +15,6 @@
 .mcp-server-actions { display: flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; }
 .mcp-server-actions > [data-slot="switch"] { margin-inline-end: var(--space-2); }
 .mcp-server-actions > .row-action-button { padding: 0.55em; }
-.mcp-server-actions > .row-action-button > svg { inline-size: 1.15em; block-size: 1.15em; }
 .mcp-server-form, .mcp-import { display: flex; flex-direction: column; gap: var(--space-4); min-inline-size: 0; padding: var(--space-4); margin: 0; border: 0; }
 .mcp-server-form { border-block-start: thin solid var(--divider); background: var(--background); }
 .mcp-import { border: thin solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }

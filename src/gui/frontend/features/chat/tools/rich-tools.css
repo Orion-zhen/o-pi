@@ -5,7 +5,7 @@
 .web-card-link:only-child:focus-visible { border-radius: inherit; }
 .web-card-link:is(a):hover { background: var(--accent); }
 .web-card-source { display: flex; gap: var(--space-1); align-items: center; color: var(--muted-foreground); font-size: var(--text-caption); }
-.web-card-source svg { width: 0.8125rem; height: 0.8125rem; flex-shrink: 0; }
+.web-card-source svg { width: var(--icon-small); height: var(--icon-small); flex-shrink: 0; }
 .web-card-source svg:last-child { margin-left: auto; opacity: 0.6; }
 .web-card-provider { flex-shrink: 0; padding: calc(var(--space-1) / 2) var(--space-1); border-radius: var(--radius-full); corner-shape: round; background: var(--secondary); }
 .web-card-rank { margin-left: auto; font-variant-numeric: tabular-nums; }

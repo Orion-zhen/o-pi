@@ -7,8 +7,13 @@ import type { replyMetrics } from "../../../../../client/chat/reply-metrics.ts";
 export const MessageIdentity = memo(function MessageIdentity({ name, timestamp }: { name: string; timestamp: number }) {
 	const date = new Date(timestamp);
 	const pad = (value: number) => String(value).padStart(2, "0");
-	const time = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-	return <header className="message-identity"><strong>{name}</strong><time dateTime={date.toISOString()}>{time}</time></header>;
+	const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+	const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+	const seconds = pad(date.getSeconds());
+	return <header className="message-identity">
+		<strong>{name}</strong>
+		<time dateTime={date.toISOString()} aria-label={`${day} ${time}:${seconds}`}><span>{day}</span> {time}<span>:{seconds}</span></time>
+	</header>;
 });
 
 export const ReplyMetrics = memo(function ReplyMetrics({ scope = "本轮", speed, ...metrics }: ReturnType<typeof replyMetrics> & { scope?: "本轮" | "本条"; speed: number | null }) {

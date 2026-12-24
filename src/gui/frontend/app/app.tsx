@@ -135,7 +135,10 @@ export function App() {
 										clearLocation={clearLocation} transcript={transcript} />}
 							</RegionBoundary>
 						</TranscriptViewport>
-						<div className="conversation-resize-track" aria-label="对话宽度调整">
+						<div className="conversation-resize-track" aria-label="对话宽度调整" onPointerMove={(event) => {
+							const track = event.currentTarget;
+							track.style.setProperty("--resize-y", `${event.clientY - track.getBoundingClientRect().top}px`);
+						}}>
 							{(["left", "right"] as const).map((edge) => <ResizeHandle key={edge} label={`调整对话宽度（${edge === "left" ? "左" : "右"}边缘）`} value={navigation.layout.values.conversation}
 								change={(value, persist) => navigation.layout.set("conversation", value, persist)} measure={() => {
 									const max = transcript.scroll.current?.clientWidth ?? 0;

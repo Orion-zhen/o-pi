@@ -1,13 +1,13 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Hint } from "./tooltip.tsx";
 
-interface ResizeBounds { value: number; min: number; max: number; scale: number }
+interface ResizeBounds { value: number; min: number; max: number; scale: number; pane?: Element }
 
 export function measurePane(handle: HTMLElement, side: "left" | "right"): ResizeBounds {
 	const pane = side === "left" ? handle.previousElementSibling : handle.nextElementSibling;
 	if (!pane) throw new Error("调整手柄缺少相邻面板");
 	const style = getComputedStyle(pane);
-	return { value: pane.getBoundingClientRect().width, min: parseFloat(style.minInlineSize), max: parseFloat(style.maxInlineSize), scale: side === "left" ? 1 : -1 };
+	return { pane, value: pane.getBoundingClientRect().width, min: parseFloat(style.minInlineSize), max: parseFloat(style.maxInlineSize), scale: side === "left" ? 1 : -1 };
 }
 
 /** 指针取消时撤销本次拖动，只有完成拖动或显式重置才持久化。 */
@@ -17,7 +17,7 @@ export function ResizeHandle({ label, axis = "x", value, measure, change, classN
 }) {
 	const element = useRef<HTMLDivElement>(null);
 	const drag = useRef<{ start: number; bounds: ResizeBounds; original: number | undefined; latest: number | undefined }>(null);
-	const [bounds, setBounds] = useState({ value: 0, min: 0, max: 0 });
+	const [bounds, setBounds] = useState<ResizeBounds>({ value: 0, min: 0, max: 0, scale: 1 });
 	const [dragging, setDragging] = useState(false);
 	const updateBounds = useEffectEvent(() => { if (element.current) setBounds(measure(element.current)); });
 	useLayoutEffect(() => {
@@ -25,8 +25,9 @@ export function ResizeHandle({ label, axis = "x", value, measure, change, classN
 		if (!parent) return;
 		const observer = new ResizeObserver(updateBounds);
 		observer.observe(parent);
+		if (bounds.pane) observer.observe(bounds.pane);
 		return () => observer.disconnect();
-	}, []);
+	}, [bounds.pane]);
 	useLayoutEffect(() => updateBounds(), [value]);
 	const finish = (commit: boolean) => {
 		const current = drag.current;
@@ -42,7 +43,7 @@ export function ResizeHandle({ label, axis = "x", value, measure, change, classN
 	const clamp = (value: number, bounds: ResizeBounds) => Math.max(bounds.min, Math.min(bounds.max, value));
 	return <Hint content="拖动调整 · 双击重置" disabled={dragging} followPointer side={axis === "x" ? "right" : "bottom"}><div ref={element} role="separator" aria-label={label} aria-orientation={axis === "x" ? "vertical" : "horizontal"}
 		aria-valuemin={Math.round(bounds.min)} aria-valuemax={Math.round(bounds.max)} aria-valuenow={Math.round(bounds.value)}
-		tabIndex={0} inert={inert} className={`resize-handle ${className}`} data-axis={axis} data-dragging={dragging}
+		tabIndex={0} inert={inert} className={`resize-handle ${className}`} data-axis={axis} data-dragging={dragging} data-default={value === undefined ? "" : undefined}
 		onDoubleClick={() => { finish(false); change(undefined, true); }}
 		onPointerDown={(event) => {
 			if (event.button !== 0) return;

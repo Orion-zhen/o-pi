@@ -1,6 +1,6 @@
 import { test, expect } from "../../helpers/fixture.ts";
-import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
-import { sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
+import { replayTranscript, scrollSnapshot } from "../../helpers/transcript-live-fixture.ts";
+import { modelFixture, sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { openComposerTools } from "../features/chat/composer/composer-steps.ts";
 
 for (const scale of ["root", "ui"] as const) test(`会话菜单在窄屏和短窗口下适应 ${scale} 大字号`, async ({ page }) => {
@@ -78,6 +78,27 @@ test("三栏、双栏、单栏连续切换，信息页不压缩聊天或覆盖�
 
 test.describe("触摸与键鼠混合输入", () => {
 	test.use({ hasTouch: true, isMobile: true });
+	test("窄屏消息操作可直接触及，放大字号后仍可编辑标签", async ({ page }, info) => {
+		test.skip(info.project.name !== "phone");
+		await page.setViewportSize({ width: 320, height: 740 });
+		const model = modelFixture();
+		const channel = await replayTranscript(page, { ...scrollSnapshot(1), model, models: [model] });
+		try {
+			const reply = page.getByRole("article", { name: "消息 2", exact: true });
+			const actions = reply.getByRole("button");
+			await expect(actions).toHaveCount(6);
+			await expect.poll(() => actions.evaluateAll(buttons => buttons.every(button => {
+				const box = button.getBoundingClientRect();
+				return box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= innerWidth;
+			}))).toBe(true);
+			await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+			await reply.getByRole("button", { name: "编辑标签" }).tap();
+			await reply.getByRole("textbox", { name: "分支标签" }).fill("复查");
+			await reply.getByRole("button", { name: "取消编辑" }).tap();
+			await expect(reply.getByRole("button", { name: "复制", exact: true })).toBeVisible();
+		} finally { channel.close(); }
+	});
+
 	test("收起屏幕键盘再用鼠标和键盘切换操作，不丢失草稿和输入焦点", async ({ page }, info) => {
 		test.skip(info.project.name !== "phone");
 		const channel = await replayTranscript(page, sessionSnapshot());

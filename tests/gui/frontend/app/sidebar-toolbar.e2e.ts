@@ -14,6 +14,7 @@ async function expectRow(toolbar: Locator, count: number, minTarget = 0) {
 
 test("左侧栏收窄先压缩按钮留白，再把用量和重载收到更多菜单", async ({ page }, info) => {
 	test.skip(info.project.name !== "desktop");
+	await page.setViewportSize({ width: 1600, height: 820 });
 	const channel = await replayTranscript(page, sessionSnapshot());
 	try {
 		const toolbar = page.getByRole("toolbar", { name: "侧栏工具" });

@@ -15,8 +15,8 @@ const sizes = {
 	...controlSize,
 	xs: "gap-[0.375em] px-[0.6em] py-[0.35em] text-xs",
 	icon: "p-[0.75em]",
-	"icon-xs": "p-[0.4em] text-xs",
-	"icon-sm": "p-[0.55em]",
+	"icon-xs": "p-[0.35em] text-xs",
+	"icon-sm": "p-[0.5em]",
 };
 
 export function Button({ className, variant = "default", size = "default", asChild, ...props }: ComponentProps<"button"> & {
@@ -24,7 +24,7 @@ export function Button({ className, variant = "default", size = "default", asChi
 }) {
 	const Comp = asChild ? Slot.Root : "button";
 	return <Comp data-slot="button" className={cn(
-		"inline-flex shrink-0 items-center justify-center gap-[0.5em] rounded-md border border-transparent text-sm leading-normal font-medium whitespace-nowrap transition-[background-color,color,border-color,box-shadow] disabled:pointer-events-none disabled:opacity-45 aria-invalid:border-destructive aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-[1.15em]",
+		"inline-flex shrink-0 items-center justify-center gap-[0.5em] rounded-md border border-transparent text-sm leading-normal font-medium whitespace-nowrap transition-[background-color,color,border-color,box-shadow] disabled:pointer-events-none disabled:opacity-45 aria-invalid:border-destructive aria-invalid:ring-destructive/20",
 		variants[variant], sizes[size], className,
 	)} {...props} />;
 }
