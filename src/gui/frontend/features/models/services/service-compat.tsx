@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { SystemOneCompat } from "@earendil-works/pi-ai";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
-import { Disclosure } from "@/ui/disclosure.tsx";
+import { Disclosure } from "@/ui/layout/disclosure.tsx";
 import { IMAGE_INPUTS, MAX_TOKENS_FIELDS, THINKING_CONFIGS, THINKING_FORMATS } from "./compat-options.ts";
 import type { ServiceCompatSettings } from "./compat-settings.ts";
 import type { ChangeConfig } from "./service-draft.ts";

@@ -7,11 +7,11 @@ import { invalidSearchGroups } from "./module-draft.ts";
 import { searchGroupPaths } from "./module-fields.ts";
 import { SettingsExpandButton } from "@/forms/settings-controls.tsx";
 import { ListItem } from "@/ui/motion/animated.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Button } from "@/ui/button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
-import { Switch } from "@/ui/switch.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
+import { Switch } from "@/ui/controls/switch.tsx";
 import { ExternalLink } from "@/ui/content/external-link.tsx";
 import "./search-provider-settings.css";
 

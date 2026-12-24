@@ -5,14 +5,14 @@ import type { ChatTemplateKwargValue } from "@earendil-works/pi-ai/providers/com
 import { TEMPLATE_VARIABLES as variables } from "./compat-options.ts";
 import { textValue } from "./service-fields.tsx";
 import { equalConfigValues } from "../../../../../harness/config/values.ts";
-import { Button } from "@/ui/button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
-import { Checkbox } from "@/ui/checkbox.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Input } from "@/ui/input.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
-import { Switch } from "@/ui/switch.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
+import { Checkbox } from "@/ui/controls/checkbox.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Input } from "@/ui/controls/input.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/floating/popover.tsx";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/controls/select.tsx";
+import { Switch } from "@/ui/controls/switch.tsx";
 
 const valueTypes = [...variables, "string", "number", "boolean", "null"] as const;
 type ValueType = typeof valueTypes[number];

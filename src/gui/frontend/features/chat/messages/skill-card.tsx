@@ -7,9 +7,9 @@ import type { ToolOutput, ToolState } from "../../../../../protocol/messages.ts"
 import { Content } from "./content.tsx";
 import { MarkdownText } from "@/ui/content/markdown.tsx";
 import { pretty } from "@/ui/content/format.ts";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
-import { Disclosure } from "@/ui/disclosure.tsx";
-import { useDisclosureMemory } from "@/ui/disclosure-memory.ts";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
+import { Disclosure } from "@/ui/layout/disclosure.tsx";
+import { useDisclosureMemory } from "@/ui/layout/disclosure-memory.ts";
 import { useToolOutput } from "../tools/use-tool-output.ts";
 import "./skills.css";
 

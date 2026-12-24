@@ -2,7 +2,7 @@ import { act, createElement } from "react";
 import { button, click, named, useFormFixture } from "../../forms/form-fixture.ts";
 import { describe, expect, it, vi } from "vitest";
 import type { StorageEntry, StorageGroup } from "../../../../../src/protocol/storage.ts";
-import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { StorageGroupView } from "../../../../../src/gui/frontend/features/storage/storage-group.tsx";
 
 const renderRoot = useFormFixture();

@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from "react";
 import { Plus, Search, X } from "lucide-react";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Button } from "@/ui/button.tsx";
-import { SearchInput } from "@/ui/search-input.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { SearchInput } from "@/ui/controls/search-input.tsx";
 import { fontFamily } from "./use-preferences.ts";
 
 export function FontInput({ kind, label, fonts, selected, disabled, initial = "", commit, cancel }: {

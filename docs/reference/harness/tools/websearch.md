@@ -16,7 +16,7 @@ websearch({ query: string, limit?: number })
 
 两组需包含全部引擎且没有重复，任一组可以为空。各引擎的 `enabled` 控制启停。单个提供方失败时保留其他成功结果，总截止时间到达时返回已完成结果，用户取消则终止调用。
 
-当前默认值以 [`web-tools.jsonc`](../../../../agent/defaults/web-tools.jsonc) 为准：主组 Exa API、Brave、Tavily、Exa MCP，辅助组 TinyFish、AnySearch。总条数为 12，各引擎上限为 8，默认排除 `gitcode.com` 和 `csdn.com`。
+当前默认值以 [`web-tools.jsonc`](../../../../configs/defaults/web-tools.jsonc) 为准：主组 Exa API、Brave、Tavily、Exa MCP，辅助组 TinyFish、AnySearch。总条数为 12，各引擎上限为 8，默认排除 `gitcode.com` 和 `csdn.com`。
 
 覆盖示例：
 

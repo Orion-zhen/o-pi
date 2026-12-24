@@ -1,6 +1,6 @@
 # 文件工具配置
 
-[`file-tools.jsonc`](../../../../../agent/defaults/file-tools.jsonc) 控制预算、路径策略和忽略行为。每次调用按[配置分层](../../configuration.md#模块配置位置)加载配置。远程工作区按远端工作目录定位项目文件，不使用宿主的会话目录。
+[`file-tools.jsonc`](../../../../../configs/defaults/file-tools.jsonc) 控制预算、路径策略和忽略行为。每次调用按[配置分层](../../configuration.md#模块配置位置)加载配置。远程工作区按远端工作目录定位项目文件，不使用宿主的会话目录。
 
 ## 项目覆盖
 

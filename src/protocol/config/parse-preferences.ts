@@ -1,5 +1,5 @@
 import { compile } from "@earendil-works/pi-schema";
-import schema from "../../../agent/schemas/gui.schema.json" with { type: "json" };
+import schema from "../../../configs/schemas/gui.schema.json" with { type: "json" };
 import { parseConfigObject } from "../../harness/config/jsonc.ts";
 import { mergeConfigValues } from "../../harness/config/values.ts";
 import type { GuiConfigDocument, GuiConfigDraft, GuiPreferences } from "./preferences.ts";

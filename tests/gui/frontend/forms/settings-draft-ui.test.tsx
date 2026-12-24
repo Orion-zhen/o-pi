@@ -4,7 +4,7 @@ import { beforeEach, expect, it, onTestFinished, vi, type Mock } from "vitest";
 import { button, click, named } from "./form-fixture.ts";
 import { expectSourceBlocked, input, renderSettings, saveConfig, source } from "./settings-fixture.tsx";
 import { mcpForm, moduleProps, modules, renderModule } from "./config-fixture.tsx";
-import * as popover from "../../../../src/gui/frontend/ui/popover.tsx";
+import * as popover from "../../../../src/gui/frontend/ui/floating/popover.tsx";
 import { ModuleSettings } from "../../../../src/gui/frontend/features/modules/module-settings.tsx";
 import type { ConfigCommand } from "../../../../src/gui/frontend/connection/connection.ts";
 import type { GuiSettings } from "../../../../src/gui/frontend/features/preferences/gui-settings.tsx";

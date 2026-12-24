@@ -5,10 +5,10 @@ import { Reveal } from "@/ui/motion/animated.tsx";
 import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 import { MCP_EXPOSURES, resolveExposureAlias } from "../../../../harness/tools/mcp/types.ts";
 import { validMcpExposure, type McpIssue } from "../../../../harness/tools/mcp/editor.ts";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Button } from "@/ui/button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
-import { Input } from "@/ui/input.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
+import { Input } from "@/ui/controls/input.tsx";
 import { SettingsChoice } from "@/forms/settings-controls.tsx";
 import { mcpId, type McpPair } from "./mcp-draft.ts";
 

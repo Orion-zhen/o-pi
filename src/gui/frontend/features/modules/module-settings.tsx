@@ -1,12 +1,12 @@
 import { useCallback, useMemo, useState } from "react";
 import { RotateCcw } from "lucide-react";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
 import { editJsonc } from "@/forms/config-text.ts";
 import { parseModuleDraft } from "./module-draft.ts";
 import { compile } from "@earendil-works/pi-schema";
 import { displayField, moduleConfigFields } from "./module-schema.ts";
-import { Input } from "@/ui/input.tsx";
+import { Input } from "@/ui/controls/input.tsx";
 import { configAt as at, equalConfigValues } from "../../../../harness/config/values.ts";
 import type { ModelInfo, SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import type { Query, GlobalQuery } from "../../../../protocol/queries.ts";

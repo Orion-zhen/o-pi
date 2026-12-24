@@ -4,7 +4,7 @@ import type { Query, WorkspaceQuery } from "../../../../../src/protocol/queries.
 import type { WorkspaceEntry } from "../../../../../src/protocol/workspace.ts";
 import { useWorkbench } from "../../../../../src/gui/frontend/features/workspace/use-workbench.ts";
 import { WorkspaceTree } from "../../../../../src/gui/frontend/features/workspace/workspace-tree.tsx";
-import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { button, click, useFormFixture } from "../../forms/form-fixture.ts";
 
 const render = useFormFixture();

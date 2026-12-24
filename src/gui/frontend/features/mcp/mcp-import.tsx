@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { mcpNameKey } from "../../../../harness/tools/mcp/editor.ts";
-import { Button } from "@/ui/button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
-import { Switch } from "@/ui/switch.tsx";
-import { Input, Textarea } from "@/ui/input.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
+import { Switch } from "@/ui/controls/switch.tsx";
+import { Input, Textarea } from "@/ui/controls/input.tsx";
 import { analyzeMcpDraft, importMcpServers, mcpServerSummary, type McpDraft, type McpServerDraft } from "./mcp-draft.ts";
 
 export function McpImport({ draft, disabled, apply, cancel }: {

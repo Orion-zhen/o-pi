@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { Minus, Plus, Scan } from "lucide-react";
 import { motion } from "motion/react";
-import { IconButton } from "../icon-button.tsx";
+import { IconButton } from "../controls/icon-button.tsx";
 import { fade } from "../motion/transitions.ts";
 import { fileSize, usePreviewViewport } from "./preview-viewport.ts";
 import { stepZoom, ZoomInput } from "./zoom-input.tsx";

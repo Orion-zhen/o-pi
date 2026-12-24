@@ -12,7 +12,7 @@
 
 | 目录 | 职责 |
 | --- | --- |
-| [`shared/`](../../../src/gui/shared/) | GUI 传输协议、桌面桥接、增量同步、诊断和共用的纯逻辑 |
+| [`shared/`](../../../src/gui/shared/) | GUI 传输协议、桌面与 Android 桥接、增量同步、诊断和共用的纯逻辑 |
 | [`backend/`](../../../src/gui/backend/) | Web 服务、请求校验、增量传输、文件响应和离线 HTML 导出 |
 | [`frontend/`](../../../src/gui/frontend/) | 浏览器和 Electron 渲染进程共用的 React 应用，含离线阅读器入口 `reader.tsx` |
 
@@ -20,9 +20,10 @@
 
 | 位置 | 职责 |
 | --- | --- |
-| `app/` | 组装布局、侧栏、全局弹窗与欢迎页，`settings/` 负责设置导航和编辑器组装 |
+| [`app/`](../../../src/gui/frontend/app/) | 组装应用界面，协调跨区域状态和交互 |
 | `connection/`、`diagnostics/` | 宿主请求与订阅、浏览器通知、异常采集与错误边界 |
-| `ui/`、`forms/` | 基础控件、动效、主题、内容与媒体渲染，以及配置表单、草稿注册与保存协调 |
+| [`ui/`](../../../src/gui/frontend/ui/) | 跨功能复用的界面组件、交互和视觉样式 |
+| `forms/` | 配置表单、草稿注册与保存协调 |
 | `features/chat/`、`features/sessions/` | 输入框、消息流、工具与技能卡片、会话列表、树、草稿与活动 |
 | `features/workspace/`、`features/ssh/` | 文件树、Git、LSP 状态、文件预览与 SSH 配置 |
 | `features/models/`、`features/auth/` | 模型选择、模型服务配置、认证状态与授权流程 |
@@ -31,16 +32,47 @@
 
 聊天区和离线阅读器共用[客户端逻辑](../client.md)与消息组件。两者的查询上下文只提供会话图片和工具结果。Markdown 通过文件链接上下文打开文件和展示工作区图片。
 
+### 应用组装
+
+`app/app.tsx` 组合界面区域，协调遮挡和焦点恢复。`app/use-gui.ts` 连接宿主状态与各区域的操作。区域内部的组件、交互逻辑和样式放在一起。
+
+| `app/` 下的目录 | 职责 |
+| --- | --- |
+| `layout/` | 视口、多栏布局、尺寸调整、侧滑和键盘导航 |
+| `session/` | 接收宿主事件、绑定会话命令、管理草稿交互和文件引用 |
+| `sidebar/` | 左栏的工作区选择、会话历史、文件区和工具按钮 |
+| `conversation/`、`welcome/` | 对话区组装工具栏、消息流和输入框。欢迎页提供起始操作和入场动效 |
+| `inspector/` | 右栏的会话树、报告、文件预览和子会话 |
+| `panels/`、`settings/` | 应用打开的功能面板。设置窗口单独管理导航和编辑器组装 |
+| `dialogs/` | 响应宿主发来的选择、输入和审批请求 |
+| `platform/` | 处理桌面端和 Android 的平台命令 |
+
+### 共享界面
+
+| `ui/` 下的目录 | 职责 |
+| --- | --- |
+| `controls/` | 按钮、输入、选择和切换控件，统一控件尺寸 |
+| `floating/` | 悬停提示、弹出层、下拉菜单及下拉列表共用样式 |
+| `dialogs/` | 对话框、面板弹窗与抽屉 |
+| `layout/` | 折叠与展开状态、拖动调宽、文本溢出检测 |
+| `lists/` | 滚动、虚拟列表、键盘导航与行操作菜单 |
+| `feedback/` | 提示、通知、操作确认、高亮与倒计时 |
+| `icons/` | 图标形状、文件图标与用量环 |
+| `platform/` | 输入方式、剪贴板、原生复制菜单、下载与外链导航 |
+| `content/`、`media/` | Markdown、代码、公式与图表渲染，以及图片预览与缩放 |
+| `motion/`、`theme/` | 动效组件与过渡参数，语义配色与主题样式 |
+
 ## 会话与请求
 
 - [`use-gui.ts`](../../../src/gui/frontend/app/use-gui.ts) 按会话、导航、编辑器、面板、配置、连接和认证组织接口。`use-editor.ts` 管理草稿交互与文件引用，`use-session-commands.ts` 通过 `send` 提交会话操作并保留返回值。全局历史和工作区导航不附带当前会话 ID。
-- [`use-host-state.ts`](../../../src/gui/frontend/app/use-host-state.ts) 在事件入口维护会话、快照、对话框和报告。`SessionViews` 按会话保存草稿、附件与阅读位置。替换空会话时，宿主通过 `draftFrom` 指示前端继承草稿。删除会话时，先用路径补全会话 ID，再统一清理活动、已读记录和通知。
-- [`Sidebar`](../../../src/gui/frontend/app/sidebar.tsx) 管理历史刷新、搜索和文件区布局。关闭移动端抽屉保留这些状态，切换工作区重置搜索和布局。`useConversation` 管理消息定位、阅读位置和已读判断。离线时可浏览历史，只有就绪会话挂载输入区。
-- [`useInspector`](../../../src/gui/frontend/app/use-inspector.ts) 根据会话、文件预览和子会话决定右栏内容与报告订阅。临时打开文件或子会话时，保留上次选择的会话标签。
+- [`use-host-state.ts`](../../../src/gui/frontend/app/session/use-host-state.ts) 在事件入口维护会话、快照、对话框和报告。`SessionViews` 按会话保存草稿、附件与阅读位置。替换空会话时，宿主通过 `draftFrom` 指示前端继承草稿。删除会话时，先用路径补全会话 ID，再统一清理活动、已读记录和通知。
+- [`Sidebar`](../../../src/gui/frontend/app/sidebar/sidebar.tsx) 管理历史刷新、搜索和文件区布局。关闭移动端抽屉保留这些状态，切换工作区重置搜索和布局。
+- [`useConversation`](../../../src/gui/frontend/app/conversation/use-conversation.ts) 管理消息定位、阅读位置和已读判断。离线时可浏览历史，只有就绪会话挂载输入区。
+- [`useInspector`](../../../src/gui/frontend/app/inspector/use-inspector.ts) 根据会话、文件预览和子会话决定右栏内容与报告订阅。临时打开文件或子会话时，保留上次选择的会话标签。
 - 入队消息的 ID 用来区分内容相同的消息，不写入历史。会话折叠状态按键通过 `useSyncExternalStore` 订阅，订阅时写入默认值，渲染时只读。历史工具组首次展开时挂载，定位消息时先展开所属工具组。
 - [流式 Markdown](../../../src/gui/frontend/ui/content/streaming-markdown.ts) 复用已结束的顶层块，保留新增内容在全文中的位置。正文改写或出现链接、脚注定义时重新解析全文。
 - [`use-operation.ts`](../../../src/gui/frontend/connection/use-operation.ts) 维护单次操作状态并阻止重复提交。卸载后不再调用结果回调，后台任务继续。成功回调自身抛出的错误交给[全局诊断](diagnostics.md)。
-- [`latest-request.ts`](../../../src/gui/frontend/connection/latest-request.ts) 只发布最新读取、输入补全和配置刷新结果。[会话搜索](../host/history.md#历史搜索)在 effect 清理时取消。`WorkspaceState` 按 `cwd` 合并刷新，同一路径串行执行。
+- [`latest-request.ts`](../../../src/client/latest-request.ts) 只发布最新读取、输入补全和配置刷新结果。[会话搜索](../host/history.md#历史搜索)在 effect 清理时取消。`WorkspaceState` 按 `cwd` 合并刷新，同一路径串行执行。
 
 ## 配置编辑器
 

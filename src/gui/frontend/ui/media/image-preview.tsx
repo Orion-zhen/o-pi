@@ -2,10 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useS
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { X } from "lucide-react";
-import { IconButton } from "../icon-button.tsx";
-import { Dialog, DialogClose, DialogTitle } from "../dialog.tsx";
+import { IconButton } from "../controls/icon-button.tsx";
+import { Dialog, DialogClose, DialogTitle } from "../dialogs/dialog.tsx";
 import { fade } from "../motion/transitions.ts";
-import { Hint } from "../tooltip.tsx";
+import { Hint } from "../floating/tooltip.tsx";
 import { ImageViewer } from "./image-viewer.tsx";
 import "./image-preview.css";
 

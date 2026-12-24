@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 import { ChevronUp, Pencil, Plus } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import { Button } from "@/ui/button.tsx";
+import { Button } from "@/ui/controls/button.tsx";
 import { equalConfigValues } from "../../../harness/config/values.ts";
-import { Textarea } from "@/ui/input.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
+import { Textarea } from "@/ui/controls/input.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
 
 export function SettingsListField({ label, value, disabled, change }: {
 	label: string; value: readonly string[]; disabled: boolean; change: (value: string[]) => void;

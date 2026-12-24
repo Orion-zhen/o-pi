@@ -8,12 +8,12 @@ import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-sch
 import { CODEX_SPEEDS, type CodexSpeed } from "../../../../harness/models/codex-speed/types.ts";
 import type { SessionFrame } from "@/features/sessions/session-state.ts";
 import type { ClientAction } from "../../../../protocol/actions.ts";
-import { Hint } from "@/ui/tooltip.tsx";
+import { Hint } from "@/ui/floating/tooltip.tsx";
 import { TextLoop } from "@/ui/motion/text-loop.tsx";
 import { TextMorph } from "@/ui/motion/text-morph.tsx";
 import { controlShift, listDepth } from "@/ui/motion/transitions.ts";
 import { useTextWidth } from "@/ui/motion/use-text-width.ts";
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, ToolbarSelectTrigger } from "@/ui/select.tsx";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, ToolbarSelectTrigger } from "@/ui/controls/select.tsx";
 import { modelCatalog, modelKey } from "../../../../client/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import "./models.css";

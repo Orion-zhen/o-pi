@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { StatsSnapshot } from "../../../../harness/observability/stats/types.ts";
 import { Crossfade } from "@/ui/motion/animated.tsx";
-import { useSecondsUntil } from "@/ui/use-seconds-until.ts";
+import { useSecondsUntil } from "@/ui/feedback/use-seconds-until.ts";
 import { Facts, money, number, Section } from "./shared.tsx";
 
 const reasons: Record<string, string> = {

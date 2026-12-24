@@ -1,13 +1,13 @@
 import { memo, useEffect, useId, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
-import { useDisclosureMemory } from "@/ui/disclosure-memory.ts";
-import { Disclosure } from "@/ui/disclosure.tsx";
-import { CollapseBody, Collapsible, CollapsibleTrigger } from "@/ui/collapsible.tsx";
+import { useDisclosureMemory } from "@/ui/layout/disclosure-memory.ts";
+import { Disclosure } from "@/ui/layout/disclosure.tsx";
+import { CollapseBody, Collapsible, CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
 import { ChevronRight } from "lucide-react";
 import { replyMetrics } from "../../../../../client/chat/reply-metrics.ts";
 import { messageText } from "../../../../../client/chat/session-tree.ts";
-import { copyMenu } from "@/ui/copy-menu.ts";
+import { copyMenu } from "@/ui/platform/copy-menu.ts";
 import { StreamingText } from "@/ui/content/markdown.tsx";
 import { Message } from "../messages/message.tsx";
 import { MessageIdentity, ReplyMetrics } from "../messages/message-meta.tsx";

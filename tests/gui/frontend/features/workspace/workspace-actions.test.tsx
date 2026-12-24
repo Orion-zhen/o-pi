@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { WorkspaceChanges } from "../../../../../src/gui/frontend/features/workspace/workspace-tree.tsx";
-import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { button, click } from "../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 

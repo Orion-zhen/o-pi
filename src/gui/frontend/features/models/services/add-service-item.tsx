@@ -2,9 +2,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { dismiss, feedback } from "@/ui/motion/transitions.ts";
 import { Plus } from "lucide-react";
-import { Input } from "@/ui/input.tsx";
-import { Button } from "@/ui/button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
+import { Input } from "@/ui/controls/input.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";
 
 interface AddProps {

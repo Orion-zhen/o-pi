@@ -4,11 +4,11 @@ import { AlignLeft, Check, CircleAlert, Copy, WrapText } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import type { TextAttachment } from "@/features/sessions/session-views.ts";
 import { SourceCode } from "@/ui/content/source-code.tsx";
-import { DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/ui/dialog.tsx";
-import { FileIcon } from "@/ui/file-icon.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/ui/dialogs/dialog.tsx";
+import { FileIcon } from "@/ui/icons/file-icon.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
 import { fileSize } from "@/ui/media/preview-viewport.ts";
-import { useClipboard } from "@/ui/use-clipboard.ts";
+import { useClipboard } from "@/ui/platform/use-clipboard.ts";
 import "./text-attachment-dialog.css";
 
 export function TextAttachmentDialog({ file }: { file: TextAttachment }) {

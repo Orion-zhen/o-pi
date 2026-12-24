@@ -7,7 +7,7 @@ import type { Query, GlobalQuery, WorkspaceQuery } from "../../../../protocol/qu
 import type { GuiConfigDocument } from "../../../../protocol/config/preferences.ts";
 import type { ModuleConfigId } from "../../../../protocol/config/modules.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
-import { Button } from "@/ui/button.tsx";
+import { Button } from "@/ui/controls/button.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { InlineFade } from "@/ui/motion/animated.tsx";
 import { dismiss, panelSlide, settle } from "@/ui/motion/transitions.ts";

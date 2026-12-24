@@ -2,10 +2,10 @@ import { useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { connections, type RemoteProtocol } from "../../../../harness/workspace/remote/connections/registry.ts";
 import { formatRemoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
-import { Button } from "@/ui/button.tsx";
-import { Input } from "@/ui/input.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Input } from "@/ui/controls/input.tsx";
 import { Crossfade } from "@/ui/motion/animated.tsx";
-import { RadioOptions } from "@/ui/radio-group.tsx";
+import { RadioOptions } from "@/ui/controls/radio-group.tsx";
 
 export function RemoteWorkspaceForm({ protocol, protocols, disabled, pending, change, connect, back }: {
 	protocol: RemoteProtocol; protocols: RemoteProtocol[]; disabled: boolean; pending: boolean;

@@ -4,7 +4,7 @@ import type { ConfigCommand } from "../../../../src/gui/frontend/connection/conn
 import { SettingsStateContext, useSettingsCoordinator } from "../../../../src/gui/frontend/forms/drafts.tsx";
 import { SettingsActions } from "../../../../src/gui/frontend/forms/settings-controls.tsx";
 import type { SourceEditor } from "../../../../src/gui/frontend/forms/source-editor.tsx";
-import { TooltipProvider } from "../../../../src/gui/frontend/ui/tooltip.tsx";
+import { TooltipProvider } from "../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { click, named, useFormFixture } from "./form-fixture.ts";
 
 vi.mock("../../../../src/gui/frontend/forms/source-editor.tsx", () => ({

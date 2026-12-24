@@ -1,9 +1,13 @@
 import "@/ui/theme/theme.css";
-import "@/app/style.css";
+import "@/app/layout/shell.css";
+import "@/app/sidebar/sidebar.css";
+import "@/app/conversation/conversation.css";
+import "@/app/panels/panels.css";
+import "@/app/dialogs/dialogs.css";
 import "@/features/chat/transcript/transcript.css";
 import "@/features/chat/tools/tools.css";
 import "@/features/chat/tools/rich-tools.css";
 import "@/ui/content/code.css";
-import "@/app/motion.css";
+import "@/app/layout/motion.css";
 import "@/ui/motion/motion-primitives.css";
-import "@/app/layout.css";
+import "@/app/layout/layout.css";

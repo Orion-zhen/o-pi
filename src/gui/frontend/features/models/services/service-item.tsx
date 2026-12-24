@@ -1,9 +1,9 @@
 import type { ModelServicesDocument } from "../../../../../protocol/config/model-services.ts";
 import type { ChangeConfig } from "./service-draft.ts";
 import type { DraftProvider } from "./model-settings.ts";
-import { Feedback } from "@/ui/feedback.tsx";
-import { ConfirmAction } from "@/ui/confirm-action.tsx";
-import { Disclosure } from "@/ui/disclosure.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
+import { ConfirmAction } from "@/ui/feedback/confirm-action.tsx";
+import { Disclosure } from "@/ui/layout/disclosure.tsx";
 import { providerDefaults, type ServiceView } from "./settings-view.ts";
 import { serviceFields, ServiceBoolean, ServiceChoice, ServiceText } from "./service-fields.tsx";
 import { ClassifierCompat, ServiceCompat, ServiceThinkingFormat } from "./service-compat.tsx";

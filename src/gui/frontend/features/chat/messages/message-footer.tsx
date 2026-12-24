@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo, useRef, useState, type ReactNode, t
 import { useInView } from "motion/react";
 import type { HistoryEntry } from "../../../../../protocol/messages.ts";
 import type { Send } from "@/connection/connection.ts";
-import { CollapseBody, ContentVisible } from "@/ui/collapsible.tsx";
+import { CollapseBody, ContentVisible } from "@/ui/layout/collapsible.tsx";
 import { EntryActions } from "../../sessions/entry-actions.tsx";
 import { entryMessage, hasEntryActions, type EntryMessage } from "../../../../../client/chat/session-tree.ts";
 import { PrepareRowActions } from "../transcript/transcript-navigation.tsx";

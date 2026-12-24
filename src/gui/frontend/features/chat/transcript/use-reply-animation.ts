@@ -1,7 +1,7 @@
 import { useContext, useLayoutEffect } from "react";
 import { useIsPresent } from "motion/react";
 import { useAnimationVisibility } from "@/ui/motion/use-animation-visibility.ts";
-import { ContentVisible } from "@/ui/collapsible.tsx";
+import { ContentVisible } from "@/ui/layout/collapsible.tsx";
 
 /** 折叠展开、在视口内且页面可见时才播放等待动画。 */
 export function useReplyAnimation<T extends HTMLElement>() {

@@ -4,7 +4,7 @@ import { StreamingText } from "../../../../../src/gui/frontend/ui/content/markdo
 import { renderMermaid } from "../../../../../src/gui/frontend/ui/content/mermaid-renderer.ts";
 import { validateMermaidSource } from "../../../../../src/gui/frontend/ui/content/mermaid-source.ts";
 import { ImagePreviewProvider } from "../../../../../src/gui/frontend/ui/media/image-preview.tsx";
-import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 
 vi.mock("../../../../../src/gui/frontend/ui/content/mermaid-renderer.ts", () => ({ renderMermaid: vi.fn() }));

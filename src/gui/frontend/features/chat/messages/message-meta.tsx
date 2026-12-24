@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { Info } from "lucide-react";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/floating/popover.tsx";
 import type { replyMetrics } from "../../../../../client/chat/reply-metrics.ts";
 
 export const MessageIdentity = memo(function MessageIdentity({ name, timestamp }: { name: string; timestamp: number }) {

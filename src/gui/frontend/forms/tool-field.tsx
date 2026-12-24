@@ -5,11 +5,11 @@ import { ChevronUp, Pencil } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import type { SessionSnapshot } from "../../../protocol/session-snapshot.ts";
 import { toolDisplay } from "@/features/chat/tools/tool-display.tsx";
-import { Checkbox } from "@/ui/checkbox.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { Checkbox } from "@/ui/controls/checkbox.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
 import { Crossfade, Fade, ListItem } from "@/ui/motion/animated.tsx";
-import { SearchInput } from "@/ui/search-input.tsx";
+import { SearchInput } from "@/ui/controls/search-input.tsx";
 
 function ToolName({ name }: { name: string }) {
 	const Icon = toolDisplay(name).icon;

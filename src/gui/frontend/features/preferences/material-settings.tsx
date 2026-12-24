@@ -1,10 +1,10 @@
 import { useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
-import guiSchema from "../../../../../agent/schemas/gui.schema.json" with { type: "json" };
+import guiSchema from "../../../../../configs/schemas/gui.schema.json" with { type: "json" };
 import { materialRegions, type GuiMaterials, type GuiPreferences, type MaterialRegion, type MaterialSurface } from "../../../../protocol/config/preferences.ts";
 import { previewMaterials } from "@/ui/theme/materials.ts";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Switch } from "@/ui/switch.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Switch } from "@/ui/controls/switch.tsx";
 import { SettingsNumber } from "@/forms/number.tsx";
 import { SettingsDisclosure, SettingsRow, SettingsSection } from "@/forms/settings-controls.tsx";
 import "./material-settings.css";

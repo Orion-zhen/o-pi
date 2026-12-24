@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
-import { trackInputMode } from "@/ui/input-mode.ts";
-import { trackViewport } from "./app/viewport.ts";
+import { trackInputMode } from "@/ui/platform/input-mode.ts";
+import { trackViewport } from "@/app/layout/viewport.ts";
 import { installGlobalDiagnostics, reportDiagnostic } from "@/diagnostics/diagnostics.ts";
 import "@/diagnostics/diagnostics.css";
 import { FocusMotion } from "@/ui/motion/focus-motion.tsx";

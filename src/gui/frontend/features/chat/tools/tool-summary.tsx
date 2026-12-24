@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
-import { Hint } from "@/ui/tooltip.tsx";
-import { CollapsibleTrigger } from "@/ui/collapsible.tsx";
+import { Hint } from "@/ui/floating/tooltip.tsx";
+import { CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
 import { ActivityState, toolDisplay } from "./tool-display.tsx";
 import { toolTarget } from "../../../../../client/chat/tool-target.ts";
 import type { ToolActivity } from "../../../../../client/chat/tool-activity.ts";

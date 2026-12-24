@@ -1,9 +1,9 @@
 import { ArrowRight, RotateCcw } from "lucide-react";
 import type { ThinkingSettings } from "./thinking-settings.ts";
-import { Checkbox } from "@/ui/checkbox.tsx";
-import { Input } from "@/ui/input.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Disclosure } from "@/ui/disclosure.tsx";
+import { Checkbox } from "@/ui/controls/checkbox.tsx";
+import { Input } from "@/ui/controls/input.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Disclosure } from "@/ui/layout/disclosure.tsx";
 import type { ChangeConfig } from "./service-draft.ts";
 
 export function ServiceThinking({ mapping, disabled, change }: {

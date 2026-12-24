@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { ClientEvent } from "../../../../src/protocol/events.ts";
 import type { GuiConnection } from "../../../../src/gui/shared/protocol/connection.ts";
 import { connectGui, type ConnectionStatus } from "../../../../src/gui/frontend/connection/connection.ts";
-import type { SidebarView } from "../../../../src/gui/frontend/app/use-gui.ts";
+import type { Navigation } from "../../../../src/gui/frontend/app/use-gui.ts";
 import { readGuiDefaults } from "../../../../src/host/config/preferences.ts";
 import { modelsConfigSchema } from "../../../../src/harness/models/config/schema.ts";
 import { registeredApis } from "../../../../src/harness/models/catalog/apis.ts";
@@ -15,16 +15,16 @@ import { modules } from "../forms/config-fixture.tsx";
 vi.mock("../../../../src/gui/frontend/connection/connection.ts", async (original) => ({
 	...await original<typeof import("../../../../src/gui/frontend/connection/connection.ts")>(), connectGui: vi.fn(),
 }));
-vi.mock("../../../../src/gui/frontend/app/sidebar.tsx", () => ({
-	Sidebar: (gui: SidebarView) => <>
+vi.mock("../../../../src/gui/frontend/app/sidebar/sidebar.tsx", () => ({
+	Sidebar: (gui: Navigation) => <>
 		<button onClick={() => gui.setPanel({ kind: "settings" })}>设置</button>
 		<button aria-busy={gui.usageLoading} onClick={() => gui.openUsage(false)}>用量情况</button>
 		<button onClick={() => void gui.globalSend({ action: "openSession", id: "next" })}>打开会话</button>
 	</>,
 }));
-vi.mock("../../../../src/gui/frontend/app/session-inspector.tsx", () => ({ SessionInspector: () => null }));
-vi.mock("../../../../src/gui/frontend/app/conversation-content.tsx", () => ({ SessionConversation: () => null, ConversationPlaceholder: () => null }));
-vi.mock("../../../../src/gui/frontend/ui/panel-dialog.tsx", () => ({ PanelDialog: ({ children }: { children: ReactNode }) => children }));
+vi.mock("../../../../src/gui/frontend/app/inspector/session-inspector.tsx", () => ({ SessionInspector: () => null }));
+vi.mock("../../../../src/gui/frontend/app/conversation/content.tsx", () => ({ SessionConversation: () => null, ConversationPlaceholder: () => null }));
+vi.mock("../../../../src/gui/frontend/ui/dialogs/panel-dialog.tsx", () => ({ PanelDialog: ({ children }: { children: ReactNode }) => children }));
 
 afterEach(() => {
 	vi.useRealTimers();

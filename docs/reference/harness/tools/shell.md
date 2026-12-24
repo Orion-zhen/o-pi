@@ -34,7 +34,7 @@ opi 在工作区所在机器的 `PATH` 中先查找 `pwsh`，再查找 `powershe
 
 `timeout` 单位为秒，范围大于 0 且不超过 86400。省略时使用 `default_timeout_seconds`，默认 300。
 
-默认配置见 [`shell-tools.jsonc`](../../../../agent/defaults/shell-tools.jsonc)。用户覆盖为 `~/.pi/agent/configs/shell-tools.jsonc`。
+默认配置见 [`shell-tools.jsonc`](../../../../configs/defaults/shell-tools.jsonc)。用户覆盖为 `~/.pi/agent/configs/shell-tools.jsonc`。
 
 | 字段 | 含义 |
 | --- | --- |

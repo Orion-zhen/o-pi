@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { GlobalSend } from "../../../../../src/gui/frontend/connection/connection.ts";
 import { SessionHistory, useSessionHistory } from "../../../../../src/gui/frontend/features/sessions/session-history.tsx";
 import type { SessionReadState } from "../../../../../src/gui/frontend/features/sessions/use-session-activity.ts";
-import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { click, requireButton as button } from "../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 

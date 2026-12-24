@@ -1,10 +1,10 @@
 import { ReorderButtons } from "@/forms/reorder-buttons.tsx";
 import { useEffect, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
-import { Button } from "@/ui/button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/floating/popover.tsx";
 import { FontInput } from "./font-input.tsx";
 import { genericFamilies } from "./use-preferences.ts";
 import type { LocalFonts } from "./use-local-fonts.ts";

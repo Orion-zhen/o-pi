@@ -6,14 +6,14 @@ import { MorphIcon } from "morphicons/react";
 import { remoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 import type { WorkspaceInfo } from "../../../../protocol/session-snapshot.ts";
 import { activityLabels, workspaceActivities, type SessionReadState } from "@/features/sessions/use-session-activity.ts";
-import { Button } from "@/ui/button.tsx";
-import { ConfirmAction } from "@/ui/confirm-action.tsx";
-import { FilledShield, StatusDot } from "@/ui/icon-shapes.ts";
-import { ListScroll } from "@/ui/list-scroll.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { ConfirmAction } from "@/ui/feedback/confirm-action.tsx";
+import { FilledShield, StatusDot } from "@/ui/icons/icon-shapes.ts";
+import { ListScroll } from "@/ui/lists/list-scroll.tsx";
 import { Fade, InlineFade, Reveal } from "@/ui/motion/animated.tsx";
 import { fade, listDepth, listDeparture } from "@/ui/motion/transitions.ts";
-import { Hint } from "@/ui/tooltip.tsx";
-import { androidRequest } from "@/connection/android.ts";
+import { Hint } from "@/ui/floating/tooltip.tsx";
+import { androidRequest } from "../../../shared/protocol/android.ts";
 
 export function WorkspaceOptionsList({ cwd, workspaces, activity, rootLabel, filter, remote, restore, disabled, select, remove }: {
 	cwd: string; workspaces: WorkspaceInfo[]; activity: SessionReadState[]; rootLabel: string | undefined;

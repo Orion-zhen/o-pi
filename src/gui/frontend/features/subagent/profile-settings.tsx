@@ -8,10 +8,10 @@ import { configPage, type ConfigProps, type EditorProps } from "@/forms/config-d
 import { useSettingsDraft, useSettingsState } from "@/forms/drafts.tsx";
 import { SettingsSection, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
-import { Button } from "@/ui/button.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
 import { Crossfade, InlineFade, Reveal } from "@/ui/motion/animated.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
 import { editForm, formEditor, profileDraft, profileRows, sourceEditor, type ProfileDraft } from "./profile-draft.ts";

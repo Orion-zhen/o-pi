@@ -2,7 +2,7 @@
 
 ## 配置加载失败
 
-按错误中的实际文件路径检查 JSONC、字段名和类型。用户配置只保留需要覆盖的字段，默认值与 schema 位于仓库的 `agent/defaults/` 和 `agent/schemas/`。
+按错误中的实际文件路径检查 JSONC、字段名和类型。用户配置只保留需要覆盖的字段，默认值与 schema 位于仓库的 `configs/defaults/` 和 `configs/schemas/`。
 
 配置层级、环境变量和合并规则见[配置分层](../reference/harness/configuration.md)。GUI 的 JSON 编辑入口可以修复损坏配置。保存冲突时先复制草稿，再重新读取文件。
 

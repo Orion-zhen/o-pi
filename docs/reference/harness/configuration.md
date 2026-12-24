@@ -7,7 +7,7 @@ opi 与 Pi 共用 `models.json`、`mcp.json`、认证和 JSONL 会话。默认�
 模块 JSONC 按以下顺序合并。默认层内嵌或随包发布，用户和项目文件可以省略，只需填写要覆盖的字段。选择文件和编辑步骤见[配置指南](../../guides/configuration.md)。
 
 ```text
-安装资源目录/agent/defaults/<name>.jsonc
+安装资源目录/configs/defaults/<name>.jsonc
 用户目录/configs/<name>.jsonc
 项目/.pi/configs/<name>.jsonc
 ```
@@ -16,11 +16,11 @@ opi 与 Pi 共用 `models.json`、`mcp.json`、认证和 JSONL 会话。默认�
 
 | 模块及随包默认值 | 项目覆盖 |
 | --- | --- |
-| [session](../../../agent/defaults/session.jsonc) | 受信任的本地项目，`cache_warming` 除外 |
-| [model](../../../agent/defaults/model.jsonc) | 受信任的本地项目。服务与认证另见[模型配置](models/configuration.md) |
-| [tools](../../../agent/defaults/tools.jsonc) | 受信任的本地项目可设置 `default_tools`、`extensions` 和 Codemode 参数。受信任的远端项目仅使用 `default_tools`。详见[工具选择](tools/README.md#工具选择) |
-| [resources](../../../agent/defaults/resources.jsonc) | 受信任的本地项目，`default_project_trust` 除外 |
-| [notices](../../../agent/defaults/notices.jsonc) | 仅用户，见[消息通知](integrations/notifications.md) |
+| [session](../../../configs/defaults/session.jsonc) | 受信任的本地项目，`cache_warming` 除外 |
+| [model](../../../configs/defaults/model.jsonc) | 受信任的本地项目。服务与认证另见[模型配置](models/configuration.md) |
+| [tools](../../../configs/defaults/tools.jsonc) | 受信任的本地项目可设置 `default_tools`、`extensions` 和 Codemode 参数。受信任的远端项目仅使用 `default_tools`。详见[工具选择](tools/README.md#工具选择) |
+| [resources](../../../configs/defaults/resources.jsonc) | 受信任的本地项目，`default_project_trust` 除外 |
+| [notices](../../../configs/defaults/notices.jsonc) | 仅用户，见[消息通知](integrations/notifications.md) |
 
 以下三个模块从工作目录向上查找最近的 `.pi` 目录，读取其中的 `configs/<name>.jsonc`。查找不受 Git 边界限制，也不要求项目信任。
 
@@ -57,4 +57,4 @@ opi 与 Pi 共用 `models.json`、`mcp.json`、认证和 JSONL 会话。默认�
 
 [`harness/config`](../../../src/harness/config/) 负责通用配置读写。[加载器](../../../src/harness/config/loader.ts)通过 `CONFIG_DEFINITIONS` 声明各模块的文件名和项目覆盖范围，按校验文件路径和是否要求完整默认字段缓存校验器，使用 `ConfigError` 携带路径和校验详情。
 
-[会话设置](../../../src/harness/session/settings/workspace.ts)根据项目信任决定是否将工作区根目录交给 [`Preferences`](../../../src/harness/config/preferences.ts) 加载项目层。工具和模型分别解释各自的配置字段。[宿主](../../../src/host/config/)处理客户端的配置查询与保存请求。另见[字段约束](../../../agent/schemas/)和[随包默认值](../../../agent/defaults/)。
+[会话设置](../../../src/harness/session/settings/workspace.ts)根据项目信任决定是否将工作区根目录交给 [`Preferences`](../../../src/harness/config/preferences.ts) 加载项目层。工具和模型分别解释各自的配置字段。[宿主](../../../src/host/config/)处理客户端的配置查询与保存请求。另见[字段约束](../../../configs/schemas/)和[随包默认值](../../../configs/defaults/)。

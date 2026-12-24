@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Input } from "@/ui/input.tsx";
+import { Input } from "@/ui/controls/input.tsx";
 
 export function SettingsNumber({ label, value, disabled, change, limits, step = "any", unit, sliderStep }: {
 	label: string; value: number; disabled: boolean; change: (value: number) => void;

@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import type { StorageEntry, StorageGroup } from "../../../../protocol/storage.ts";
-import { Button } from "@/ui/button.tsx";
-import { Checkbox } from "@/ui/checkbox.tsx";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/ui/dialog.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Checkbox } from "@/ui/controls/checkbox.tsx";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/ui/dialogs/dialog.tsx";
 import { storageBytes, storageTotal } from "./storage-group.tsx";
 
 export interface StorageRemoval { group: StorageGroup; entries: StorageEntry[]; trigger: HTMLButtonElement; heading: HTMLButtonElement | null; clear(): Promise<void> }

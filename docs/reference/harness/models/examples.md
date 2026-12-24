@@ -1,6 +1,6 @@
 # 配置示例
 
-完整示例见 [`agent/models.example.jsonc`](../../../../agent/models.example.jsonc)。将需要的服务合并到 `~/.pi/agent/models.json`，保留已有配置。
+完整示例见 [`configs/models.example.jsonc`](../../../../configs/models.example.jsonc)。将需要的服务合并到 `~/.pi/agent/models.json`，保留已有配置。
 
 示例包含：
 

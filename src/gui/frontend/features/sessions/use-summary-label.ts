@@ -1,4 +1,4 @@
-import { useSecondsUntil } from "@/ui/use-seconds-until.ts";
+import { useSecondsUntil } from "@/ui/feedback/use-seconds-until.ts";
 import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 
 export function useSummaryLabel(summary: SessionSnapshot["compacting"]) {

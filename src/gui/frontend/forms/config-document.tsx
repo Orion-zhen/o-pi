@@ -2,9 +2,9 @@ import { useCallback, type ComponentType, type ReactNode } from "react";
 import type { ClientQueryResults, GlobalQuery, Query } from "../../../protocol/queries.ts";
 import type { ConfigCommand } from "@/connection/connection.ts";
 import { Fade } from "@/ui/motion/animated.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
 import { useRemote } from "@/connection/use-remote.ts";
-import { Button } from "@/ui/button.tsx";
+import { Button } from "@/ui/controls/button.tsx";
 import { SettingsSection } from "./settings-controls.tsx";
 
 export type ConfigProps = { send: ConfigCommand; disabled: boolean };

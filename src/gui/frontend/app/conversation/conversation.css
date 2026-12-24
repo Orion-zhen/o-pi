@@ -1,0 +1,35 @@
+.main-panel { grid-area: 1 / 1; container: conversation / inline-size; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; min-height: 0; }
+.conversation-canvas { grid-area: 2 / 1; display: flex; flex: 1; flex-direction: column; min-inline-size: 0; min-block-size: 0; background: var(--canvas); backdrop-filter: var(--canvas-filter); }
+.tool-count { font-variant-numeric: tabular-nums; }
+.topbar { display: flex; align-items: center; flex-shrink: 0; gap: var(--space-2); padding: var(--space-4) var(--content-inset); border-block-end: 1px solid var(--divider); background: var(--toolbar); backdrop-filter: var(--toolbar-filter); }
+.connection-status { --status-color: var(--muted-foreground); display: flex; align-items: center; gap: 0.5em; min-inline-size: 0; max-inline-size: 40%; font-size: var(--text-small); color: var(--muted-foreground); }
+.connection-status .crossfade { min-inline-size: 0; grid-template-columns: minmax(0, 1fr); }
+.connection-status .crossfade-content { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.connection-status svg { inline-size: var(--icon-small); block-size: var(--icon-small); color: var(--status-color); }
+.connection-status[data-state="就绪"] { --status-color: var(--success); }
+.connection-status[data-state="运行中"] { --status-color: var(--link); }
+.connection-status:is([data-state="连接中"], [data-state$=" 已断开"], [data-state="等待操作"]) { --status-color: var(--warning); }
+.auth-banner { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--content-inset); flex-shrink: 0; background: var(--secondary); border-block-end: thin solid var(--divider); }
+.auth-banner p { margin: 0; overflow-wrap: anywhere; }
+.auth-banner pre { margin: 0; }
+.topbar > [role="toolbar"], .connection-status svg { flex: none; }
+@container conversation (width < 44em) {
+	.topbar { padding-inline: var(--space-3); gap: var(--space-1); }
+}
+.app[data-columns="single"] .topbar { padding-block: var(--space-2); }
+@media (pointer: coarse) {
+	.app[data-columns="single"] .topbar {
+		padding-block: var(--space-1);
+		.session-name { font-weight: 600; }
+		.connection-status[data-state="就绪"] { gap: 0; }
+		.connection-status[data-state="就绪"] .crossfade { inline-size: 0; }
+	}
+}
+@container conversation (width < 24em) {
+	.connection-status[data-state="就绪"] { gap: 0; }
+	.connection-status[data-state="就绪"] .crossfade { inline-size: 0; }
+	.topbar { padding-inline: var(--space-1); }
+}
+@container viewport (height < 32rem) {
+	.app .topbar { padding-block: var(--space-1); }
+}

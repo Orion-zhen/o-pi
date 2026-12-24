@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
-import { Disclosure } from "@/ui/disclosure.tsx";
+import { Disclosure } from "@/ui/layout/disclosure.tsx";
 import { Crossfade, InlineFade, Reveal } from "@/ui/motion/animated.tsx";
 import { settle } from "@/ui/motion/transitions.ts";
 

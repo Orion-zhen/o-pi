@@ -3,35 +3,10 @@ import { isRemoteLocation } from "../../../harness/workspace/remote/connections/
 import { parseGuiConfig } from "../../../protocol/config/parse-preferences.ts";
 import type { GuiConfigDocument } from "../../../protocol/config/preferences.ts";
 import { GUI_BACKGROUNDS } from "../../shared/theme.ts";
-
-export type AndroidBridge = Pick<MessagePort, "addEventListener" | "removeEventListener" | "postMessage">;
+import { androidRequest, type AndroidBridge, type AndroidCommand, type DirectoryRequest, type FileRequest, type PathResult } from "../../shared/protocol/android.ts";
 
 declare global {
 	interface Window { opiAndroid?: AndroidBridge }
-}
-
-type AndroidRequest =
-	| DirectoryRequest | FileRequest
-	| { kind: "ready" | "pause" | "attach" | "notifications" }
-	| { kind: "appearance"; dark: boolean; background: string }
-	| { kind: "external"; url: string }
-	| { kind: "pin"; path: string }
-	| { kind: "menu"; cwd: string; path: string }
-	| { kind: "release"; id: number };
-
-export type AndroidCommand =
-	| { kind: "new" }
-	| { kind: "workspace"; path: string }
-	| { kind: "session"; id: string; path: string }
-	| { kind: "view"; id: number }
-	| { kind: "share"; files: number[]; text: string };
-
-type DirectoryRequest = { kind: "directory" };
-type FileRequest = { kind: "resolve"; id: number; cwd: string };
-type PathResult = { kind: "path"; id?: number } & ({ path: string | null } | { error: string });
-
-export function androidRequest(bridge: AndroidBridge, request: AndroidRequest) {
-	bridge.postMessage(JSON.stringify(request));
 }
 
 export function listenAndroid(bridge: AndroidBridge, run: (command: AndroidCommand) => void) {

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Button } from "../button.tsx";
+import { Button } from "../controls/button.tsx";
 import { ImageTransition } from "./image-transition.tsx";
 import { ImageViewport } from "./image-viewport.tsx";
 

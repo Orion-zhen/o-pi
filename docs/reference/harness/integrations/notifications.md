@@ -29,7 +29,7 @@ Web 同浏览器标签页共享投递标识，每个事件选择一个标签页�
 
 通知内容可能显示在锁屏上。完成通知请求静音，审批采用系统声音设置，最终表现由平台决定。
 
-用户可在 `~/.pi/agent/configs/notices.jsonc` 中覆盖[默认偏好](../../../../agent/defaults/notices.jsonc)。例如只保留审批提醒，关闭任务完成提醒和 MCP 自动提示。
+用户可在 `~/.pi/agent/configs/notices.jsonc` 中覆盖[默认偏好](../../../../configs/defaults/notices.jsonc)。例如只保留审批提醒，关闭任务完成提醒和 MCP 自动提示。
 
 ```jsonc
 {
@@ -54,7 +54,7 @@ Web 同浏览器标签页共享投递标识，每个事件选择一个标签页�
 
 未命中估算以最近一次有效的助手请求或缓存保温为基准，取两次提示词 token 数的较小值，减去本次缓存读取量。首次请求、压缩或分支摘要后的首轮，以及从未报告缓存活动的会话均跳过。
 
-以下字段在 `thresholds` 下，默认值见[随包配置](../../../../agent/defaults/notices.jsonc)。用户只需填写要覆盖的字段。
+以下字段在 `thresholds` 下，默认值见[随包配置](../../../../configs/defaults/notices.jsonc)。用户只需填写要覆盖的字段。
 
 | 字段 | 规则 |
 | --- | --- |

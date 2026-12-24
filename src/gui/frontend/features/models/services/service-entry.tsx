@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { SettingsExpandButton } from "@/forms/settings-controls.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
 
 export interface EntryState {
 	open: boolean;

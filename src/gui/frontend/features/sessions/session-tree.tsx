@@ -6,7 +6,7 @@ import type { HistoryEntry } from "../../../../protocol/messages.ts";
 import { stripAnsi } from "@/ui/content/format.ts";
 import { skillLoaders } from "../../../../client/chat/skill-message.ts";
 import type { Send } from "@/connection/connection.ts";
-import { useNavigableRows } from "@/ui/use-navigable-rows.ts";
+import { useNavigableRows } from "@/ui/lists/use-navigable-rows.ts";
 import "./session-tree.css";
 
 interface GraphRow {

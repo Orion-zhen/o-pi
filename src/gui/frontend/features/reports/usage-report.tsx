@@ -1,8 +1,8 @@
 import { useRef } from "react";
 import { useOperation } from "@/connection/use-operation.ts";
 import { RefreshCw } from "lucide-react";
-import { Button } from "@/ui/button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
 import { Crossfade } from "@/ui/motion/animated.tsx";
 import type { UsageResetResult } from "../../../../protocol/actions.ts";
 import type { BalanceUsage, PlanUsage, ProviderUsage, UsageResetOutcome, UsageSnapshot } from "../../../../harness/models/usage/types.ts";

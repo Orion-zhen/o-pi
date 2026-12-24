@@ -1,7 +1,7 @@
 import { useId, useState, type PointerEvent, type ReactNode } from "react";
 import { RadioGroup } from "radix-ui";
 import { AnimatePresence } from "motion/react";
-import { Disclosure } from "@/ui/disclosure.tsx";
+import { Disclosure } from "@/ui/layout/disclosure.tsx";
 import { Reveal } from "@/ui/motion/animated.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { Bar, changingText, number } from "./shared.tsx";

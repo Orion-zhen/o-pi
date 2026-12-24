@@ -14,7 +14,7 @@ GUI 在输入框下方打开工具选择器，TUI 输入 `/tools`。模型能否
 
 ## 工具选择
 
-新会话从 [`tools.jsonc`](../../../../agent/defaults/tools.jsonc) 的 `default_tools` 取得默认值。工具选择器可临时调整当前选择。保存时只更新目标文件的 `default_tools`，不改动其他字段。操作示例见[配置指南](../../../guides/configuration.md#选择默认工具)。
+新会话从 [`tools.jsonc`](../../../../configs/defaults/tools.jsonc) 的 `default_tools` 取得默认值。工具选择器可临时调整当前选择。保存时只更新目标文件的 `default_tools`，不改动其他字段。操作示例见[配置指南](../../../guides/configuration.md#选择默认工具)。
 
 | 工作区 | 默认值来源 | 保存位置 |
 | --- | --- | --- |

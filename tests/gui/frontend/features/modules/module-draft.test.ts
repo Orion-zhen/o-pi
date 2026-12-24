@@ -1,7 +1,7 @@
 import { CONFIG_DEFINITIONS, readDefaultJsoncConfigSync } from "../../../../../src/harness/config/loader.ts";
 import type { WebToolsConfig } from "../../../../../src/harness/tools/web/config-types.ts";
 import { compile } from "@earendil-works/pi-schema";
-import schema from "../../../../../agent/schemas/web-tools.schema.json" with { type: "json" };
+import schema from "../../../../../configs/schemas/web-tools.schema.json" with { type: "json" };
 import { expect, it } from "vitest";
 import { parseModuleDraft } from "../../../../../src/gui/frontend/features/modules/module-draft.ts";
 

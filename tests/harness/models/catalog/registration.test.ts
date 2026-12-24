@@ -12,7 +12,7 @@ it("首次启动使用内置目录，写入带 BOM 的示例配置后重载自�
 	const runtime = await fixtureModels(temp.path);
 	expect(runtime.getModel("anthropic", "claude-sonnet-4-6")).toBeDefined();
 	expect(runtime.getModel("llama-cpp", "gemma4-31b-it")).toBeUndefined();
-	const example = await readFile("agent/models.example.jsonc", "utf8");
+	const example = await readFile("configs/models.example.jsonc", "utf8");
 	await writeFile(path.join(temp.path, "models.json"), "\uFEFF" + example, { mode: 0o600 });
 	await runtime.reload(signal);
 	expect(runtime.getError()).toBeUndefined();

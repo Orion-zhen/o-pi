@@ -36,7 +36,7 @@ Google 候选过滤不支持 `generateContent` 的模型，并移除资源名的
 
 未选择会话时显示“未检测”。新增服务或修改连接配置后显示“待保存”。点击“获取模型”可直接检测草稿并获取候选。可以先保存服务，从自动获取的候选中添加模型，也可以将服务和模型一起保存。手动重载一次后生效。
 
-仓库示例见 [`models.example.jsonc`](../../../../agent/models.example.jsonc)。
+仓库示例见 [`models.example.jsonc`](../../../../configs/models.example.jsonc)。
 
 ## 选择与思考等级
 

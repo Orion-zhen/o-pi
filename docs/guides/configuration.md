@@ -19,7 +19,7 @@ opi 不读写 Pi 的用户或项目 `settings.json`，也不会自动迁移。�
 
 升级时请从 `shell-tools.jsonc` 删除 `shell_path` 和 `shell_command_prefix`，即使它们的值是 `null`。要指定 Bash，请改用 `bash_path`。需要命令前缀时，请将初始化逻辑写入兼容 Bash 的包装程序。
 
-[随包默认配置](../../agent/defaults/)展示了各模块的出厂设置。用户文件支持注释和尾逗号，删除覆盖字段即可恢复默认。
+[随包默认配置](../../configs/defaults/)展示了各模块的出厂设置。用户文件支持注释和尾逗号，删除覆盖字段即可恢复默认。
 
 opi 模块的配置字段统一使用小写下划线命名（`snake_case`），例如 `default_tools` 和 `compaction.reserve_tokens`。共享的 `models.json`、`mcp.json` 及透传给语言服务器的参数保留原格式。
 

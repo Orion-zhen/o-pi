@@ -2,9 +2,9 @@ import { Fragment, useState } from "react";
 import { ChevronRight, Eye, EyeOff } from "lucide-react";
 import type { ShellApprovalDetails } from "../../../../../protocol/dialogs.ts";
 import { useOperation } from "@/connection/use-operation.ts";
-import { Button } from "@/ui/button.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
 
 type RevealProps = {
 	revealed: boolean;

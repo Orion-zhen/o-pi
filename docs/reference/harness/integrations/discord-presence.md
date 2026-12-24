@@ -18,7 +18,7 @@
 
 ## 配置
 
-默认值见 [`discord-presence.jsonc`](../../../../agent/defaults/discord-presence.jsonc)。用户文件为 `~/.pi/agent/configs/discord-presence.jsonc`，项目文件为 `.pi/configs/discord-presence.jsonc`。
+默认值见 [`discord-presence.jsonc`](../../../../configs/defaults/discord-presence.jsonc)。用户文件为 `~/.pi/agent/configs/discord-presence.jsonc`，项目文件为 `.pi/configs/discord-presence.jsonc`。
 
 ```json
 { "enabled": false }

@@ -1,15 +1,15 @@
 import { useContext, useRef, useState } from "react";
 import { AppWindow, BookOpen, Braces, BrainCog, Ellipsis, FolderInput, Import } from "lucide-react";
 import type { SessionView } from "./session-state.ts";
-import { download } from "@/ui/download.ts";
-import { NotificationErrorContext, type useNotifications } from "@/ui/notifications.tsx";
-import { PopoverAnchor } from "@/ui/popover.tsx";
+import { download } from "@/ui/platform/download.ts";
+import { NotificationErrorContext, type useNotifications } from "@/ui/feedback/notifications.tsx";
+import { PopoverAnchor } from "@/ui/floating/popover.tsx";
 import { WorkspaceSelection, type WorkspaceSelectionMode, type WorkspaceSelectionView } from "@/features/workspace/workspace-selection.tsx";
-import { ToolbarIconButton } from "@/ui/icon-button.tsx";
+import { ToolbarIconButton } from "@/ui/controls/icon-button.tsx";
 import {
 	DropdownMenu, DropdownMenuContent, DropdownMenuItem,
 	DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
+} from "@/ui/floating/dropdown-menu.tsx";
 
 export function SessionActions({ workspace, canSubmit, canCopySession, session, openSystem, setPanel, notifications }: {
 	workspace: WorkspaceSelectionView;

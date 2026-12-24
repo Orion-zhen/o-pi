@@ -14,7 +14,7 @@
 	"aliases": {
 		"components": "@/ui",
 		"utils": "@/ui/class-names",
-		"ui": "@/ui",
+		"ui": "@/ui/controls",
 		"lib": "@/ui",
 		"hooks": "@/ui"
 	},

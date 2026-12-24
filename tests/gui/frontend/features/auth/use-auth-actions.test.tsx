@@ -1,6 +1,6 @@
 import { act } from "react";
 import { expect, it, vi } from "vitest";
-import { useSessionCommands } from "../../../../../src/gui/frontend/app/use-session-commands.ts";
+import { useSessionCommands } from "../../../../../src/gui/frontend/app/session/use-session-commands.ts";
 import { AuthBanner } from "../../../../../src/gui/frontend/features/auth/auth-banner.tsx";
 import { SessionStream, type SessionState } from "../../../../../src/gui/frontend/features/sessions/session-state.ts";
 import { SessionViews } from "../../../../../src/gui/frontend/features/sessions/session-views.ts";

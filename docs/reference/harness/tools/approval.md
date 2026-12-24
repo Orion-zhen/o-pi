@@ -19,7 +19,7 @@ Bash 和 PowerShell 共用 `tools.shell.default_action` 和审批规则。默认
 
 Bash 中普通项目读写、查询、测试和构建通常直接执行。可静态证明只影响临时目录的写入和清理可豁免确认，显式拒绝规则仍优先。
 
-默认匹配条件和动作见 [`approval-gate.jsonc`](../../../../agent/defaults/approval-gate.jsonc)。内置事实和组合的 ID 采用 `领域.行为` 格式，段内用 `-` 分词。例如 `tools.shell.facts["history.read"]` 下的 `read-file` 列出了读取命令和历史文件路径。点号是 ID 的一部分。
+默认匹配条件和动作见 [`approval-gate.jsonc`](../../../../configs/defaults/approval-gate.jsonc)。内置事实和组合的 ID 采用 `领域.行为` 格式，段内用 `-` 分词。例如 `tools.shell.facts["history.read"]` 下的 `read-file` 列出了读取命令和历史文件路径。点号是 ID 的一部分。
 
 ## PowerShell 审批设计
 

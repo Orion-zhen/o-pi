@@ -11,9 +11,9 @@ export function installationRoot(): string {
 }
 
 export function defaultAgentConfigPath(fileName: string): string {
-	return path.join(installationRoot(), "agent", "defaults", fileName);
+	return path.join(installationRoot(), "configs", "defaults", fileName);
 }
 
 export function agentSchemaPath(fileName: string): string {
-	return path.join(installationRoot(), "agent", "schemas", fileName);
+	return path.join(installationRoot(), "configs", "schemas", fileName);
 }

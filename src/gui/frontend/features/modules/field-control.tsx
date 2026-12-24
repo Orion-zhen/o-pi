@@ -3,8 +3,8 @@ import type { ModelInfo, SessionSnapshot } from "../../../../protocol/session-sn
 import type { ModuleConfigField } from "./module-schema.ts";
 import { manualToolNames } from "../../../../harness/tools/defaults/entries.ts";
 import { isEditableTool } from "../../../../harness/tools/defaults/types.ts";
-import { Switch } from "@/ui/switch.tsx";
-import { Input } from "@/ui/input.tsx";
+import { Switch } from "@/ui/controls/switch.tsx";
+import { Input } from "@/ui/controls/input.tsx";
 import { SettingsToolField } from "@/forms/tool-field.tsx";
 import { modelKey } from "../../../../client/model-catalog.ts";
 import { ModelSelect } from "@/features/models/model-select.tsx";

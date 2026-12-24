@@ -2,9 +2,9 @@ import { Check, Flame, LoaderCircle } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import type { UsageResetCredits } from "../../../../harness/models/usage/types.ts";
 import { canUseResetCredit, expiryDistance } from "../../../../client/usage.ts";
-import { Button } from "@/ui/button.tsx";
-import { Hint } from "@/ui/tooltip.tsx";
-import { useConfirmation } from "@/ui/use-confirmation.ts";
+import { Button } from "@/ui/controls/button.tsx";
+import { Hint } from "@/ui/floating/tooltip.tsx";
+import { useConfirmation } from "@/ui/feedback/use-confirmation.ts";
 import { Empty, number, type ReportTime } from "./shared.tsx";
 
 export interface ResetCreditAction {

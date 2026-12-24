@@ -1,7 +1,7 @@
 import { useCallback, useContext, useState, type ComponentProps } from "react";
 import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
-import { ContentVisible } from "@/ui/collapsible.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
+import { ContentVisible } from "@/ui/layout/collapsible.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
 import { useRemote } from "@/connection/use-remote.ts";
 import { SettingsRow } from "@/forms/settings-controls.tsx";
 

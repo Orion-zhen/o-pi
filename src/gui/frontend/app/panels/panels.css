@@ -1,0 +1,13 @@
+.panel { gap: 0; padding: 0; overflow: hidden; }
+.panel-header { flex-direction: row; flex-shrink: 0; align-items: center; justify-content: space-between; padding: var(--space-4) var(--content-inset); border-block-end: 1px solid var(--divider); }
+.panel-body { min-height: 0; flex: 1; overflow: hidden auto; padding: var(--content-inset); background: var(--background); }
+.system-prompt { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-small); line-height: 1.7; }
+.panel-body > p { margin-bottom: var(--space-4); font-size: var(--text-small); line-height: 1.7; color: var(--muted-foreground); }
+.list-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.list-row > span { flex: 1; min-width: 0; }
+.list-row small { display: block; font-weight: 400; color: var(--muted-foreground); font-size: var(--text-caption); line-height: 1.6; }
+.list-row[data-authenticated="true"] > span, .list-row[data-authenticated="true"] small { color: var(--link); }
+@container viewport (width < max(48em, 48rem)) {
+	.panel-body { padding: var(--space-4); }
+	.list-row > span { flex-basis: auto; }
+}

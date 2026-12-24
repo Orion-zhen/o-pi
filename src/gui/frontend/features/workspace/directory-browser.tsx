@@ -4,12 +4,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { Fade, ListItem } from "@/ui/motion/animated.tsx";
 import type { GlobalQuery, DirectoryListing, Query } from "../../../../protocol/queries.ts";
 import { useRemote } from "@/connection/use-remote.ts";
-import { Button } from "@/ui/button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
-import { Input } from "@/ui/input.tsx";
-import { SearchInput } from "@/ui/search-input.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/ui/dialog.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
+import { Input } from "@/ui/controls/input.tsx";
+import { SearchInput } from "@/ui/controls/search-input.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/ui/dialogs/dialog.tsx";
 
 interface Props {
 	gui: { globalQuery: Query<GlobalQuery> };

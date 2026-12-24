@@ -2,7 +2,7 @@ import { act, createRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "../../../../../../src/gui/frontend/features/chat/composer/composer.tsx";
 import { QueuedMessages } from "../../../../../../src/gui/frontend/features/chat/composer/queued-messages.tsx";
-import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { ImagePreviewProvider } from "@/ui/media/image-preview.tsx";
 import { SessionViews } from "../../../../../../src/gui/frontend/features/sessions/session-views.ts";
 import { click, requireButton as button } from "../../../forms/form-fixture.ts";

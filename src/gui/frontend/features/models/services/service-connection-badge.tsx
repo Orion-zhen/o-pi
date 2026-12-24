@@ -1,9 +1,9 @@
 import { LoaderCircle } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import { StatusDot } from "@/ui/icon-shapes.ts";
+import { StatusDot } from "@/ui/icons/icon-shapes.ts";
 import type { ServiceConnectionState } from "./use-service-catalog.ts";
 import { serviceConnectionTimeoutMs } from "../../../../../harness/models/discovery/service-connection.ts";
-import { Hint } from "@/ui/tooltip.tsx";
+import { Hint } from "@/ui/floating/tooltip.tsx";
 
 const states: Record<ServiceConnectionState["status"], { label: string; tone: string; detail: string }> = {
 	unchecked: { label: "未检测", tone: "muted", detail: "选择有效会话后检测已保存的配置。" },

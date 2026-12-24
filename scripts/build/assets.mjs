@@ -24,7 +24,7 @@ function under(prefix, files) {
 
 export async function sharedAssets(root, staging, platform) {
 	const files = [[path.join(root, "LICENSE"), "licenses/opi.txt"]];
-	for (const dir of ["agent/defaults", "agent/schemas"]) files.push(...await directory(path.join(root, dir), dir));
+	for (const dir of ["configs/defaults", "configs/schemas"]) files.push(...await directory(path.join(root, dir), dir));
 	const wasm = new Set(["web-tree-sitter/web-tree-sitter.wasm", ...Object.values(TREE_SITTER_LANGUAGES).map(({ grammar }) => grammar)]);
 	for (const spec of wasm) files.push([require.resolve(spec), `wasm/${spec}`]);
 	files.push([require.resolve("@silvia-odwyer/photon-node/photon_rs_bg.wasm"), "wasm/photon_rs_bg.wasm"]);
@@ -41,7 +41,7 @@ export async function sharedAssets(root, staging, platform) {
 export async function localAssets(root, platform) {
 	const files = await directory(path.join(root, "docs"), "docs");
 	if (platform.os !== "win32" && platform.os !== "android") files.push([path.join(root, "assets/sudo-askpass.sh"), "assets/sudo-askpass.sh"]);
-	for (const name of ["README.md", "agent/models.example.jsonc"]) files.push([path.join(root, name), name]);
+	for (const name of ["README.md", "configs/models.example.jsonc"]) files.push([path.join(root, name), name]);
 	files.push([require.resolve("quickjs-wasi/quickjs.wasm"), "wasm/quickjs.wasm"]);
 	return under("resources", files);
 }

@@ -2,7 +2,7 @@ import { act } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { EntryActions } from "../../../../../src/gui/frontend/features/sessions/entry-actions.tsx";
 import type { Send } from "../../../../../src/gui/frontend/connection/connection.ts";
-import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { click, requireButton as button } from "../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 

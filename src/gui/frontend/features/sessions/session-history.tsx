@@ -12,11 +12,11 @@ import type { SessionInfo } from "../../../../harness/session/history/types.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
 import type { SessionReadState, SessionRow } from "./use-session-activity.ts";
 import { useSessionSearch } from "./use-session-search.ts";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
 import { HistorySessionRow, type SessionRowAction } from "./history-session-row.tsx";
-import { ListScroll } from "@/ui/list-scroll.tsx";
-import { useNavigableRows } from "@/ui/use-navigable-rows.ts";
+import { ListScroll } from "@/ui/lists/list-scroll.tsx";
+import { useNavigableRows } from "@/ui/lists/use-navigable-rows.ts";
 import "./sessions.css";
 
 const sessionKey = (row: SessionRow) => row.key;

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import type { ClientQueryResults } from "../../../../../protocol/queries.ts";
-import { ContentVisible } from "@/ui/collapsible.tsx";
+import { ContentVisible } from "@/ui/layout/collapsible.tsx";
 import { payloadKey } from "../../../../../protocol/output-reference.ts";
 import { usePayloadQuery } from "@/connection/query-context.ts";
 

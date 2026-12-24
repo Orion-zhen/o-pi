@@ -1,12 +1,12 @@
 import { useId, useRef, useState } from "react";
 import { Minus, Plus, Search } from "lucide-react";
-import { Button } from "@/ui/button.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Input } from "@/ui/input.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
-import { usePickerNavigation } from "@/ui/use-picker-navigation.ts";
-import { SearchInput } from "@/ui/search-input.tsx";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Input } from "@/ui/controls/input.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/floating/popover.tsx";
+import { usePickerNavigation } from "@/ui/lists/use-picker-navigation.ts";
+import { SearchInput } from "@/ui/controls/search-input.tsx";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/controls/select.tsx";
 import type { SshDirective } from "./ssh-draft.ts";
 
 const fieldNames = ["HostName", "User", "Port", "IdentityFile", "IdentitiesOnly", "ProxyJump", "ConnectTimeout", "ServerAliveInterval", "ServerAliveCountMax"];

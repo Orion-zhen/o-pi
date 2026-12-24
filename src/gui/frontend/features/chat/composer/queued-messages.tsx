@@ -5,8 +5,8 @@ import type { QueuedMessage } from "../../../../../harness/session/turn/input.ts
 import type { SessionSnapshot } from "../../../../../protocol/session-snapshot.ts";
 import { ListItem } from "@/ui/motion/animated.tsx";
 import { AnimatedNumber } from "@/ui/motion/animated-number.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
 
 function QueueRows({ messages, label }: { messages: readonly QueuedMessage[]; label: string }) {
 	return <AnimatePresence initial={false} mode="popLayout">

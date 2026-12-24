@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import { Check, Copy } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { TextMorph } from "../motion/text-morph.tsx";
-import { Hint } from "../tooltip.tsx";
-import { useClipboard } from "../use-clipboard.ts";
+import { Hint } from "../floating/tooltip.tsx";
+import { useClipboard } from "../platform/use-clipboard.ts";
 
 export function CodeToolbar({ text, label, children }: { text: string; label: string; children?: ReactNode }) {
 	const { status, copy } = useClipboard();

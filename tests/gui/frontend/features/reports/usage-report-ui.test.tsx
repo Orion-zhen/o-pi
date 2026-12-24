@@ -2,7 +2,7 @@ import { act, useState, type ComponentProps } from "react";
 import { expect, it, vi } from "vitest";
 import type { UsageResetResult } from "../../../../../src/protocol/actions.ts";
 import { UsageReport } from "../../../../../src/gui/frontend/features/reports/usage-report.tsx";
-import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { click, useFormFixture } from "../../forms/form-fixture.ts";
 import { usageReport } from "../../../../helpers/report-fixtures.ts";
 

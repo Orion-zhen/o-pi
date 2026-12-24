@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { copyMenu } from "../copy-menu.ts";
+import { copyMenu } from "../platform/copy-menu.ts";
 import { CodeToolbar } from "./code-toolbar.tsx";
 import { SyntaxHighlighter } from "./code-highlight.ts";
 

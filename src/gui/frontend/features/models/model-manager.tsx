@@ -1,6 +1,6 @@
 import { ReorderButtons } from "@/forms/reorder-buttons.tsx";
 import { useContext, useEffect, useState, type ReactNode } from "react";
-import { NotificationErrorContext } from "@/ui/notifications.tsx";
+import { NotificationErrorContext } from "@/ui/feedback/notifications.tsx";
 import { AnimatePresence } from "motion/react";
 import { ListItem } from "@/ui/motion/animated.tsx";
 import { Cpu, ListX, LoaderCircle, Search } from "lucide-react";
@@ -12,11 +12,11 @@ import { useOperation } from "@/connection/use-operation.ts";
 import { modelScope, modelSearch, sameModel, type ScopeRow } from "../../../../client/model-catalog.ts";
 import { ModelTitle } from "./model-title.tsx";
 import { ThinkingControl } from "./model-controls.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Button } from "@/ui/button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
-import { Checkbox } from "@/ui/checkbox.tsx";
-import { SearchInput } from "@/ui/search-input.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
+import { Checkbox } from "@/ui/controls/checkbox.tsx";
+import { SearchInput } from "@/ui/controls/search-input.tsx";
 import "./models.css";
 
 export function ModelManager({ snapshot, send, disabled: blocked }: {

@@ -160,7 +160,7 @@ Bash 读取 `.env`、`.env.local` 或 `.env.production` 等敏感配置时默认
 
 `/approval-check git push origin main` 显示 `network.write-external` 下的 `git-push`。在该事实的 `commands` 下设置 `"git-push": false` 只禁用 Git 推送规则，不影响容器镜像推送。仍由分析器识别的条件显示为 `analysis`。
 
-`package.change` 的操作全部列在[默认配置](../../../../agent/defaults/approval-gate.jsonc)的 `commands` 中。规则按工具和命令组归类。`/approval-check bun add lodash` 显示 `bun`，`/approval-check pacman -Syu` 显示 `pacman`。在 `commands` 下写 `"pacman": false` 即可禁用该组，不影响其他分类器。
+`package.change` 的操作全部列在[默认配置](../../../../configs/defaults/approval-gate.jsonc)的 `commands` 中。规则按工具和命令组归类。`/approval-check bun add lodash` 显示 `bun`，`/approval-check pacman -Syu` 显示 `pacman`。在 `commands` 下写 `"pacman": false` 即可禁用该组，不影响其他分类器。
 
 - 包管理器按子命令匹配。`pip install ruff` 命中 `pip`，`pip help install` 和 `npm run ci` 不命中安装规则。`npm --prefix "my project" run ci` 中的目录名只占一个参数，仍按 `npm run` 判断。全局选项和 Cargo 工具链前缀不是子命令，例如 `apt-get -y install curl` 命中 `apt`，`cargo +stable install ripgrep` 命中 `cargo`。遇到不确定的选项或转发命令时，后续参数也作为候选位置。分析器不读取项目脚本或锁文件。
 - 对于 `run`，只有 Bun、uv 和 Yarn 会继续匹配可能转发的包管理器命令。例如 `uv run pip install ruff` 命中安装规则。`cargo run --example install` 中的 `install` 是示例名，不命中安装规则。

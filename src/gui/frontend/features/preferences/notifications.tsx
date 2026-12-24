@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { browserNotificationPermission, NOTIFICATION_PERMISSION_CHANGED, requestNotificationPermission } from "@/connection/notifications.ts";
-import { Button } from "@/ui/button.tsx";
-import { androidRequest } from "@/connection/android.ts";
-import { Feedback } from "@/ui/feedback.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { androidRequest } from "../../../shared/protocol/android.ts";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
 import { SettingsSection } from "@/forms/settings-controls.tsx";
 
 export function NotificationSettings() {

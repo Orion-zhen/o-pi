@@ -1,6 +1,6 @@
 import type { PromptInput } from "../../../../protocol/session-actions.ts";
 import type { ClientEvent } from "../../../../protocol/events.ts";
-import { DisclosureMemory } from "@/ui/disclosure-memory.ts";
+import { DisclosureMemory } from "@/ui/layout/disclosure-memory.ts";
 import { editDraft } from "../../../../client/draft.ts";
 
 export type ImageAttachment = Readonly<PromptInput["images"][number] & { id: number }>;

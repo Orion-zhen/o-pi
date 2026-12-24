@@ -2,7 +2,7 @@ import { isRecord } from "../../../../../harness/platform/record.ts";
 import { ExternalLink as LinkIcon, Globe } from "lucide-react";
 import type { WebFetchView, WebSearchView } from "../../../../../protocol/tool-details.ts";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
-import { Disclosure } from "@/ui/disclosure.tsx";
+import { Disclosure } from "@/ui/layout/disclosure.tsx";
 import { Content } from "../messages/content.tsx";
 import { ExternalLink } from "@/ui/content/external-link.tsx";
 import { MarkdownText } from "@/ui/content/markdown.tsx";

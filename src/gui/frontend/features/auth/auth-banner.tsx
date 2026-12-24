@@ -1,10 +1,10 @@
 import { ExternalLink, ShieldCheck } from "lucide-react";
 import type { ClientEvent } from "../../../../protocol/events.ts";
 import type { Send } from "@/connection/connection.ts";
-import { externalLink, systemBrowser } from "@/connection/external.ts";
-import { Button } from "@/ui/button.tsx";
+import { externalLink, systemBrowser } from "@/ui/platform/external.ts";
+import { Button } from "@/ui/controls/button.tsx";
 import { safeLink } from "@/ui/content/format.ts";
-import { Feedback } from "@/ui/feedback.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
 

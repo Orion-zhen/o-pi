@@ -2,7 +2,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { button, click } from "../../forms/form-fixture.ts";
 import { expectSaveEnabled, expectSourceBlocked, input, renderSettings, source } from "../../forms/settings-fixture.tsx";
 import { SubagentProfilesSettings } from "../../../../../src/gui/frontend/features/subagent/profile-settings.tsx";
-import * as popover from "../../../../../src/gui/frontend/ui/popover.tsx";
+import * as popover from "../../../../../src/gui/frontend/ui/floating/popover.tsx";
 import type { ConfigCommand } from "../../../../../src/gui/frontend/connection/connection.ts";
 import type { ClientQueryResults } from "../../../../../src/protocol/queries.ts";
 

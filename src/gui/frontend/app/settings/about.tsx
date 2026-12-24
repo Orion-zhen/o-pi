@@ -1,5 +1,5 @@
 import { SettingsSection } from "@/forms/settings-controls.tsx";
-import { Disclosure } from "@/ui/disclosure.tsx";
+import { Disclosure } from "@/ui/layout/disclosure.tsx";
 import icon from "../../../../../assets/icons/icon-macos.svg";
 
 declare const __OPI_BUILD__: ReturnType<typeof import("../../../../../scripts/build/info.ts").buildInfo>;

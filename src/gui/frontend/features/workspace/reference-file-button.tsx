@@ -1,6 +1,6 @@
 import { AtSign } from "lucide-react";
 import { motion, useAnimationControls } from "motion/react";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
 import { feedback } from "@/ui/motion/transitions.ts";
 
 export function ReferenceFileButton({ path, referenceFile, placement, disabled = false }: {

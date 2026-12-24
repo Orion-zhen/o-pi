@@ -3,9 +3,9 @@ import { useRemote } from "@/connection/use-remote.ts";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import type { Query, WorkspaceQuery } from "../../../../protocol/queries.ts";
 import type { LspServerInfo } from "../../../../protocol/lsp.ts";
-import { Button } from "@/ui/button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
 import { SettingsSection } from "@/forms/settings-controls.tsx";
 import "./lsp-servers.css";
 

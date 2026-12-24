@@ -4,7 +4,7 @@ import { button, click, named } from "../../forms/form-fixture.ts";
 import { expectSaveEnabled, expectSourceBlocked, input, renderSettings, source } from "../../forms/settings-fixture.tsx";
 import { AgentSettings } from "../../../../../src/gui/frontend/features/sessions/settings.tsx";
 import { sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
-import sessionSchema from "../../../../../agent/schemas/session.schema.json" with { type: "json" };
+import sessionSchema from "../../../../../configs/schemas/session.schema.json" with { type: "json" };
 
 const settings: ReturnType<typeof sessionSnapshot>["settings"] = {
 	...sessionSnapshot().settings, steering_mode: "one-at-a-time", follow_up_mode: "one-at-a-time",

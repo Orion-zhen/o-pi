@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { ChevronDown, RotateCcw } from "lucide-react";
-import { Button } from "@/ui/button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
-import { Input } from "@/ui/input.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
+import { Input } from "@/ui/controls/input.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/floating/popover.tsx";
 import { applyThemeColor } from "@/ui/theme/apply.ts";
 import { fromHsl, hex, toHex, toHsl, type Hsl } from "@/ui/theme/color.ts";
 import "./theme-color-picker.css";

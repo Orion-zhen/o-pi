@@ -3,7 +3,7 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
 export const root = fileURLToPath(new URL("../..", import.meta.url));
-export const agentRoot = `${root}/agent`;
+export const agentRoot = `${root}/configs`;
 
 export function benchmarkEnv(extra = {}) {
 	return { ...process.env, PI_CODING_AGENT_DIR: agentRoot, PI_OFFLINE: "1", ...extra };

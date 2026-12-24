@@ -4,8 +4,8 @@ import { ChevronRight, X } from "lucide-react";
 import type { SessionNotice } from "../../../../../protocol/dialogs.ts";
 import { stripAnsi } from "@/ui/content/format.ts";
 import { Reveal } from "@/ui/motion/animated.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
 import { fade } from "@/ui/motion/transitions.ts";
 
 export interface NoticeGroup {

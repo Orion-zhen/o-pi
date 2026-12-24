@@ -1,6 +1,6 @@
 import { act } from "react";
 import { expect, it, vi } from "vitest";
-import { TooltipProvider } from "../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { ModelManager } from "../../../../../src/gui/frontend/features/models/model-manager.tsx";
 import type { Send } from "../../../../../src/gui/frontend/connection/connection.ts";
 import { button, click, useFormFixture } from "../../forms/form-fixture.ts";

@@ -1,4 +1,4 @@
-import { prepareExternal, type ExternalNavigation } from "@/connection/external.ts";
+import { prepareExternal, type ExternalNavigation } from "@/ui/platform/external.ts";
 
 export class OAuthBrowser {
 	private navigation: ExternalNavigation | undefined;

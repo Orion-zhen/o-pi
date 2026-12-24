@@ -3,9 +3,9 @@ import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-d
 import { useVirtualizer } from "@tanstack/react-virtual";
 import pLimit from "p-limit";
 import { ChevronLeft, ChevronRight, Minus, Plus, Scan, ScanLine } from "lucide-react";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Button } from "@/ui/button.tsx";
-import { Input } from "@/ui/input.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Input } from "@/ui/controls/input.tsx";
 import { fileSize, usePreviewViewport } from "@/ui/media/preview-viewport.ts";
 import { PdfPage } from "./pdf-page.tsx";
 import { stepZoom, ZoomInput } from "@/ui/media/zoom-input.tsx";

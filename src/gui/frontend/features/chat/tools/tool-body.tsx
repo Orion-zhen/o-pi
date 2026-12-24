@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { rawToolOutput } from "../../../../../protocol/output-reference.ts";
 import { type ToolResultView } from "../../../../../protocol/messages.ts";
-import { Disclosure } from "@/ui/disclosure.tsx";
+import { Disclosure } from "@/ui/layout/disclosure.tsx";
 import { pretty } from "@/ui/content/format.ts";
 import { useToolOutput } from "./use-tool-output.ts";
 import { ParameterValue } from "./tool-parameters.tsx";

@@ -1,10 +1,10 @@
 import { useId } from "react";
 import { MODEL_INPUT_MODALITIES, type ModelInputModality } from "@earendil-works/pi-ai/providers/model-schema";
 import { equalConfigValues } from "../../../../../harness/config/values.ts";
-import { Input } from "@/ui/input.tsx";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select.tsx";
-import { Switch } from "@/ui/switch.tsx";
-import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group.tsx";
+import { Input } from "@/ui/controls/input.tsx";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/controls/select.tsx";
+import { Switch } from "@/ui/controls/switch.tsx";
+import { ToggleGroup, ToggleGroupItem } from "@/ui/controls/toggle-group.tsx";
 import { SettingsChoice, SettingsFieldError, SettingsRow } from "@/forms/settings-controls.tsx";
 import type { ChangeConfig } from "./service-draft.ts";
 

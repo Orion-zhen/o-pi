@@ -6,8 +6,8 @@ import { modelKey } from "../../../../client/model-catalog.ts";
 import { ModelSelect } from "@/features/models/model-select.tsx";
 import { SettingsFieldError, SettingsRow, SettingsSelect } from "@/forms/settings-controls.tsx";
 import { SettingsToolField } from "@/forms/tool-field.tsx";
-import { Input, Textarea } from "@/ui/input.tsx";
-import { Switch } from "@/ui/switch.tsx";
+import { Input, Textarea } from "@/ui/controls/input.tsx";
+import { Switch } from "@/ui/controls/switch.tsx";
 
 export type ProfileOptions = Pick<SessionSnapshot, "models" | "tools">;
 

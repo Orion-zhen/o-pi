@@ -39,7 +39,7 @@ JSONL 只用于持久化和回放。修改文件格式或回放逻辑时，遵�
 
 ### 配置
 
-默认文件为 [`auto-title.jsonc`](../../../agent/defaults/auto-title.jsonc)，用户文件为 `~/.pi/agent/configs/auto-title.jsonc`。修改后新建会话或重载资源生效。
+默认文件为 [`auto-title.jsonc`](../../../configs/defaults/auto-title.jsonc)，用户文件为 `~/.pi/agent/configs/auto-title.jsonc`。修改后新建会话或重载资源生效。
 
 ```json
 {

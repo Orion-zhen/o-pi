@@ -1,7 +1,7 @@
 import { isRecord } from "../../../../../harness/platform/record.ts";
 import { File } from "lucide-react";
 import { diagnosticLines } from "../../../../../harness/tools/files/shared/mutation-presenter.ts";
-import { FileIcon } from "@/ui/file-icon.tsx";
+import { FileIcon } from "@/ui/icons/file-icon.tsx";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
 import { fileLanguage } from "@/ui/content/code-highlight.ts";
 import { Content } from "../messages/content.tsx";

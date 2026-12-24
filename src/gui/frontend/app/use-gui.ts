@@ -1,20 +1,19 @@
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
-import { useEditor } from "./use-editor.ts";
-import { useSessionCommands } from "./use-session-commands.ts";
-import { notificationSessionLabel } from "../../shared/notification.ts";
+import { useCallback, useState } from "react";
 import { isRemoteLocation } from "../../../harness/workspace/remote/connections/target.ts";
-import { useWorkbench } from "@/features/workspace/use-workbench.ts";
-import { useLayout } from "./use-layout.ts";
-import { useWorkspaceLayout } from "./use-workspace-layout.ts";
-import { useHostState } from "./use-host-state.ts";
-import { useConnection } from "@/connection/use-connection.ts";
+import { notificationSessionLabel } from "../../shared/notification.ts";
 import { directoryPicker } from "@/connection/directory.ts";
+import { useConnection } from "@/connection/use-connection.ts";
 import { useGuiConfig } from "@/features/preferences/use-gui-config.ts";
-import { useInspector } from "./use-inspector.ts";
-import { usePanels } from "./use-panels.ts";
-import { isTouchInput } from "@/ui/input-mode.ts";
-import type { DesktopCommand } from "../../shared/protocol/desktop.ts";
-import { useNotifications } from "@/ui/notifications.tsx";
+import { useWorkbench } from "@/features/workspace/use-workbench.ts";
+import { isTouchInput } from "@/ui/platform/input-mode.ts";
+import { useNotifications } from "@/ui/feedback/notifications.tsx";
+import { useInspector } from "./inspector/use-inspector.ts";
+import { useLayout } from "./layout/use-layout.ts";
+import { useWorkspaceLayout } from "./layout/use-workspace-layout.ts";
+import { usePanels } from "./panels/use-panels.ts";
+import { useEditor } from "./session/use-editor.ts";
+import { useHostState } from "./session/use-host-state.ts";
+import { useSessionCommands } from "./session/use-session-commands.ts";
 
 export function useGui() {
 	const notifications = useNotifications();
@@ -55,11 +54,6 @@ export function useGui() {
 	const editor = useEditor(selection?.view, views, setError);
 	const panels = usePanels(selectedId);
 	const { session, auth } = useSessionCommands(connection, selection, panels.closePanel);
-	const desktopCommand = useEffectEvent((command: DesktopCommand) => {
-		if (command === "settings") panels.setPanel({ kind: "settings" });
-		if (command === "new" && connected && session) void session.send({ action: "new" }).catch(setError);
-	});
-	useEffect(() => window.opi?.onCommand(desktopCommand), []);
 	const config = useGuiConfig(connected, globalQuery, setError);
 	const layout = useLayout(setError);
 	const [picker] = useState(directoryPicker);
@@ -95,4 +89,5 @@ export function useGui() {
 	};
 }
 
-export type SidebarView = ReturnType<typeof useGui>["navigation"];
+export type Gui = ReturnType<typeof useGui>;
+export type Navigation = Gui["navigation"];

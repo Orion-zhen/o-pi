@@ -1,7 +1,7 @@
 import { memo } from "react";
 import type { StandaloneMessage } from "../../../../../protocol/messages.ts";
 import { messageText } from "../../../../../client/chat/session-tree.ts";
-import { copyMenu } from "@/ui/copy-menu.ts";
+import { copyMenu } from "@/ui/platform/copy-menu.ts";
 import { CodeBlock } from "@/ui/content/code-block.tsx";
 import { MessageIdentity } from "./message-meta.tsx";
 import { MessageFooter } from "./message-footer.tsx";

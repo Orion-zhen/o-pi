@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Element, Root } from "hast";
-import { ContentVisible } from "../collapsible.tsx";
+import { ContentVisible } from "../layout/collapsible.tsx";
 import "./text-reveal.css";
 
 const RevealFrame = createContext({ text: "", enabled: false, from: 0 });

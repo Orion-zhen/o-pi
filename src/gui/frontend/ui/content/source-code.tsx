@@ -1,5 +1,5 @@
 import { memo, type CSSProperties } from "react";
-import { copyMenu } from "../copy-menu.ts";
+import { copyMenu } from "../platform/copy-menu.ts";
 import { fileLanguage, SyntaxHighlighter } from "./code-highlight.ts";
 
 export const SourceCode = memo(function SourceCode({ text, path, wrap, label }: {

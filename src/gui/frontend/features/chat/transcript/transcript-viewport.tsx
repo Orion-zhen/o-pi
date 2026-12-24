@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import { ArrowDown } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { Fade } from "@/ui/motion/animated.tsx";
-import { Button } from "@/ui/button.tsx";
-import { FeedbackHighlight } from "@/ui/feedback-highlight.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { FeedbackHighlight } from "@/ui/feedback/feedback-highlight.tsx";
 import type { useTranscriptScroll } from "./use-transcript-scroll.ts";
 
 export function TranscriptViewport({ transcript, sessionId, onLatest, children }: {

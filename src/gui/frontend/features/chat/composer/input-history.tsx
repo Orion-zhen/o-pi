@@ -1,14 +1,14 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { History, Search } from "lucide-react";
-import { IconButton, ToolbarIconButton } from "@/ui/icon-button.tsx";
-import { SearchInput } from "@/ui/search-input.tsx";
+import { IconButton, ToolbarIconButton } from "@/ui/controls/icon-button.tsx";
+import { SearchInput } from "@/ui/controls/search-input.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuLabel,
 	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu.tsx";
+} from "@/ui/floating/dropdown-menu.tsx";
 
 export function InputHistory({ history, select, focusEditor, inMenu }: {
 	history: string[]; select: (text: string) => void; focusEditor: () => void; inMenu: boolean;

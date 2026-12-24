@@ -2,9 +2,9 @@ import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type 
 import { AnimatePresence } from "motion/react";
 import { useSettingsNavigation } from "./use-navigation.ts";
 import { useSettingsCoordinator } from "@/forms/drafts.tsx";
-import { PanelDialog } from "@/ui/panel-dialog.tsx";
-import { Button } from "@/ui/button.tsx";
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/ui/dialog.tsx";
+import { PanelDialog } from "@/ui/dialogs/panel-dialog.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/ui/dialogs/dialog.tsx";
 
 const Settings = lazy(() => import("./panel.tsx").then((module) => ({ default: module.Settings })));
 

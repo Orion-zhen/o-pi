@@ -10,12 +10,12 @@ import type { AutoTitleConfig } from "../../../../src/harness/session/auto-title
 import type { ModelPreferences } from "../../../../src/harness/models/config/preferences.ts";
 import type { Notices } from "../../../../src/harness/session/settings/types.ts";
 import type { ApprovalGateConfig } from "../../../../src/harness/tools/approval/types.ts";
-import approvalGateSchema from "../../../../agent/schemas/approval-gate.schema.json" with { type: "json" };
-import modelSchema from "../../../../agent/schemas/model.schema.json" with { type: "json" };
-import subagentSchema from "../../../../agent/schemas/subagent.schema.json" with { type: "json" };
-import autoTitleSchema from "../../../../agent/schemas/auto-title.schema.json" with { type: "json" };
-import noticesSchema from "../../../../agent/schemas/notices.schema.json" with { type: "json" };
-import webToolsSchema from "../../../../agent/schemas/web-tools.schema.json" with { type: "json" };
+import approvalGateSchema from "../../../../configs/schemas/approval-gate.schema.json" with { type: "json" };
+import modelSchema from "../../../../configs/schemas/model.schema.json" with { type: "json" };
+import subagentSchema from "../../../../configs/schemas/subagent.schema.json" with { type: "json" };
+import autoTitleSchema from "../../../../configs/schemas/auto-title.schema.json" with { type: "json" };
+import noticesSchema from "../../../../configs/schemas/notices.schema.json" with { type: "json" };
+import webToolsSchema from "../../../../configs/schemas/web-tools.schema.json" with { type: "json" };
 
 export const modules = {
 	autoTitle: { title: "自动标题", schema: autoTitleSchema, defaults: readDefaultJsoncConfigSync<AutoTitleConfig>(CONFIG_DEFINITIONS.autoTitle) },

@@ -6,13 +6,13 @@ import type { GlobalSend, Send } from "../../../../src/gui/frontend/connection/c
 import { SettingsDialog } from "../../../../src/gui/frontend/app/settings/dialog.tsx";
 import { SessionStream, type SessionView } from "../../../../src/gui/frontend/features/sessions/session-state.ts";
 import { SessionViews } from "../../../../src/gui/frontend/features/sessions/session-views.ts";
-import type { PanelDialog } from "../../../../src/gui/frontend/ui/panel-dialog.tsx";
-import { TooltipProvider } from "../../../../src/gui/frontend/ui/tooltip.tsx";
+import type { PanelDialog } from "../../../../src/gui/frontend/ui/dialogs/panel-dialog.tsx";
+import { TooltipProvider } from "../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { button, click, named, requireButton } from "./form-fixture.ts";
 import { expectSaveEnabled, input, renderSettingsRoot, source } from "./settings-fixture.tsx";
 import { moduleProps, modules } from "./config-fixture.tsx";
 
-vi.mock("../../../../src/gui/frontend/ui/panel-dialog.tsx", () => ({
+vi.mock("../../../../src/gui/frontend/ui/dialogs/panel-dialog.tsx", () => ({
 	PanelDialog: ({ children, back }: ComponentProps<typeof PanelDialog>) => <>
 		{back && <button aria-label={back.label} onClick={back.onClick} />}{children}
 	</>,

@@ -1,9 +1,9 @@
 import { memo } from "react";
 import { AnimatePresence } from "motion/react";
 import { Reveal } from "@/ui/motion/animated.tsx";
-import { useDisclosureMemory } from "@/ui/disclosure-memory.ts";
-import { Collapsible, CollapsibleContent } from "@/ui/collapsible.tsx";
-import { Disclosure } from "@/ui/disclosure.tsx";
+import { useDisclosureMemory } from "@/ui/layout/disclosure-memory.ts";
+import { Collapsible, CollapsibleContent } from "@/ui/layout/collapsible.tsx";
+import { Disclosure } from "@/ui/layout/disclosure.tsx";
 import { ActivityError, errorSummary } from "./tool-display.tsx";
 import { ToolSummary } from "./tool-summary.tsx";
 import { CodemodeActivity } from "./codemode-activity.tsx";

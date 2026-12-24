@@ -2,8 +2,8 @@ import { useContext, useState } from "react";
 import type { Send } from "@/connection/connection.ts";
 import type { ClientAction } from "../../../../protocol/actions.ts";
 import type { SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
-import { NotificationErrorContext } from "@/ui/notifications.tsx";
-import { Hint } from "@/ui/tooltip.tsx";
+import { NotificationErrorContext } from "@/ui/feedback/notifications.tsx";
+import { Hint } from "@/ui/floating/tooltip.tsx";
 import { SessionNameInput } from "./session-name-input.tsx";
 import { SessionTitle } from "./session-title.tsx";
 

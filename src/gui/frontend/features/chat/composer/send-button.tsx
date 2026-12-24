@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, CornerUpRight, ListEnd, Pause, Play } from "lucide";
 import { MorphIcon } from "morphicons/react";
-import { FilledSquare } from "@/ui/icon-shapes.ts";
+import { FilledSquare } from "@/ui/icons/icon-shapes.ts";
 import { animate, motion, useDragControls, useMotionValue, useTransform } from "motion/react";
-import { Button } from "@/ui/button.tsx";
-import { Hint } from "@/ui/tooltip.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Hint } from "@/ui/floating/tooltip.tsx";
 import { feedback, settle } from "@/ui/motion/transitions.ts";
 import "./send-button.css";
 

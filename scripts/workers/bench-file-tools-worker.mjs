@@ -79,7 +79,7 @@ async function runSearchBenchmark() {
 		]), checkGrepHit);
 		const broadGrepMs = await measure(() => grep({
 			query: "File Tools",
-			path: ["src", "tests", "docs", "agent"],
+			path: ["src", "tests", "docs", "configs"],
 		}), result => {
 			assert.equal(result.stats.text_hits, 0, `grep: expected zero text hits for ${result.query}`);
 			assert(result.regions.some(region => region.query_match === "semantic" && region.kind !== "text"), "broad grep: no related code");

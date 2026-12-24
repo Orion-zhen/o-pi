@@ -1,7 +1,7 @@
 import { isRemoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 import type { HTMLAttributes } from "react";
-import { copyMenu, hasTextSelection } from "@/ui/copy-menu.ts";
-import { androidRequest } from "@/connection/android.ts";
+import { copyMenu, hasTextSelection } from "@/ui/platform/copy-menu.ts";
+import { androidRequest } from "../../../shared/protocol/android.ts";
 
 export function nativeFileEvents(cwd: string, path: string, file: boolean, report: (message: string) => void): HTMLAttributes<HTMLElement> {
 	const { opi: desktop, opiAndroid: android } = window;

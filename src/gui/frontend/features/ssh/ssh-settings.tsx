@@ -3,12 +3,12 @@ import { ArrowDown, ArrowUp, ChevronRight, Plus, Search, Trash2 } from "lucide-r
 import { motion } from "motion/react";
 import { configPage, type EditorProps } from "@/forms/config-document.tsx";
 import { useSettingsDraft } from "@/forms/drafts.tsx";
-import { Button } from "@/ui/button.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/collapsible.tsx";
-import { IconButton } from "@/ui/icon-button.tsx";
-import { Input } from "@/ui/input.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/ui/layout/collapsible.tsx";
+import { IconButton } from "@/ui/controls/icon-button.tsx";
+import { Input } from "@/ui/controls/input.tsx";
 import { settle } from "@/ui/motion/transitions.ts";
-import { SearchInput } from "@/ui/search-input.tsx";
+import { SearchInput } from "@/ui/controls/search-input.tsx";
 import { addSshField, addSshHost, readSshDraft, removeSshHost, sshHostMove, updateSshHost, writeSshDraft, type SshDirective, type SshHost } from "./ssh-draft.ts";
 import { SshField, SshFieldPicker } from "./ssh-fields.tsx";
 import "./ssh-settings.css";

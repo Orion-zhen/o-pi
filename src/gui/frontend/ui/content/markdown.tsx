@@ -3,8 +3,8 @@ import Markdown, { defaultUrlTransform, type Components, type ExtraProps, type U
 import rehypeRaw from "rehype-raw";
 import { markdownPlugins } from "../../../shared/markdown.ts";
 import { streamingMarkdown } from "./streaming-markdown.ts";
-import { Hint } from "../tooltip.tsx";
-import { copyMenu } from "../copy-menu.ts";
+import { Hint } from "../floating/tooltip.tsx";
+import { copyMenu } from "../platform/copy-menu.ts";
 import { CodeBlock } from "./code-block.tsx";
 import { MermaidBlock } from "./mermaid-block.tsx";
 import { FileLinksContext, fileLinkHref } from "./file-links.ts";

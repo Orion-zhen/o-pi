@@ -8,7 +8,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { exerciseComposerRunning, exerciseSuggestions, openComposerTools } from "../features/chat/composer/composer-steps.ts";
 import { prepareRichTools } from "../features/chat/tools/rich-tools-server.ts";
 import { exerciseRichTools } from "../features/chat/tools/rich-tools-steps.ts";
-import { exerciseTooltips } from "../ui/tooltip-steps.ts";
+import { exerciseTooltips } from "../ui/floating/tooltip-steps.ts";
 
 let model: Awaited<ReturnType<typeof startModelServer>>;
 let richTools: Awaited<ReturnType<typeof prepareRichTools>>;

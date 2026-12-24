@@ -6,8 +6,8 @@ import { parseServiceDraft, serviceDraftChanged, type ChangeConfig } from "./ser
 import { emptyModelsDocument } from "../../../../../harness/models/config/document.ts";
 import { createModelsValidator } from "../../../../../harness/models/config/validation.ts";
 import { ConfigDocument, type ConfigProps, type EditorProps } from "@/forms/config-document.tsx";
-import { Button } from "@/ui/button.tsx";
-import { Feedback } from "@/ui/feedback.tsx";
+import { Button } from "@/ui/controls/button.tsx";
+import { Feedback } from "@/ui/feedback/feedback.tsx";
 import { SourceEditor } from "@/forms/source-editor.tsx";
 import { SettingsHeading, SettingsSourceButton } from "@/forms/settings-controls.tsx";
 import { useTextConfigDraft } from "@/forms/use-text-config-draft.ts";
