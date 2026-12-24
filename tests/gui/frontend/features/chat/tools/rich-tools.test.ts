@@ -37,6 +37,14 @@ describe("文件列表图标", () => {
 });
 
 describe("外部工具内容", () => {
+	it("工具返回的 thinking 块保留原始字段，不当作助手思考", () => {
+		const block = { type: "thinking", thinking: "工具数据", source: "external" };
+		const doc = render("external", undefined, [block]);
+		expect(doc.querySelector(".thinking")).toBeNull();
+		expect(doc.querySelector("pre")?.textContent).toContain(block.thinking);
+		expect(doc.querySelector("pre")?.textContent).toContain(block.source);
+	});
+
 	it.each(["script.ps1", "module.psm1"])("读取 %s 时按 PowerShell 高亮", (path) => {
 		const content = "Get-ChildItem";
 		const doc = render("read", { path, total_lines: 1, segments: [{ content, start_line: 1, end_line: 1 }] });

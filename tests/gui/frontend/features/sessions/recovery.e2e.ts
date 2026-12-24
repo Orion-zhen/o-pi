@@ -33,6 +33,7 @@ test("进入失效工作区，重命名并连续复制到已有工作区和其�
 		const openSession = async (name: string, text: string) => {
 			await sidebar();
 			await navigation.getByRole("button", { name, exact: true }).click();
+			if (phone) await expect(navigation).toHaveCount(0);
 			await expect(page.locator(".message.user")).toContainText(text);
 		};
 		const restore = async () => {
@@ -53,11 +54,11 @@ test("进入失效工作区，重命名并连续复制到已有工作区和其�
 		const name = page.getByRole("textbox", { name: "会话名称", exact: true });
 		await name.fill("改名后恢复");
 		await name.press("Enter");
-		await expect(page.locator(".session-heading .session-title-target")).toHaveText("改名后恢复");
+		await expect(page.locator(".session-heading .session-title-display")).toHaveText("改名后恢复");
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("不能发送但保留草稿");
 		await expect(page.getByRole("button", { name: "发送", exact: true })).toBeDisabled();
-		await expect(page.locator("button.tool-count")).toBeEnabled();
+		await expect(page.getByRole("button", { name: /^工具：/ })).toBeEnabled();
 		await editor.press("ControlOrMeta+Enter");
 		await expect(editor).toHaveValue("不能发送但保留草稿");
 		await expect(page.locator(".message.user")).toHaveCount(1);
@@ -65,7 +66,7 @@ test("进入失效工作区，重命名并连续复制到已有工作区和其�
 		await page.getByRole("textbox", { name: "筛选工作区", exact: true }).fill("destination");
 		await page.getByRole("option", { name: destination, exact: true }).click();
 		await expect(page.getByText(`已复制到 ${destination}`, { exact: true })).toBeVisible();
-		await expect(page.locator(".session-heading .session-title-target")).toHaveText("改名后恢复");
+		await expect(page.locator(".session-heading .session-title-display")).toHaveText("改名后恢复");
 		await expect(editor).toHaveValue("不能发送但保留草稿");
 		await openSession("待恢复二", "第二个历史问题");
 		await restore();
@@ -78,7 +79,7 @@ test("进入失效工作区，重命名并连续复制到已有工作区和其�
 		await browser.getByRole("button", { name: "选择此目录", exact: true }).click();
 		await expect(browser).toHaveCount(0);
 		await expect(page.getByText(`已复制到 ${another}`, { exact: true })).toBeVisible();
-		await expect(page.locator(".session-heading .session-title-target")).toHaveText("待恢复二");
+		await expect(page.locator(".session-heading .session-title-display")).toHaveText("待恢复二");
 		await switchWorkspace(destination);
 		await sidebar();
 		if (phone) await navigation.getByRole("button", { name: "文件", exact: true }).click();

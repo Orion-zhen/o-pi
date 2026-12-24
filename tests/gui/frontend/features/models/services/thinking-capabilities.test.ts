@@ -1,16 +1,16 @@
 import { expect, it } from "vitest";
-import type { DraftProvider } from "../../../../../../src/gui/frontend/features/models/services/model-settings.ts";
-import { providerSettingsView } from "../../../../../../src/gui/frontend/features/models/services/settings-view.ts";
+import { effortInput, expand, modelButton, openModel } from "./model-services-fixture.tsx";
 import { capturePayload, loadProvider, providerConfig } from "../../../../../harness/models/fixtures.ts";
 import { useModelServicesTestSetup } from "../../../../../harness/models/test-support.ts";
 
 const temp = useModelServicesTestSetup();
 const model = { id: "m", reasoning: true, thinkingLevelMap: { high: "medium", off: "none" } };
 
-function displayedModel(provider: DraftProvider, id = "gateway") {
-	const [settings] = providerSettingsView(id, provider, undefined).models;
-	if (settings?.type !== "chat") throw new Error("需要聊天模型");
-	return settings;
+async function openMapping(provider: Record<string, unknown>, id = "gateway") {
+	const fixture = await loadProvider(temp.path, provider, id);
+	await openModel(provider, model.id, id);
+	await expand("思考等级映射");
+	return fixture;
 }
 
 it.each([
@@ -23,11 +23,10 @@ it.each([
 	{ format: "string-thinking", effort: false, field: "thinking", off: true },
 ])("配置 $format 后，设置页映射与实际开关思考请求一致", async ({ format, effort, field, off }) => {
 	const provider = providerConfig({ compat: { thinkingFormat: format, supportsReasoningEffort: effort }, models: [model] });
-	const fixture = await loadProvider(temp.path, provider);
-	const { thinking } = displayedModel(provider);
-	expect(thinking.rows.find((row) => row.level === "high")?.mapsEffort).toBe(true);
+	const fixture = await openMapping(provider);
+	expect(effortInput("high")?.value).toBe("medium");
 	expect(await capturePayload(fixture, { reasoning: "high" })).toHaveProperty(field, "medium");
-	expect(thinking.rows.find((row) => row.level === "off")?.mapsEffort).toBe(off);
+	expect(effortInput("off")?.value).toBe(off ? "none" : undefined);
 	const payload = await capturePayload(fixture);
 	if (off) expect(payload).toHaveProperty(field, "none");
 	else expect(payload).not.toHaveProperty(field);
@@ -35,10 +34,9 @@ it.each([
 
 it("Ant Ling 默认使用 DeepSeek 思考开关，不发送独立等级值", async () => {
 	const config = providerConfig({ baseUrl: "https://api.ant-ling.com/v1", models: [model] });
-	const fixture = await loadProvider(temp.path, config);
-	const view = displayedModel(config);
-	expect(view.compat.defaults.thinkingFormat).toBe("deepseek");
-	expect(view.thinking.rows.every((row) => !row.mapsEffort)).toBe(true);
+	const fixture = await openMapping(config);
+	expect(modelButton("思考格式")?.textContent).toBe("deepseek");
+	expect(effortInput("high")).toBeNull();
 	const on = await capturePayload(fixture, { reasoning: "high" });
 	expect(on).toMatchObject({ thinking: { type: "enabled" } });
 	expect(on).not.toHaveProperty("reasoning_effort");
@@ -54,43 +52,41 @@ it.each([
 		models: [{ ...model, compat: { [key]: { effort: { $var: "thinking.effort", omitWhenOff: true } } } }],
 		modelOverrides: { m: { compat: { [key]: { custom: "kept" } } } },
 	});
-	const fixture = await loadProvider(temp.path, provider);
-	const { thinking } = displayedModel(provider);
-	expect(thinking.rows.find((row) => row.level === "high")?.mapsEffort).toBe(true);
-	expect(thinking.rows.find((row) => row.level === "off")?.mapsEffort).toBe(false);
+	const fixture = await openMapping(provider);
+	expect(effortInput("high")?.value).toBe("medium");
+	expect(effortInput("off")).toBeNull();
 	expect(await capturePayload(fixture, { reasoning: "high" })).toHaveProperty(field, { enabled: true, effort: "medium", custom: "kept" });
 	expect(await capturePayload(fixture)).toHaveProperty(field, { enabled: false, custom: "kept" });
 });
 
-it("按地址识别 Together，模型覆盖格式后开放等级映射", async () => {
-	const provider = providerConfig({ baseUrl: "https://api.together.xyz/v1", models: [model] });
-	const inherited = await loadProvider(temp.path, provider);
-	const view = displayedModel(provider);
-	expect(view.thinking.rows.every((row) => !row.mapsEffort)).toBe(true);
-	const payload = await capturePayload(inherited, { reasoning: "high" });
+it("Together 按地址识别，只启用思考开关", async () => {
+	const fixture = await openMapping(providerConfig({ baseUrl: "https://api.together.xyz/v1", models: [model] }));
+	expect(effortInput("high")).toBeNull();
+	const payload = await capturePayload(fixture, { reasoning: "high" });
 	expect(payload).toMatchObject({ reasoning: { enabled: true } });
 	expect(payload).not.toHaveProperty("reasoning_effort");
-	const overridden = providerConfig({ ...provider, models: [{ ...model, compat: {
+});
+
+it("Together 模型覆盖格式后开放等级映射", async () => {
+	const fixture = await openMapping(providerConfig({ baseUrl: "https://api.together.xyz/v1", models: [{ ...model, compat: {
 		thinkingFormat: "chat-template", chatTemplateKwargs: { effort: { $var: "thinking.effort" } },
-	} }] });
-	const fixture = await loadProvider(temp.path, overridden);
-	expect(displayedModel(overridden).thinking.rows.find((row) => row.level === "high")?.mapsEffort).toBe(true);
+	} }] }));
+	expect(effortInput("high")?.value).toBe("medium");
 	expect(await capturePayload(fixture, { reasoning: "high" })).toHaveProperty("chat_template_kwargs.effort", "medium");
 });
 
 it.each(["gateway", "github-copilot"])("%s Responses 的显示默认值与实际请求一致", async (id) => {
 	const provider = providerConfig({ api: "openai-responses", models: [{ id: "m", reasoning: true }] }, id);
-	const fixture = await loadProvider(temp.path, provider, id);
-	const { thinking } = displayedModel(provider, id);
-	expect(thinking.rows.find((row) => row.level === "high")).toMatchObject({ mapsEffort: true, placeholder: "high" });
+	const fixture = await openMapping(provider, id);
+	expect(effortInput("high")?.placeholder).toBe("high");
 	expect(await capturePayload(fixture, { reasoning: "high" })).toHaveProperty("reasoning.effort", "high");
-	const off = thinking.rows.find((row) => row.level === "off");
+	const off = effortInput("off");
 	const payload = await capturePayload(fixture);
 	if (id === "github-copilot") {
-		expect(off?.mapsEffort).toBe(false);
+		expect(off).toBeNull();
 		expect(payload).not.toHaveProperty("reasoning.effort");
 	} else {
-		expect(off).toMatchObject({ mapsEffort: true, placeholder: "none" });
+		expect(off?.placeholder).toBe("none");
 		expect(payload).toHaveProperty("reasoning.effort", "none");
 	}
 });

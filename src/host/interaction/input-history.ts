@@ -27,19 +27,19 @@ export class UserHistoryStore {
 	private readonly filePath = userHistoryPath();
 	private writeTail: Promise<void> = Promise.resolve();
 
-	async load(cwd: string): Promise<UserHistoryRecord[]> {
+	async load(cwd: string): Promise<string[]> {
 		const directory = path.resolve(cwd);
-		const recent = new Map<string, UserHistoryRecord>();
+		const recent = new Set<string>();
 		try {
 			for await (const record of historyFromEnd(this.filePath)) {
-				if (path.resolve(record.cwd) !== directory || recent.has(record.text)) continue;
-				recent.set(record.text, record);
+				if (path.resolve(record.cwd) !== directory) continue;
+				recent.add(record.text);
 				if (recent.size === USER_HISTORY_LIMIT) break;
 			}
 		} catch (error) {
 			if (!isNodeError(error, "ENOENT")) throw error;
 		}
-		return [...recent.values()].reverse();
+		return [...recent].reverse();
 	}
 
 	append(entry: UserHistoryAppend): Promise<void> {
@@ -71,37 +71,6 @@ export class UserHistoryStore {
 			if (metadata.size > MAX_FILE_BYTES) await compactHistoryFile(this.filePath);
 		});
 	}
-}
-
-interface SessionHistoryMessage {
-	timestamp: number;
-	text: string;
-}
-
-/** 补入功能启用前的当前会话消息，同时避免重复回放已记录的会话。 */
-export function buildInitialHistory(
-	records: readonly UserHistoryRecord[],
-	sessionMessages: readonly SessionHistoryMessage[],
-	sessionId: string,
-): string[] {
-	let earliestRecorded = Infinity;
-	const history = records.map(record => {
-		const timestamp = Date.parse(record.timestamp);
-		if (record.session === sessionId) earliestRecorded = Math.min(earliestRecorded, timestamp);
-		return { timestamp, text: record.text };
-	});
-	for (const message of sessionMessages) {
-		if (message.timestamp >= earliestRecorded) continue;
-		const text = normalizeHistoryText(message.text);
-		if (text) history.push({ timestamp: message.timestamp, text });
-	}
-	history.sort((a, b) => a.timestamp - b.timestamp);
-	const texts = new Set<string>();
-	for (const { text } of history) {
-		texts.delete(text);
-		texts.add(text);
-	}
-	return [...texts].slice(-USER_HISTORY_LIMIT);
 }
 
 export function normalizeHistoryText(text: string): string {
@@ -184,15 +153,14 @@ async function compactHistoryFile(filePath: string): Promise<void> {
 	}
 	const output = retainedNewestFirst.reverse().join("\n");
 	const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-	try {
-		await writeFile(temporaryPath, output.length === 0 ? "" : `${output}\n`, { encoding: "utf8", mode: 0o600 });
-		await rename(temporaryPath, filePath);
-	} finally {
-		await rm(temporaryPath, { force: true }).catch(() => {});
-	}
+	await using cleanup = new AsyncDisposableStack();
+	cleanup.defer(() => rm(temporaryPath, { force: true }));
+	await writeFile(temporaryPath, output.length === 0 ? "" : `${output}\n`, { encoding: "utf8", mode: 0o600 });
+	await rename(temporaryPath, filePath);
+	cleanup.move();
 }
 
-export async function withHistoryLock<T>(filePath: string, operation: () => Promise<T>): Promise<T> {
+export async function withHistoryLock(filePath: string, operation: () => Promise<void>) {
 	const lockPath = `${filePath}.lock`;
 	const deadline = Date.now() + LOCK_TIMEOUT_MS;
 	while (true) {
@@ -206,11 +174,8 @@ export async function withHistoryLock<T>(filePath: string, operation: () => Prom
 			await delay(LOCK_RETRY_MS);
 		}
 	}
-	try {
-		return await operation();
-	} finally {
-		await rm(lockPath, { recursive: true, force: true }).catch(() => {});
-	}
+	await using _lock = { [Symbol.asyncDispose]: () => rm(lockPath, { recursive: true, force: true }) };
+	await operation();
 }
 
 async function removeStaleLock(lockPath: string): Promise<boolean> {

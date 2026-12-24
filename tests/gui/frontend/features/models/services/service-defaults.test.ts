@@ -2,7 +2,8 @@ import type { Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { afterEach, expect, it, vi } from "vitest";
-import { providerSettingsView } from "../../../../../../src/gui/frontend/features/models/services/settings-view.ts";
+import { serviceCompatSettings } from "@/features/models/services/compat-settings.ts";
+import { captureModelRequests } from "../../../../../harness/models/fixtures.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -28,17 +29,13 @@ it.each([
 		contextWindow: 128000, maxTokens: 16384, thinkingLevelMap: { high: "high" },
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	};
-	const { defaults } = providerSettingsView(provider, { api: model.api, baseUrl }, undefined).compat;
-	const requests: unknown[] = [];
-	vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
-		requests.push(JSON.parse(String(init?.body)));
-		return new Response('{"error":"stop"}', { status: 400 });
-	});
+	const { defaults } = serviceCompatSettings(provider, { baseUrl }, model.api);
+	const requests = captureModelRequests();
 	for (const current of [model, { ...model, compat: defaults }]) {
 		for await (const _event of streamSimple(current, normalizeContext({ systemPrompt: "system", messages: [{ role: "user", content: "hello", timestamp: 0 }] }), {
 			apiKey: "test", reasoning: "high", maxTokens: 512,
 		})) {}
 	}
 	expect(requests).toHaveLength(2);
-	expect(requests[1]).toEqual(requests[0]);
+	expect(requests[1]?.body).toEqual(requests[0]?.body);
 });

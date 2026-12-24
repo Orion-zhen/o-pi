@@ -13,7 +13,7 @@ import { Button } from "@/ui/button.tsx";
 import { DisclosureMemoryContext } from "@/ui/disclosure-memory.ts";
 import { FileLinksContext, fileLinkResolver } from "@/ui/content/file-links.ts";
 import { Transcript } from "@/features/chat/transcript/transcript.tsx";
-import type { useConversation } from "./use-conversation.ts";
+import type { ConversationContent } from "./use-conversation.ts";
 import { useRemote } from "@/connection/use-remote.ts";
 import { ImagePreviewButton } from "@/ui/media/image-preview.tsx";
 import type { Query, WorkspaceQuery } from "../../../protocol/queries.ts";
@@ -25,17 +25,16 @@ import { NoticeGroupView, groupNotices } from "@/features/chat/messages/notices.
 import { Welcome } from "./welcome/welcome.tsx";
 import { WelcomeSurface } from "./welcome/welcome-surface.tsx";
 import type { useGui } from "./use-gui.ts";
-type Content = ReturnType<typeof useConversation>;
 
-type Props = Pick<ReturnType<typeof useGui>, "navigation" | "editor" | "config" | "panels"> & {
-	session: Exclude<Content, { state: "placeholder" }>; showWelcome: boolean;
+type Props = Pick<ReturnType<typeof useGui>, "navigation" | "editor" | "config" | "panels" | "inspector"> & {
+	session: Exclude<ConversationContent, { state: "placeholder" }>; showWelcome: boolean;
 	startup: Pick<ReturnType<typeof useStartupMotion>, "time" | "enterWelcome">;
 	clearLocation: () => void;
 	transcript: Pick<ReturnType<typeof useTranscriptScroll>, "toEntry" | "followLatest" | "scroll">;
 };
 
 export function ConversationPlaceholder({ content, setError }: {
-	content: Extract<Content, { state: "placeholder" }>; setError: (error: unknown) => void;
+	content: Extract<ConversationContent, { state: "placeholder" }>; setError: (error: unknown) => void;
 }) {
 	const { loading: session, error, label, spinning } = content;
 	return <>
@@ -49,6 +48,7 @@ export function ConversationPlaceholder({ content, setError }: {
 function WorkspaceImage({ query, cwd, path, label, hint }: { query: Query<WorkspaceQuery>; cwd: string; path: string; label: string; hint: string }) {
 	const load = useCallback(async () => {
 		const { content } = await query({ query: "previewFile", cwd, path });
+		if (content.kind === "unavailable") throw new Error(content.reason);
 		return content.kind === "image" ? fileResourceUrl(content) : undefined;
 	}, [query, cwd, path]);
 	const { result } = useRemote(load);
@@ -61,10 +61,10 @@ function WorkspaceImage({ query, cwd, path, label, hint }: { query: Query<Worksp
 
 const idleStream = new SessionStream(idleTranscript);
 
-export function SessionConversation({ navigation, editor, config, panels, session, showWelcome, startup, clearLocation, transcript }: Props) {
+export function SessionConversation({ navigation, editor, config, panels, inspector, session, showWelcome, startup, clearLocation, transcript }: Props) {
 	const { snapshot: history, notices, send, query, view, located, entryId: target } = session;
 	const snapshot = session.state === "ready" ? session.snapshot : null;
-	const { cwd, openFile, setError } = navigation;
+	const { cwd, openFile, setError, workspaceQuery } = navigation;
 	const preferences = config.document;
 	const openFileLinksExternally = preferences?.state === "ready" && preferences.value.open_file_links_externally;
 	const homeDirectory = snapshot?.homeDirectory;
@@ -72,14 +72,14 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 		if (homeDirectory === undefined) return null;
 		const links = {
 			resolve: fileLinkResolver(cwd, homeDirectory),
-			renderImage: (path: string, label: string, hint: string) => <WorkspaceImage query={query} cwd={cwd} path={path} label={label} hint={hint} />,
+			renderImage: (path: string, label: string, hint: string) => <WorkspaceImage query={workspaceQuery} cwd={cwd} path={path} label={label} hint={hint} />,
 		};
 		const desktop = openFileLinksExternally && !isRemoteLocation(cwd) && window.opi;
 		if (!desktop) return { ...links, openFile };
 		return { ...links, openFile(path: string) {
 			void desktop.openFile(cwd, path).catch((error: unknown) => setError(`无法打开文件：${error instanceof Error ? error.message : String(error)}`));
 		} };
-	}, [cwd, homeDirectory, openFile, setError, openFileLinksExternally, query]);
+	}, [cwd, homeDirectory, openFile, setError, openFileLinksExternally, workspaceQuery]);
 	const stream = session.stream ?? idleStream;
 	const live = useSyncExternalStore(stream.subscribe, stream.read);
 	// 预览只切换展示内容，通知锚点始终属于当前会话。
@@ -96,7 +96,7 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 	const inlineNotices = useMemo(() => !located.preview && count > 0
 		? { groups: noticeGroups, tail: noticeTail, clear: clearNoticeGroup } : undefined,
 		[located.preview, count, noticeGroups, noticeTail, clearNoticeGroup]);
-	return <OpenSubagent value={panels.openSubagent}><PayloadQueryContext value={query}>
+	return <OpenSubagent value={inspector.openSubagent}><PayloadQueryContext value={query}>
 		<AnimatePresence initial={false} mode="wait" presenceAffectsLayout={false}>
 			{snapshot && showWelcome && <Fade key={`welcome-${snapshot.sessionId}`} initial={false} className="welcome">
 				<WelcomeSurface {...startup}><Welcome snapshot={snapshot} editor={editor} canSubmit={navigation.canSubmit} setPanel={panels.setPanel} /></WelcomeSurface>
@@ -105,7 +105,7 @@ export function SessionConversation({ navigation, editor, config, panels, sessio
 				onAnimationComplete={() => { if (target) transcript.toEntry(target); }}>
 				{located.preview && <div className="toolbar" role="status">正在只读预览历史分支或已压缩消息<Button variant="outline" onClick={() => { clearLocation(); requestAnimationFrame(transcript.followLatest); }}>返回当前会话</Button></div>}
 				<FileLinksContext value={fileLinks}><DisclosureMemoryContext value={view.disclosures}>
-					<MessageActionsProvider entries={located.entriesById} root={transcript.scroll} visible={!panels.sessionPanelOpen} send={snapshot ? send : undefined}>
+					<MessageActionsProvider entries={located.entriesById} root={transcript.scroll} visible={!inspector.open} send={snapshot ? send : undefined}>
 						<Transcript source={source} entryIds={located.entryIds} notices={inlineNotices} />
 					</MessageActionsProvider>
 				</DisclosureMemoryContext></FileLinksContext>

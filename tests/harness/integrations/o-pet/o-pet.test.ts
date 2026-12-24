@@ -1,4 +1,4 @@
-import { expect, it, onTestFinished, vi } from "vitest";
+import { assert, expect, it, onTestFinished, vi } from "vitest";
 import { OPetClient } from "../../../../src/harness/integrations/o-pet/client.ts";
 import { resolveOPetEndpoint } from "../../../../src/harness/integrations/o-pet/endpoint.ts";
 import { listenForPet, usePetEndpoint } from "./fixtures.ts";
@@ -11,7 +11,9 @@ const started = { type: "tool_started", toolCallId, toolName: "bash" } as const;
 const progress = { type: "tool_progressed", toolCallId } as const;
 
 function startClient() {
-	const client = new OPetClient("session", resolveOPetEndpoint());
+	const endpoint = resolveOPetEndpoint();
+	assert.isDefined(endpoint);
+	const client = new OPetClient("session", endpoint);
 	onTestFinished(() => client.shutdown());
 	return client;
 }

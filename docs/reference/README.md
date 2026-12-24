@@ -10,6 +10,7 @@ Web 和 Desktop 共用 GUI。GUI 与 TUI 复用客户端逻辑，按同一套协
 | --- | --- | --- |
 | [Web](web.md) | 服务启动、HTTP 接口、WebSocket 与重连 | [`web/`](../../src/web/) |
 | [Desktop](desktop.md) | Electron 窗口、进程通信、系统打开请求与退出 | [`desktop/`](../../src/desktop/) |
+| [Android](android.md) | 本机引擎、工作区与系统集成 | [`android/`](../../android/)、[`src/android/`](../../src/android/) |
 | [GUI](gui/README.md) | [界面架构](gui/architecture.md)、[设计规范](gui/design.md)、[会话](gui/sessions.md)、[工作区与文件](gui/workspace.md) | [`gui/`](../../src/gui/) |
 | [TUI](tui.md) | 终端输入、侧栏和终端特有命令 | [`tui/`](../../src/tui/) |
 | [客户端共享逻辑](client.md) | 草稿、会话列表、消息分组、会话树和模型选择 | [`client/`](../../src/client/) |
@@ -20,4 +21,4 @@ Web 和 Desktop 共用 GUI。GUI 与 TUI 复用客户端逻辑，按同一套协
 
 ## 开发与维护
 
-[构建与资源](development/build.md) · [测试](development/testing.md) · [性能基准](development/benchmark.md) · [Pi 上游跟进与兼容性验证](development/upstream.md)
+[构建与资源](development/build.md) · [Android 构建与安装](development/build-android.md) · [测试](development/testing.md) · [性能基准](development/benchmark.md) · [Pi 上游跟进与兼容性验证](development/upstream.md)

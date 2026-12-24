@@ -3,19 +3,17 @@ import path from "node:path";
 import { stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { remoteLocation } from "../../harness/workspace/remote/connections/target.ts";
-import type { ClientAction } from "../../protocol/actions.ts";
+import type { NavigationAction } from "../../protocol/actions.ts";
 
-type Navigation = Extract<ClientAction, { action: "workspace" | "openSession" }>;
-type DesktopLaunch = Navigation | { file: string };
+type DesktopLaunch = NavigationAction | { file: string };
 export const desktopScheme = "opi-desktop";
 
-export function parseLaunchUrl(value: string): Navigation {
+export function parseLaunchUrl(value: string): NavigationAction {
 	const url = new URL(value);
 	if (url.protocol !== `${desktopScheme}:` || url.username || url.password || url.port || url.hash || (url.pathname !== "" && url.pathname !== "/"))
 		throw new Error("无效 Desktop 链接。");
-	const entries = [...url.searchParams];
-	const entry = entries[0];
-	if (entries.length !== 1 || !entry || !entry[1] || entry[1].includes("\0")) throw new Error("Desktop 链接只接受一个目标。");
+	const [entry, extra] = url.searchParams;
+	if (!entry || extra || !entry[1] || entry[1].includes("\0")) throw new Error("Desktop 链接只接受一个目标。");
 	const [key, target] = entry;
 	if (url.hostname === "session" && key === "id") return { action: "openSession", id: target };
 	if (url.hostname === "workspace" && key === "path" && (remoteLocation(target) || path.isAbsolute(target))) return { action: "workspace", path: target };
@@ -23,16 +21,13 @@ export function parseLaunchUrl(value: string): Navigation {
 	throw new Error("Desktop 链接仅支持本机绝对路径、远程工作区或会话 ID。");
 }
 
-function launchArguments(argv: string[], cwd: string): string[] {
+function parseLaunchArguments(argv: string[], cwd: string): DesktopLaunch[] {
 	const args = argv.slice(1);
-	if (!process.defaultApp) return args;
-	const index = args.findIndex((arg) => !arg.startsWith("-") && path.resolve(cwd, arg) === app.getAppPath());
-	if (index === -1) throw new Error("无法定位 Desktop 应用入口。");
-	args.splice(index, 1);
-	return args;
-}
-
-function parseLaunchArguments(args: string[], cwd: string): DesktopLaunch[] {
+	if (process.defaultApp) {
+		const index = args.findIndex((arg) => !arg.startsWith("-") && path.resolve(cwd, arg) === app.getAppPath());
+		if (index === -1) throw new Error("无法定位 Desktop 应用入口。");
+		args.splice(index, 1);
+	}
 	const targets: DesktopLaunch[] = [];
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index];
@@ -50,20 +45,29 @@ function parseLaunchArguments(args: string[], cwd: string): DesktopLaunch[] {
 	return targets;
 }
 
-/** 后端就绪时绑定导航处理函数，所有入口串行执行。 */
+type Open = (action: NavigationAction) => Promise<void>;
+
+async function fileAction(file: string): Promise<NavigationAction> {
+	return (await stat(file)).isDirectory() ? { action: "workspace", path: file } : { action: "openSession", path: file };
+}
+
 export function installDesktopLaunch(focus: () => void, report: (error: unknown) => void) {
-	const ready = Promise.withResolvers<(action: Navigation) => Promise<void>>();
-	let chain = Promise.resolve();
+	const queue: DesktopLaunch[] = [];
+	let open: Open | undefined | null; // undefined 等待后端，null 表示后端已退出。
+	async function drain() {
+		// 保留队首直到导航完成，期间新增的请求只入队。
+		while (open && queue[0]) {
+			const target = queue[0];
+			try {
+				const action = "file" in target ? await fileAction(target.file) : target;
+				await open?.(action);
+			} catch (error) { if (open !== null) report(error); }
+			queue.shift();
+		}
+	}
 	const enqueue = (target: DesktopLaunch) => {
-		chain = chain.then(async () => {
-			const open = await ready.promise;
-			const action: Navigation = "file" in target
-				? (await stat(target.file)).isDirectory()
-					? { action: "workspace", path: target.file }
-					: { action: "openSession", path: target.file }
-				: target;
-			await open(action);
-		}).catch(report);
+		if (open === null) return;
+		if (queue.push(target) === 1) void drain();
 	};
 	const receive = (parse: () => DesktopLaunch[]) => {
 		try { for (const target of parse()) enqueue(target); }
@@ -72,10 +76,14 @@ export function installDesktopLaunch(focus: () => void, report: (error: unknown)
 	app.on("open-url", (event, url) => { event.preventDefault(); receive(() => [parseLaunchUrl(url)]); focus(); });
 	app.on("open-file", (event, file) => { event.preventDefault(); enqueue({ file }); focus(); });
 	app.on("second-instance", (_event, argv, cwd) => {
-		receive(() => parseLaunchArguments(launchArguments(argv, cwd), cwd));
+		receive(() => parseLaunchArguments(argv, cwd));
 		focus();
 	});
 	app.on("activate", focus);
-	receive(() => parseLaunchArguments(launchArguments(process.argv, process.cwd()), process.cwd()));
-	return { enqueue, ready: ready.resolve };
+	receive(() => parseLaunchArguments(process.argv, process.cwd()));
+	return {
+		enqueue,
+		ready(handler: Open) { open = handler; void drain(); },
+		stop() { open = null; queue.length = 0; },
+	};
 }

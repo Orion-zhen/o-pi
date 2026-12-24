@@ -1,7 +1,9 @@
-import { expect, it } from "vitest";
+import { act } from "react";
+import { expect, it, vi } from "vitest";
+import type { SessionProtocols } from "../../../../../../src/protocol/config/model-services.ts";
 import { parseModelsDocument } from "../../../../../../src/harness/models/config/document.ts";
 import { button as serviceButton, click } from "../../../forms/form-fixture.ts";
-import { expectSaveEnabled, saveConfig } from "../../../forms/settings-fixture.tsx";
+import { expectSaveEnabled, expectSourceBlocked, input, saveConfig, source } from "../../../forms/settings-fixture.tsx";
 import { expand, model, modelButton as button, openModel, renderServices, serviceFixture, serviceQueries } from "./model-services-fixture.tsx";
 
 const field = (label: string) => model().querySelector(`[role="combobox"][aria-label="${label}"]`);
@@ -32,11 +34,74 @@ it("无会话时服务和模型沿用 SDK 的聊天协议，不把继承值写�
 	expect((await save()).provider).toEqual({ models: [{ id: "m", reasoning: true }] });
 });
 
+function protocolFixture(content = JSON.stringify({ providers: { openai: { models: [{ id: "m" }] } } })) {
+	const { render, send } = serviceFixture(content);
+	const load = vi.fn<() => Promise<SessionProtocols>>();
+	const query = serviceQueries(async () => { throw new Error("不可检测"); }, load);
+	const show = (modelServicesRevision = 0) => render({ query, snapshot: { sessionId: "session", modelServicesRevision, canSubmit: false } });
+	return { render, send, load, show };
+}
+
+async function editInheritedModel() {
+	await click(serviceButton("编辑服务 openai"));
+	await click(serviceButton("编辑模型 m"));
+	await click(button("思考能力"));
+	await expand("协议兼容");
+	expect(field("模型 API 协议")?.textContent).toBe("继承 SDK");
+	expectSaveEnabled(true);
+}
+
+it("读取会话协议期间暂停表单保存，不借用内置协议，读取完成后保留草稿", async () => {
+	const { render, send, load, show } = protocolFixture();
+	await render();
+	await editInheritedModel();
+	const pending = Promise.withResolvers<SessionProtocols>();
+	load.mockReturnValue(pending.promise);
+	await show();
+	expectSaveEnabled(false);
+	expect(document.querySelector('.settings-module [role="status"]')?.textContent).toContain("读取");
+	expect(serviceButton("模型 API 协议")?.textContent).not.toBe("继承 SDK");
+	await act(async () => pending.resolve({ openai: { chat: "openai-completions", apis: {} } }));
+	expect(button("独立 reasoning_effort 参数")?.getAttribute("aria-checked")).toBe("true");
+	const saved = await saveConfig(send, "saveModelServices");
+	expect(parseModelsDocument(saved.content).providers.openai?.models).toEqual([{ id: "m", reasoning: true }]);
+});
+
+it("会话协议读取失败显示错误并阻止提交，手动重试后按目录重新判断继承", async () => {
+	const { load, show } = protocolFixture();
+	load.mockResolvedValueOnce({ openai: { chat: "openai-completions", apis: {} } })
+		.mockRejectedValueOnce(new Error("目录不可用")).mockResolvedValueOnce({ openai: { apis: {} } });
+	await show();
+	await editInheritedModel();
+	await show(1);
+	expect(document.querySelector('[role="alert"]')?.textContent).toContain("目录不可用");
+	expect(serviceButton("模型 API 协议")?.textContent).not.toBe("继承 SDK");
+	expectSaveEnabled(false);
+	await click("重试");
+	expect(field("模型 API 协议")?.getAttribute("aria-invalid")).toBe("true");
+	expectSaveEnabled(false);
+	await click("models.json");
+	expect(parseModelsDocument(source().value).providers.openai?.models).toEqual([{ id: "m", reasoning: true }]);
+});
+
+it("会话协议读取失败时仍能在源码中修复块注释并保存配置", async () => {
+	const original = '/* 本地服务 */\n' + JSON.stringify({ providers: { local } });
+	const { send, load, show } = protocolFixture(original);
+	load.mockRejectedValue(new Error("目录不可用"));
+	await show();
+	expectSourceBlocked();
+	expect(source().disabled).toBe(false);
+	expectSaveEnabled(false);
+	const content = original.replace("/* 本地服务 */", "// 本地服务");
+	await input(content);
+	expect(await saveConfig(send, "saveModelServices")).toEqual({ original, content });
+});
+
 it("会话目录的同名协议优先于内置默认协议，保存时不丢失协议选项", async () => {
 	const { render, send } = serviceFixture(JSON.stringify({ providers: { openai: { models: [{ id: "m", reasoning: true }] } } }));
 	await render({ snapshot: { sessionId: "session", modelServicesRevision: 0, canSubmit: true }, query: serviceQueries(
 		async () => ({ connection: { status: "unconfigured" }, candidates: [], reloadRequired: false }),
-		{ openai: { chat: "openai-responses", apis: { "chat:m": "openai-completions" } } },
+		async () => ({ openai: { chat: "openai-responses", apis: { "chat:m": "openai-completions" } } }),
 	) });
 	await click(serviceButton("编辑服务 openai"));
 	await click(serviceButton("编辑模型 m"));
@@ -59,7 +124,7 @@ it("网关未就绪也能继承当前目录的协议，切换会话后不借用�
 		oauth: "radius", baseUrl: gateway, models: [{ id: "m", type: "image" }],
 	} } }));
 	const show = (address: string) => render({ snapshot: { sessionId: address, modelServicesRevision: 0, canSubmit: false },
-		query: serviceQueries(async () => { throw new Error("不可检测"); }, { custom: { gateway: address, apis: { "image:m": "pi-image" } } }),
+		query: serviceQueries(async () => { throw new Error("不可检测"); }, async () => ({ custom: { gateway: address, apis: { "image:m": "pi-image" } } })),
 	});
 	await show(gateway);
 	await click(serviceButton("编辑服务 custom"));

@@ -13,10 +13,9 @@ import type { AgentInstructions } from "../../../context/resources/agent-profile
 import { workspacePrompt } from "../../../context/system-prompt/service.ts";
 import { bindWorkspaceTools, type HarnessWorkspace } from "../../../session/workspace.ts";
 import { loadLspConfigResult } from "../../../workspace/lsp/config/loader.ts";
-import { RemoteProjectSkills } from "./skills.ts";
+import { discoverRemoteSkills } from "./skills.ts";
 
 export function createRemoteSession(workspace: RemoteWorkspace, profile?: AgentInstructions) {
-	const project = new RemoteProjectSkills(workspace);
 	const shell = remoteShell(workspace);
 	const mcpFile = `${workspace.target.authority}:${workspace.paths.join(workspace.root, ".pi", "mcp.json")}`;
 	const site: WorkspaceSite = { platform: workspace.platform, paths: workspace.paths, cwd: () => workspace.root, label: workspace.label,
@@ -25,7 +24,7 @@ export function createRemoteSession(workspace: RemoteWorkspace, profile?: AgentI
 		temporaryDirectory: workspace.temporaryDirectory, canonicalTemporaryDirectory: workspace.canonicalTemporaryDirectory,
 		hasPowerShell: workspace.hasPowerShell, readEnvironment: shell.readEnvironment };
 	const prompt = workspacePrompt(site, {
-		project, profile,
+		profile,
 		async loadInputs(ctx, includeSystem) {
 			const agentDir = getAgentDir();
 			const [system, append, personal] = await Promise.all([
@@ -49,15 +48,14 @@ export function createRemoteSession(workspace: RemoteWorkspace, profile?: AgentI
 		openTools() {
 			const host = new RemoteFileTools(workspace.worker, () => loadLspConfigResult(workspace.configProject));
 			const personal = { host: new LocalFileTools(), location: hostSite };
-			const files = new FileRoutes({ host, location: site }, personal, project.id);
+			const files = new FileRoutes({ host, location: site }, personal, workspace.skillSourceId);
 			return bindWorkspaceTools(files, host, shell);
 		},
-		async closeTools() { project.clear(); },
-		agentWorkspace: bindRemoteAgents(workspace), prompt, project, site, gitRevision: workspace.gitRevision,
+		agentWorkspace: bindRemoteAgents(workspace), prompt, site, gitRevision: workspace.gitRevision,
 		loadDefaults: projectToolDefaults(workspace),
 		mcp: remoteMcp(workspace.worker, mcpFile),
 		async discoverProjectResources(_cwd, resources) {
-			await project.discover(resources);
+			await discoverRemoteSkills(workspace, resources);
 			await workspace.promptTemplates(file => resources.addRemoteTemplate(file, workspace.paths.basename(file.path)));
 		},
 	} satisfies HarnessWorkspace;

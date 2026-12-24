@@ -1,11 +1,12 @@
-import { modelIndex } from "../model-catalog.ts";
-import { summarizeActivity } from "./activity-summary.ts";
-import { replyMetrics } from "./reply-metrics.ts";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { getAssistantPerformance } from "../../harness/observability/message-performance/types.ts";
 import { isRecord } from "../../harness/platform/record.ts";
-import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
-import { idleTranscript, isReplyBoundary, type TranscriptItem, type TranscriptSource } from "./items.ts";
 import type { ChatMessage, ToolState } from "../../protocol/messages.ts";
+import { modelIndex, modelKey } from "../model-catalog.ts";
+import { summarizeActivity } from "./activity-summary.ts";
+import { idleTranscript, isHiddenCustom, isReplyBoundary, type TranscriptItem, type TranscriptSource } from "./items.ts";
+import { replyMetrics } from "./reply-metrics.ts";
+import { toolActivities } from "./tool-activity.ts";
 
 type ReplyState = "paused" | "running" | "completed" | "continued" | "stopped" | "failed" | "incomplete";
 export interface TranscriptReply {
@@ -24,152 +25,124 @@ export interface TranscriptReply {
 	error: string | undefined;
 }
 export type TranscriptRow = Extract<TranscriptItem, { kind: "message" }> | TranscriptReply;
-interface ReplyDraft extends Pick<TranscriptReply, "key" | "items" | "messageIndices"> {
-	assistants: AssistantMessage[];
-	lastAssistant: { message: AssistantMessage; index: number; model: string } | undefined;
-}
-
 type LiveTranscript = Omit<TranscriptSource, "messages" | "models">;
+interface ReplyGroup {
+	key: string;
+	parts: { index: number; message: Extract<ChatMessage, { role: "assistant" | "toolResult" | "custom" }> }[];
+}
 
-/** 流式更新只重建最后一组。 */
+/** 边界消息只属于下一组，上一组仅用它判断是否接续。流式更新只重建尾组。 */
 export function prepareTranscript(messages: ChatMessage[], models: TranscriptSource["models"]) {
-	const index = modelIndex(models);
-	const offset = messages.findLastIndex(isReplyBoundary);
-	if (offset <= 0) return (live: LiveTranscript) => transcriptReplies(messages, live, index);
-	// 保留下一组起点以判断上一轮是否接续，起点本身交给实时组显示。
-	const history = messages.slice(0, offset + 1);
-	const rows = transcriptReplies(history, idleTranscript, index);
-	rows.pop();
+	const catalog = modelIndex(models);
+	const offset = Math.max(0, messages.findLastIndex(isReplyBoundary));
+	const history = offset ? transcriptReplies(messages.slice(0, offset), 0, catalog, idleTranscript, messages[offset]) : [];
 	const tail = messages.slice(offset);
-	return (live: LiveTranscript) => rows.concat(transcriptReplies(tail, live, index, offset));
-}
-
-/** 每条用户消息开启一组，直接按消息顺序投影。工具结果按调用 ID 关联。 */
-function transcriptReplies(history: ChatMessage[], source: LiveTranscript, models: ReturnType<typeof modelIndex>, offset = 0): TranscriptRow[] {
-	const messages = source.streamingMessage ? [...history, source.streamingMessage] : history;
-	const lastAssistant = messages.findLastIndex((message) => message.role === "assistant");
-	const results = new Map<string, Extract<ChatMessage, { role: "toolResult" }>>();
-	for (const message of messages) if (message.role === "toolResult") results.set(message.toolCallId, message);
-	const live = new Map(source.liveTools.map((event) => [event.toolCallId, event]));
-	const rows: TranscriptRow[] = [];
-	let current: ReplyDraft | undefined;
-	function begin(key: string) {
-		current = { key: `reply:${key}`, items: [], messageIndices: [], assistants: [], lastAssistant: undefined };
-		return current;
-	}
-	function flush(next?: ChatMessage) {
-		if (!current) return;
-		const reply = finishReply(current, source, next);
-		if (reply) rows.push(reply);
-		current = undefined;
-	}
-	function activity({ id, name, arguments: args }: ToolCall, idle: ToolState, messageIndex: number): TranscriptItem {
-		const result = results.get(id);
-		const event = live.get(id);
-		const output = result?.output ?? event?.output;
-		const completion = result ?? event?.completion;
-		const preview = output?.preview;
-		const paused = isRecord(preview?.details) && preview.details.status === "paused";
-		const nestedCalls = result?.nestedCalls ?? event?.nestedCalls;
-		const state = completion
-			? paused ? "paused" : preview?.aborted ? "stopped" : completion.isError ? "failed" : "completed"
-			: event ? "running" : idle;
-		return {
-			key: `tool:${id}`, kind: "tool", messageIndex, pruned: result?.pruned === true,
-			tool: { id, name, args, state, output, durationMs: completion?.durationMs, nestedCalls },
-		};
-	}
-	messages.forEach((message, index) => {
-		if (message.role === "system") return;
-		const messageIndex = index + offset;
-		const key = `message:${messageIndex}:${message.timestamp}`;
-		if (isReplyBoundary(message)) {
-			flush(message);
-			rows.push({ key, kind: "message", messageIndex, message });
-			if (message.role === "user") begin(`user:${messageIndex}:${message.timestamp}`);
-			return;
-		}
-		if (message.role === "custom" && !current) {
-			if (message.display !== false) rows.push({ key, kind: "message", messageIndex, message });
-			return;
-		}
-		const reply = current ?? begin(`history:${messageIndex}:${message.timestamp}`);
-		reply.messageIndices.push(messageIndex);
-		if (message.role === "toolResult") return;
-		if (message.role === "assistant") {
-			reply.assistants.push(message);
-			const streaming = message === source.streamingMessage;
-			const requested = models.get(`${message.provider}/${message.model}`)?.name ?? message.model;
-			const model = message.responseModel && message.responseModel !== message.model
-				? `${requested} → ${message.responseModel}` : requested;
-			reply.lastAssistant = { message, index: messageIndex, model };
-			const bodyTps = getAssistantPerformance(message)?.bodyTps;
-			message.content.forEach((block, blockIndex) => {
-				const blockKey = `${key}:${blockIndex}`;
-				if (block.type === "toolCall") {
-					const idle = message.stopReason === "aborted" ? "stopped" : streaming ? "preparing"
-						: source.streaming && index === lastAssistant ? "pending" : "unavailable";
-					reply.items.push(activity(block, idle, messageIndex));
-				} else if (block.type === "thinking") {
-					if (block.thinking && !block.redacted) reply.items.push({
-						key: blockKey, messageIndex, kind: "thinking", text: block.thinking,
-						active: streaming && blockIndex === message.content.length - 1,
-					});
-				} else if (block.text.trim()) reply.items.push({
-					key: blockKey, messageIndex, blockIndex, kind: "text", message, model, text: block.text,
-					answer: false, active: streaming, speed: bodyTps?.[blockIndex] ?? null,
-				});
-			});
-			if (message.errorMessage) reply.items.push({ key: `${key}:error`, messageIndex, kind: "error", text: message.errorMessage });
-		} else if (message.display !== false) reply.items.push({ key, kind: "message", messageIndex, message });
-	});
-	flush();
-	return rows;
-}
-
-function finishReply(draft: ReplyDraft, source: LiveTranscript, next?: ChatMessage): TranscriptReply | undefined {
-	const active = !next && (source.streaming || source.retrying || !!source.compacting);
-	if (!draft.items.length && !draft.lastAssistant && !active) return;
-	const last = draft.lastAssistant;
-	const message = last?.message;
-	const retrying = active && source.retrying;
-	const error = active ? undefined : message?.errorMessage;
-	const items = error ? draft.items.filter(item => item.kind !== "error" || item.messageIndex !== last?.index) : draft.items;
-	const lastAnswer = last && !retrying ? markAnswers(items, last.message, last.index) : undefined;
-	// 接续只描述消息间的关系，不把截断、缺失结果或中止的工具阶段当成正常结束。
-	const continued = next?.role === "user" && !error
-		&& (message?.stopReason === "stop" || message?.stopReason === "toolUse" || message?.stopReason === "deferred")
-		&& message.content.length > 0
-		&& items.every((item) => item.kind !== "tool" || item.messageIndex !== last?.index
-			|| item.tool.state === "completed" || item.tool.state === "failed");
-	const state: ReplyState = active ? "running"
-		: !next && source.canResume ? "paused"
-		: message?.stopReason === "aborted" ? "stopped"
-		: message?.stopReason === "error" ? "failed"
-		: message?.stopReason === "stop" && lastAnswer ? "completed"
-		: items.some(item => item.kind === "tool" && item.messageIndex === last?.index && item.tool.state === "paused") ? "paused"
-		: continued ? "continued" : "incomplete";
-	const lastAssistant = last ? { index: last.index, model: last.model, timestamp: last.message.timestamp } : undefined;
-	const metrics = replyMetrics(draft.assistants);
-	return { kind: "reply", lastAssistant, metrics, key: draft.key, messageIndices: draft.messageIndices, state, retrying,
-		pausing: active && source.pausing, compacting: active && source.compacting, items, lastAnswer, error,
-		process: summarizeActivity(items),
+	return (live: LiveTranscript) => {
+		const current = live.streamingMessage ? [...tail, live.streamingMessage] : tail;
+		return history.concat(transcriptReplies(current, offset, catalog, live));
 	};
 }
 
-function markAnswers(items: TranscriptItem[], message: AssistantMessage, index: number) {
+function transcriptReplies(messages: ChatMessage[], offset: number, catalog: ReturnType<typeof modelIndex>, live: LiveTranscript, next?: ChatMessage) {
+	const rows: TranscriptRow[] = [];
+	const activity = toolActivities(messages, live.liveTools);
+	let group: ReplyGroup | undefined;
+	function flush(boundary?: ChatMessage) {
+		if (!group) return;
+		const reply = projectReply(group, boundary, boundary ? idleTranscript : live, catalog, activity);
+		if (reply) rows.push(reply);
+		group = undefined;
+	}
+	for (const [i, message] of messages.entries()) {
+		if (message.role === "system") continue;
+		const index = offset + i;
+		if (isHiddenCustom(message) && !group) continue;
+		if (isReplyBoundary(message) || message.role === "custom" && !group) {
+			flush(message);
+			rows.push({ key: `message:${index}:${message.timestamp}`, kind: "message", messageIndex: index, message });
+			if (message.role === "user") group = { key: `reply:user:${index}:${message.timestamp}`, parts: [] };
+			continue;
+		}
+		group ??= { key: `reply:history:${index}:${message.timestamp}`, parts: [] };
+		group.parts.push({ index, message });
+	}
+	flush(next);
+	return rows;
+}
+
+function projectReply({ key, parts }: ReplyGroup, next: ChatMessage | undefined, live: LiveTranscript,
+	catalog: ReturnType<typeof modelIndex>, activity: ReturnType<typeof toolActivities>): TranscriptReply | undefined {
+	const assistants = parts.flatMap(({ message }) => message.role === "assistant" ? [message] : []);
+	const last = assistants.at(-1);
+	const { retrying, pausing, compacting } = live;
+	const active = live.streaming || !!compacting;
+	const error = active ? undefined : last?.errorMessage;
+	const answer = last && !retrying ? answerBlocks(last) : undefined;
+	const items: TranscriptItem[] = [];
+	const lastTools: ToolState[] = [];
+	let lastAssistant: TranscriptReply["lastAssistant"];
+	let lastAnswer: TranscriptReply["lastAnswer"];
+	for (const { index: messageIndex, message } of parts) {
+		if (message.role === "toolResult" || isHiddenCustom(message)) continue;
+		const id = `message:${messageIndex}:${message.timestamp}`;
+		if (message.role === "custom") {
+			items.push({ key: id, kind: "message", messageIndex, message });
+			continue;
+		}
+		const streaming = message === live.streamingMessage;
+		const final = message === last;
+		const requested = catalog.get(modelKey({ provider: message.provider, id: message.model }))?.name ?? message.model;
+		const model = message.responseModel && message.responseModel !== message.model ? `${requested} → ${message.responseModel}` : requested;
+		if (final) lastAssistant = { index: messageIndex, model, timestamp: message.timestamp };
+		const bodyTps = getAssistantPerformance(message)?.bodyTps;
+		for (const [index, block] of message.content.entries()) {
+			const blockKey = `${id}:${index}`;
+			if (block.type === "toolCall") {
+				const idle = message.stopReason === "aborted" ? "stopped" : streaming ? "preparing"
+					: live.streaming && final ? "pending" : "unavailable";
+				const call = activity(block, idle);
+				items.push({ key: `tool:${block.id}`, kind: "tool", messageIndex, ...call });
+				if (final) lastTools.push(call.tool.state);
+			} else if (block.type === "thinking") {
+				if (!block.thinking || block.redacted) continue;
+				items.push({ key: blockKey, messageIndex, kind: "thinking", text: block.thinking, active: streaming && index === message.content.length - 1 });
+			} else if (block.text.trim()) {
+				const item: TranscriptItem = { key: blockKey, messageIndex, kind: "text", message, model, text: block.text,
+					answer: final && !!answer?.(index), active: streaming, speed: bodyTps?.[index] ?? null };
+				items.push(item);
+				if (item.answer) lastAnswer = item;
+			}
+		}
+		if (message.errorMessage && (!final || active)) {
+			items.push({ key: `${id}:error`, messageIndex, kind: "error", text: message.errorMessage });
+		}
+	}
+	if (!items.length && !last && !active) return;
+
+	function state(): ReplyState {
+		if (active) return "running";
+		if (live.canResume) return "paused";
+		if (!last) return "incomplete";
+		if (last.stopReason === "aborted") return "stopped";
+		if (last.stopReason === "error") return "failed";
+		if (last.stopReason === "stop" && lastAnswer) return "completed";
+		if (lastTools.includes("paused")) return "paused";
+		if (next?.role !== "user" || error || !last.content.length) return "incomplete";
+		if (last.stopReason !== "stop" && last.stopReason !== "toolUse" && last.stopReason !== "deferred") return "incomplete";
+		return lastTools.every(state => state === "completed" || state === "failed") ? "continued" : "incomplete";
+	}
+	return { kind: "reply", key, messageIndices: parts.map(part => part.index), lastAssistant, metrics: replyMetrics(assistants),
+		state: state(), retrying, pausing, compacting,
+		items, lastAnswer, error, process: summarizeActivity(items) };
+}
+
+function answerBlocks(message: AssistantMessage) {
 	if (message.stopReason === "toolUse" || message.stopReason === "deferred" || message.content.some(block => block.type === "toolCall")) return;
 	// 有阶段标记时只认 final_answer，否则保留最后一条模型消息尾部连续的正文。
 	const phases = message.content.map(block => block.type === "text" ? textPhase(block.textSignature) : "thinking");
-	const explicit = phases.includes("final_answer");
+	if (phases.includes("final_answer")) return (index: number) => phases[index] === "final_answer";
 	const boundary = phases.findLastIndex(phase => phase === "thinking" || phase === "commentary");
-	let lastAnswer: TranscriptReply["lastAnswer"];
-	for (const item of items) {
-		if (item.kind !== "text" || item.messageIndex !== index) continue;
-		item.answer = explicit ? phases[item.blockIndex] === "final_answer" : item.blockIndex > boundary;
-		if (item.answer) lastAnswer = item;
-	}
-	return lastAnswer;
+	return (index: number) => index > boundary;
 }
 
 function textPhase(signature: string | undefined): "commentary" | "final_answer" | undefined {

@@ -133,7 +133,7 @@ it.each([
 	const decision = await powershell(command);
 	expect(decision.kind).toBe(kind);
 	if (decision.kind === "deny") expect(decision.rule_name).toBe("filesystem.delete-drive-root");
-	if (decision.kind === "ask") expect(decision.reason).toContain("Possible match (filesystem.delete-drive-root)");
+	if (decision.kind === "ask") expect(decision.items.map(item => item.reason)).toContainEqual(expect.stringContaining("Possible match (filesystem.delete-drive-root)"));
 });
 
 it.each([[{ action: "ask" }, "ask"], [false, "allow"]] as const)("盘根规则可通过配置覆盖：%j", async (override, kind) => {
@@ -292,7 +292,7 @@ it("多行标准输入按外层命令审批，双引号中的 PowerShell 命令�
 		runner: { action: "ask", reason: "确认执行脚本", commands: { bun: { command: ["bun", "run", "-"], exact: true } } },
 		lockfile: { action: "deny", reason: "不得覆盖锁文件", path_globs: ["**/bun.lock"] },
 	});
-	expect(await evaluate(script)).toMatchObject({ kind: "ask", reason: "确认执行脚本" });
+	expect(await evaluate(script)).toMatchObject({ kind: "ask", items: [{ reason: "确认执行脚本" }] });
 	const redirect = await powershell(`${command} > bun.lock`);
 	expect(redirect).toMatchObject({ kind: "deny", rule_name: "lockfile" });
 });
@@ -304,7 +304,7 @@ it.each([["bash", true], ["powershell", false]] as const)("%s 技能路径改写
 	const resolved = path.join(temp.path, "skills", "demo", "report.txt").replaceAll("\\", "/");
 	const inspected = await request(shell, `git diff -- '${resolved}'`, {}, source);
 	let offered: boolean | undefined;
-	await authorize(inspected, config, new SessionApprovalStore(), async (_request, _decision, options) => {
+	await authorize(inspected, config, new SessionApprovalStore(), async (_decision, options) => {
 		offered = options.includes("Allow for session");
 		return { kind: "denied" };
 	});
@@ -324,7 +324,7 @@ it("事实级 shell 限定只在 PowerShell 中应用 match_all", async () => {
 	await setShellFacts({
 		"review.powershell": { shell: "powershell", match_all: true, action: "ask", reason: "Review PowerShell calls." },
 	});
-	expect(await powershell("git status")).toMatchObject({ kind: "ask", reason: "Review PowerShell calls." });
+	expect(await powershell("git status")).toMatchObject({ kind: "ask", items: [{ reason: "Review PowerShell calls." }] });
 	expect((await decide("bash", "git status")).kind).toBe("allow");
 });
 

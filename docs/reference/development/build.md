@@ -12,6 +12,7 @@
 | `bun run build:desktop` | Electron 应用和当前平台安装包 |
 | `bun run build:tui` | 全屏终端程序 `dist/tui/opi`，Windows 为 `opi.exe` |
 | `bun run build:gui` | 生成供源码开发使用的 `dist/gui/` 和 `dist/reader/` |
+| `bun run build:android` | ARM64 调试包 `dist/android/opi.apk`，见 [Android 构建与安装](build-android.md) |
 | `bun run tar:web`、`tar:tui`、`tar:remote-worker` | 依赖系统 Node 或 Bun 的 `.tar.zst` 包 |
 | `bun run tar:desktop` | 依赖系统 Electron 的 `.tar.zst` 包 |
 | `bun run tar:desktop --dir` | 只生成 `dist/desktop/app/` |

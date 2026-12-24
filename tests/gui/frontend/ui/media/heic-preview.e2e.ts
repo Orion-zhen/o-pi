@@ -1,17 +1,7 @@
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import { openFile } from "./preview-steps.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
-
-async function openFile(page: Page, name: string, phone: boolean) {
-	const navigation = page.locator(phone ? ".mobile-sidebar" : ".sidebar");
-	if (phone) {
-		await page.getByRole("button", { name: "菜单", exact: true }).click();
-		await navigation.locator(".workbench-pane-tabs").getByRole("button", { name: "文件", exact: true }).click();
-	}
-	await navigation.getByRole("button", { name: "刷新文件", exact: true }).click();
-	await navigation.getByRole("treeitem", { name, exact: true }).click();
-}
 
 test("多图 HEIC 默认显示主图，可查看其他图片并切回主图", async ({ gui: { page }, workspace: { cwd } }, info) => {
 	await copyFile("tests/fixtures/heic/multiple.heic", path.join(cwd, "多图.bin"));

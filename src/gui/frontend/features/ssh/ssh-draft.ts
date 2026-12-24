@@ -3,7 +3,7 @@ export type SshDirective = { kind: "directive"; id: number; key: string; value: 
 type Line = RawLine | SshDirective;
 export type SshHost = { kind: "host"; id: number; keyword: string; pattern: string; header: RawLine; lines: Line[] };
 type Section = RawLine | SshHost;
-export type SshDraft = { sections: Section[]; ending: string; nextId: number };
+type SshDraft = { sections: Section[]; ending: string; nextId: number };
 
 const trivia = (line: Line | undefined): line is RawLine => line?.kind === "raw" && /^[\t ]*(?:#|$)/.test(line.text);
 const takesCommand = (key: string) => /^(?:localcommand|remotecommand|proxycommand|knownhostscommand)$/i.test(key);

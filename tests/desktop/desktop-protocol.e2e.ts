@@ -2,14 +2,12 @@ import { _electron as electron } from "@playwright/test";
 import { writeMcpChoices, writeMcpFixture } from "../helpers/mcp-fixture.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { test, expect } from "./desktop-fixture.ts";
+import { test, expect, sendPrompt } from "./desktop-fixture.ts";
 
 test.beforeEach(async ({ workspace: { agentDir } }) => { await writeMcpChoices(agentDir); });
 
 test("从输入框发送重连命令，选择 MCP 服务后继续执行", async ({ gui: { page } }) => {
-	const editor = page.getByRole("textbox", { name: "消息", exact: true });
-	await editor.fill("/mcp reconnect");
-	await editor.press("ControlOrMeta+Enter");
+	await sendPrompt(page, "/mcp reconnect");
 	const dialog = page.getByRole("dialog", { name: "MCP server", exact: true });
 	await dialog.getByRole("button", { name: "first", exact: true }).click();
 	await expect(page.locator(".notices")).toContainText('Reconnected to MCP server "first"');
@@ -18,8 +16,12 @@ test("从输入框发送重连命令，选择 MCP 服务后继续执行", async 
 test("后端异常退出会拒绝等待中的请求和新请求", async ({ gui: { app, page } }) => {
 	const operation = page.evaluate(async () => {
 		if (!window.opi) throw new Error("缺少桌面连接");
-		return window.opi.send({ action: "prompt", text: "/mcp reconnect", images: [], files: [], behavior: "steer" }, sessionStorage.getItem("opi.session"))
-			.then(() => "completed", String);
+		const sessionId = sessionStorage.getItem("opi.session");
+		if (!sessionId) throw new Error("缺少当前会话");
+		return window.opi.send({
+			sessionId,
+			value: { action: "prompt", text: "/mcp reconnect", images: [], files: [], behavior: "steer" },
+		}).then(() => "completed", String);
 	});
 	await expect(page.getByRole("dialog", { name: "MCP server", exact: true })).toBeVisible();
 	await app.evaluate(({ app, dialog }) => {
@@ -30,7 +32,7 @@ test("后端异常退出会拒绝等待中的请求和新请求", async ({ gui: 
 	});
 	expect(await operation).toContain("SDK 后端已退出");
 	await expect.poll(() => app.evaluate(() => process.env.OPI_TEST_BACKEND_EXIT)).toContain("SDK 后端已退出");
-	await expect(page.evaluate(() => window.opi?.query({ query: "guiConfig" }, null))).rejects.toThrow("SDK 后端不可用");
+	await expect(page.evaluate(() => window.opi?.query({ sessionId: null, value: { query: "guiConfig" } }))).rejects.toThrow("SDK 后端不可用");
 });
 
 test("应用退出等待会话释放后结束后端", async ({ workspace: { cwd, env, home, agentDir } }) => {

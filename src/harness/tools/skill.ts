@@ -1,7 +1,8 @@
 import type { EntryWriter } from "../session/contracts.ts";
 import { Type } from "typebox";
-import { executeSkillLoad, findSkill, SkillLoadError } from "../context/skills/executor.ts";
-import type { IndexedSkill, SkillLoadDetails, SkillToolErrorDetails } from "../context/skills/types.ts";
+import { executeSkillLoad, findSkill } from "../context/skills/executor.ts";
+import type { WorkspaceResources } from "../context/resources/catalog.ts";
+import { SkillLoadError, type SkillLoadDetails, type SkillToolErrorDetails } from "../context/skills/types.ts";
 import type { ToolTelemetry } from "../observability/telemetry/types.ts";
 import type { RegisterWorkspaceTool } from "./register.ts";
 
@@ -18,7 +19,7 @@ const skillParameters = Type.Object(
 type SkillToolDetails = SkillLoadDetails | SkillToolErrorDetails;
 
 /** 模型只能加载当前索引中允许调用的技能。 */
-export function bindSkillTool(registerTool: RegisterWorkspaceTool, appendEntry: EntryWriter["appendEntry"], skills: (ctx: { isProjectTrusted(): boolean }) => IndexedSkill[]) {
+export function bindSkillTool(registerTool: RegisterWorkspaceTool, appendEntry: EntryWriter["appendEntry"], resources: WorkspaceResources) {
 	registerTool({
 		tool: {
 			name: "skill",
@@ -35,18 +36,13 @@ export function bindSkillTool(registerTool: RegisterWorkspaceTool, appendEntry: 
 						);
 					}
 					const result = await executeSkillLoad({ appendEntry }, ctx.sessionManager, {
-						loadedBy: "agent", toolCallId, candidate: findSkill(skills(ctx), params.name),
+						loadedBy: "agent", toolCallId, candidate: findSkill(resources.skills(ctx.isProjectTrusted()), params.name),
 					});
 					return { content: [{ type: "text", text: result.content }], details: result.details };
 				} catch (error) {
-					const message = error instanceof Error ? error.message : "skill loading failed.";
-					const details: SkillToolErrorDetails = {
-						status: "failed",
-						error: {
-							code: error instanceof SkillLoadError ? error.code : "SKILL_INVALID",
-							message,
-						},
-					};
+					if (!(error instanceof SkillLoadError)) throw error;
+					const { code, message } = error;
+					const details: SkillToolErrorDetails = { status: "failed", error: { code, message } };
 					return { content: [{ type: "text", text: `<error tool="skill">${escapeXml(message)}</error>` }], details, isError: true };
 				}
 			},

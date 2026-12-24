@@ -1,4 +1,30 @@
+import assert from "node:assert/strict";
+import type { TextHit, VerifiedCodeRegion } from "../candidates.ts";
+import type { GrepDisplayLine } from "../types.ts";
+
 const DISPLAY_CODE_POINT_LIMIT = 240;
+
+export function verifiedDisplayLines(region: VerifiedCodeRegion, limit: number): GrepDisplayLine[] {
+	const hits: TextHit[] = [];
+	for (const hit of region.verifiedHits) {
+		if (hit.line === hits.at(-1)?.line || declarationCoversHit(region, hit)) continue;
+		hits.push(hit);
+	}
+	const count = Math.min(limit, hits.length);
+	return Array.from({ length: count }, (_, i) => {
+		const index = count === 1 ? 0 : Math.round(i * (hits.length - 1) / (count - 1));
+		const hit = hits[index];
+		assert(hit);
+		return { line: hit.line, text: compactDisplayLine(hit.lineText, hit.matchStart, hit.matchEnd), type: "match" };
+	});
+}
+
+function declarationCoversHit(region: VerifiedCodeRegion, hit: TextHit): boolean {
+	const declaration = region.context ?? region.declaration;
+	if (declaration === undefined || region.declarationEndByte === undefined || hit.byteEnd > region.declarationEndByte || hit.matchEnd <= hit.matchStart) return false;
+	const matched = hit.lineText.slice(hit.matchStart, hit.matchEnd).trim();
+	return matched.length > 0 && declaration.includes(matched);
+}
 
 /** 在 Unicode code point 边界围绕相关位置截取单行证据。 */
 export function compactDisplayLine(text: string, focusStart: number, focusEnd: number): string {

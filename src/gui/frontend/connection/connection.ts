@@ -1,19 +1,20 @@
 import type { DesktopBridge } from "../../shared/protocol/desktop.ts";
-import type { GlobalAction, ClientAction, ClientActionResult, VoidAction, WorkspaceAction } from "../../../protocol/actions.ts";
+import type { ActionRequest, BoundAction, GlobalAction, ClientActionResult, VoidAction } from "../../../protocol/actions.ts";
 import type { GuiConnection, GuiControl } from "../../shared/protocol/connection.ts";
 import type { ClientEvent } from "../../../protocol/events.ts";
-import type { ClientQuery, ClientQueryResults } from "../../../protocol/queries.ts";
+import type { QueryRequest, ClientQueryResults } from "../../../protocol/queries.ts";
 import { GuiReceiver, WEB_SERVER_RESTARTED, type GuiDelivery, type GuiFrame } from "../../shared/protocol/sync.ts";
+import { connectEngine, EngineSession } from "./engine.ts";
+import { interruptedRequest } from "./request.ts";
 import { diagnosticContext } from "@/diagnostics/diagnostics.ts";
 import { notificationDestination, NOTIFICATION_PERMISSION_CHANGED } from "./notifications.ts";
 
-export type BoundAction = Exclude<ClientAction, GlobalAction>;
 export type Send<A extends VoidAction = Extract<BoundAction, VoidAction>> = (action: A) => Promise<void>;
-export type GlobalSend = Send<GlobalAction | WorkspaceAction>;
+export type GlobalSend = Send<GlobalAction>;
 export type ConfigCommand = Send<Extract<GlobalAction, { action: `save${string}` }>>;
 export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "restarted";
 export const connectionLabels: Record<ConnectionStatus, string> = {
-	connecting: "连接中", connected: "已连接", disconnected: "已断开，后台任务不会因此停止", restarted: "请刷新页面",
+	connecting: "连接中", connected: "已连接", disconnected: "连接已断开", restarted: "请刷新页面",
 };
 
 declare global {
@@ -23,11 +24,11 @@ declare global {
 // 标签页内的自动和手动重连都属于同一个服务实例，刷新后重新绑定。
 let pageServerId: string | undefined;
 
-export function connectGui(onStatus: (status: ConnectionStatus) => void, onEvent: (event: ClientEvent) => void): GuiConnection {
+export function connectGui(onStatus: (status: ConnectionStatus, failure?: string) => void, onEvent: (event: ClientEvent) => void, session = new EngineSession()): GuiConnection {
 	let closed = false;
 	let clientId = "";
 	let selectedId = sessionStorage.getItem("opi.session");
-	const receiver = new GuiReceiver();
+	let receiver = new GuiReceiver();
 	let frame: number | undefined;
 	let pending: GuiFrame[] = [];
 	const receiveFrame = (delivery: GuiFrame) => {
@@ -67,90 +68,115 @@ export function connectGui(onStatus: (status: ConnectionStatus) => void, onEvent
 		onStatus("connected");
 		const unsubscribe = desktop.subscribe(receiveFrame);
 		return {
-			send: (action, sessionId) => { diagnosticContext({ lastAction: action.action }); return desktop.send(action, sessionId); },
+			send: request => { diagnosticContext({ lastAction: request.value.action }); return desktop.send(request); },
 			query: desktop.query,
 			close() { closed = true; cancelFrame(); unsubscribe(); },
 		};
 	}
-	let socket: WebSocket;
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	let attempts = 0;
-	const control = (value: GuiControl) => {
-		if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(value));
-	};
+	const engine = window.opiEngine;
 	const reportAttention = () => control({ kind: "attention", value: {
 		focused: document.visibilityState === "visible" && document.hasFocus(),
-		destination: notificationDestination(),
+		destination: engine ? null : notificationDestination(),
 	} });
-	const attentionEvents = ["focus", "blur", NOTIFICATION_PERMISSION_CHANGED] as const;
+	onStatus("connecting");
+	const transport = engine ? connectEngine(engine, frame => {
+		const target = session.receive(frame);
+		receiveFrame(frame);
+		if (target) void transport.post("action", { sessionId: null, value: target }).catch((error: Error) => {
+			if (!transport.open) return;
+			session.cancelRestore();
+			onEvent({ type: "feedback", tone: "error", message: error.message });
+		});
+	}, reportAttention, message => {
+		cancelFrame();
+		clientId = "";
+		receiver = new GuiReceiver();
+		if (message) onStatus("disconnected", message);
+		else onStatus("connecting");
+	}) : connectWeb();
+	function control(value: GuiControl) {
+		if (transport.open) transport.control(value);
+	}
+	function post(kind: "action" | "query", request: ActionRequest | QueryRequest) {
+		if (!transport.open || !clientId) throw new Error("连接尚未恢复，请稍后再试。");
+		return transport.post(kind, request);
+	}
+	const attentionEvents = ["focus", "blur"];
+	if (!engine) attentionEvents.push(NOTIFICATION_PERMISSION_CHANGED);
 	for (const event of attentionEvents) window.addEventListener(event, reportAttention);
 	document.addEventListener("visibilitychange", reportAttention);
-	const open = () => {
-		if (closed) return;
-		onStatus("connecting");
-		const url = new URL("/api/events", location.href);
-		url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-		if (selectedId) url.searchParams.set("session", selectedId);
-		if (pageServerId) url.searchParams.set("server", pageServerId);
-		socket = new WebSocket(url);
-		socket.onopen = () => { attempts = 0; reportAttention(); };
-		socket.onmessage = (message: MessageEvent<string>) => {
-			const delivery = JSON.parse(message.data) as GuiDelivery;
-			if (delivery.kind === "notification") {
-				if (!closed) onEvent({ type: "notification", value: delivery.value });
-				return;
-			}
-			receiveFrame(delivery);
-		};
-		socket.onclose = (event) => {
-			cancelFrame();
-			clientId = "";
-			if (closed) return;
-			if (event.code === WEB_SERVER_RESTARTED) {
-				sessionStorage.removeItem("opi.session");
-				onStatus("restarted");
-				return;
-			}
-			onStatus("disconnected");
-			timer = setTimeout(open, Math.min(1000 * ++attempts, 10_000));
-		};
-	};
-	const post = async (kind: "action" | "query", value: unknown): Promise<Response> => {
-		if (socket.readyState !== WebSocket.OPEN || !clientId) throw new Error("连接尚未恢复，请稍后再试。");
-		let response: Response;
-		try {
-			response = await fetch(`/api/${kind}`, {
-				method: "POST", headers: { "Content-Type": "application/json", "X-Opi-Client": clientId }, body: JSON.stringify(value),
-			});
-		} catch {
-			throw new Error(kind === "query" ? "查询连接中断，请恢复连接后重试。"
-				: "连接中断。请求可能已执行，请恢复连接并检查会话后再决定是否重新提交。");
-		}
-		if (!response.ok) throw new Error(await response.text());
-		return response;
-	};
-	function send<A extends ClientAction>(value: A, sessionId: string | null): Promise<ClientActionResult<A>>;
-	async function send(value: ClientAction, sessionId: string | null): Promise<ClientActionResult> {
+	function send<R extends ActionRequest>(request: R): Promise<ClientActionResult<R["value"]>>;
+	async function send(request: ActionRequest): Promise<ClientActionResult> {
+		const { value } = request;
 		diagnosticContext({ lastAction: value.action });
 		if (value.action === "observe") {
 			const { action, ...state } = value;
 			return control({ kind: action, ...state });
 		}
-		const response = await post("action", { value, sessionId });
-		return response.status === 204 ? undefined : response.json();
+		return await post("action", request) as ClientActionResult;
 	}
-	open();
 	return {
 		send,
-		async query<Q extends ClientQuery>(query: Q, sessionId: string | null): Promise<ClientQueryResults[Q["query"]]> {
-			const value: unknown = await (await post("query", { value: query, sessionId })).json();
-			return value as ClientQueryResults[Q["query"]];
+		async query<R extends QueryRequest>(request: R) {
+			return await post("query", request) as ClientQueryResults[R["value"]["query"]];
 		},
 		close() {
 			closed = true;
 			for (const event of attentionEvents) window.removeEventListener(event, reportAttention);
 			document.removeEventListener("visibilitychange", reportAttention);
-			clearTimeout(timer); cancelFrame(); socket.close();
+			cancelFrame(); transport.close();
 		},
 	};
+
+	function connectWeb() {
+		let socket: WebSocket;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let attempts = 0;
+		const open = () => {
+			if (closed) return;
+			if (attempts) onStatus("connecting");
+			const url = new URL("/api/events", location.href);
+			url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+			if (selectedId) url.searchParams.set("session", selectedId);
+			if (pageServerId) url.searchParams.set("server", pageServerId);
+			socket = new WebSocket(url);
+			socket.onopen = () => { attempts = 0; reportAttention(); };
+			socket.onmessage = (message: MessageEvent<string>) => {
+				if (closed) return;
+				const delivery = JSON.parse(message.data) as GuiDelivery;
+				if (delivery.kind === "notification") onEvent({ type: "notification", value: delivery.value });
+				else receiveFrame(delivery);
+			};
+			socket.onclose = (event) => {
+				cancelFrame();
+				clientId = "";
+				if (closed) return;
+				if (event.code === WEB_SERVER_RESTARTED) {
+					sessionStorage.removeItem("opi.session");
+					onStatus("restarted");
+					return;
+				}
+				onStatus("disconnected");
+				timer = setTimeout(open, Math.min(1000 * ++attempts, 10_000));
+			};
+		};
+		open();
+		return {
+			get open() { return socket.readyState === WebSocket.OPEN; },
+			control(value: GuiControl) { socket.send(JSON.stringify(value)); },
+			async post(kind: "action" | "query", value: unknown): Promise<unknown> {
+				let response: Response;
+				try {
+					response = await fetch(`/api/${kind}`, {
+						method: "POST", headers: { "Content-Type": "application/json", "X-Opi-Client": clientId }, body: JSON.stringify(value),
+					});
+				} catch {
+					throw interruptedRequest(kind);
+				}
+				if (!response.ok) throw new Error(await response.text());
+				return response.status === 204 ? undefined : response.json();
+			},
+			close() { clearTimeout(timer); socket.close(); },
+		};
+	}
 }

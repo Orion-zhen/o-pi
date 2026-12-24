@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(() => service.onSessionShutdown());
 
 function start(cwd = temp.path) {
-	service.onSessionStart({ type: "session_start", reason: "startup" }, { cwd, sessionId: "session", notify });
+	service.onSessionStart("startup", { cwd, sessionId: "session", notify });
 }
 const input = { path: "note.txt", content: "private body" };
 function write(toolCallId: string, parentToolCallId?: string) {
@@ -33,7 +33,7 @@ function write(toolCallId: string, parentToolCallId?: string) {
 		status: "written", path: input.path, bytes: 12, after_size_bytes: 12, action: "create", after_version: "v1", diff: input.content,
 	} };
 	service.onToolExecutionStart({ type: "tool_execution_start", ...call, args: input });
-	service.onToolResult({ type: "tool_result", ...call, input, ...result, isError: false });
+	service.onToolResult({ ...call, input }, result.details, false);
 	service.onToolExecutionEnd({ type: "tool_execution_end", ...call, result, durationMs: 12.5, isError: false });
 }
 async function saved() {
@@ -78,7 +78,7 @@ describe("遥测收集与写盘", () => {
 			await expect.poll(() => git.mock.calls.length).toBe(1);
 			write("old-2");
 			closing = service.onSessionShutdown();
-			service.onSessionStart({ type: "session_start", reason: "new" }, { cwd: temp.path, sessionId: "new", notify });
+			service.onSessionStart("new", { cwd: temp.path, sessionId: "new", notify });
 			write("new-1");
 		} finally { pending.resolve(undefined); }
 		await Promise.all([closing, service.onSessionShutdown()]);
@@ -106,7 +106,7 @@ describe("遥测收集与写盘", () => {
 		const args = { code: `await tools.write(${JSON.stringify(input)})` };
 		for (const [index, model] of ["fast", "precise"].entries()) {
 			const parent = { toolCallId: model, toolName: "codemode" };
-			service.onTurnStart({ type: "turn_start", turnIndex: index, timestamp: index }, { thinking: "off", model: { provider: "router", id: "auto" } });
+			service.onTurnStart(index, { thinking: "off", model: { provider: "router", id: "auto" } });
 			service.onMessageEnd({ type: "message_end", message: {
 				...assistant([{ type: "toolCall", id: model, name: "codemode", arguments: args }]), provider: "physical", model,
 			} });
@@ -130,7 +130,7 @@ describe("遥测收集与写盘", () => {
 			status: "failed", http_status: 404, requested_url: input.url, error: { code: "HTTP_ERROR", message: "Not found" },
 		} };
 		service.onToolExecutionStart({ type: "tool_execution_start", ...call, args: input });
-		service.onToolResult({ type: "tool_result", ...call, input, ...result, isError: true });
+		service.onToolResult({ ...call, input }, result.details, true);
 		service.onToolExecutionEnd({ type: "tool_execution_end", ...call, result, isError: true, durationMs: 20 });
 		const [, record] = await saved();
 		expect(record).toMatchObject({ status: "error", error: { code: "HTTP_ERROR" }, fields: { telemetry_input_limited: true },

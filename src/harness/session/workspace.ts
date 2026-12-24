@@ -1,5 +1,4 @@
 import type { WorkspaceResources } from "../context/resources/catalog.ts";
-import type { ProjectSkillIndex } from "../context/skills/types.ts";
 import type { PromptWorkspace } from "../context/system-prompt/service.ts";
 import type { captureGitRevision } from "../observability/telemetry/revision.ts";
 import type { LoadToolDefaults } from "../tools/defaults/source.ts";
@@ -20,12 +19,11 @@ export interface WorkspaceTools extends ApprovalWorkspace {
 
 /** 本地会话的 cwd 是项目目录，远端会话按工作区绑定执行位置。 */
 export interface HarnessWorkspace {
-	project?: ProjectSkillIndex | undefined;
 	site: WorkspaceSite;
 	prompt: PromptWorkspace;
 	agentWorkspace(ctx: AgentWorkspaceContext): AgentWorkspace;
 	openTools(): WorkspaceTools;
-	closeTools(reason: "quit" | "reload"): Promise<void>;
+	closeTools?(reason: "quit" | "reload"): Promise<void>;
 	discoverProjectResources(cwd: string, resources: WorkspaceResources): void | Promise<void>;
 	loadDefaults: LoadToolDefaults;
 	mcp: WorkspaceMcp;

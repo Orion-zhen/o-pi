@@ -2,7 +2,7 @@ import { parseCommand, parseShellCommand, type SlashCommand } from "../../harnes
 import { skillCommandName } from "../../harness/context/skills/commands.ts";
 import { resolveTemplate } from "../../harness/context/templates/template.ts";
 import type { WorkspaceSession } from "../../harness/session/workspace-session.ts";
-import { fileSource, resourceSource } from "../../harness/workspace/resources/source.ts";
+import { fileSource } from "../../harness/workspace/resources/source.ts";
 import type { CommandInfo } from "../../protocol/session-snapshot.ts";
 
 export function commandSignal(session: WorkspaceSession, signal: AbortSignal) {
@@ -20,8 +20,8 @@ export function listCommands(session: WorkspaceSession) {
 		if (!skillCommandName(template.name)) add(template, fileSource(template));
 	}
 	if (session.settingsManager.resources.value.enable_skill_commands) {
-		for (const skill of session.skills) {
-			add({ name: `skill:${skill.name}`, description: skill.description }, resourceSource(skill.path, skill.scope, skill.source.id !== undefined));
+		for (const skill of session.skills.values()) {
+			add({ name: `skill:${skill.name}`, description: skill.description }, fileSource(skill));
 		}
 	}
 	return [...commands.values()];

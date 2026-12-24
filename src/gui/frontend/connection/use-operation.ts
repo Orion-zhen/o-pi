@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
-export type OperationState<Args extends unknown[], T> =
+type OperationState<Args extends unknown[], T> =
 	| { state: "idle" }
 	| { state: "pending"; args: Args }
 	| { state: "succeeded"; args: Args; value: T }

@@ -15,14 +15,15 @@
 .service-connection:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--connection-color, var(--muted-foreground)) 18%, transparent); }
 .service-connection[aria-disabled="true"] { cursor: default; }
 .service-connection > svg { inline-size: 1em; block-size: 1em; }
-.service-summary { display: flex; flex: 1 1 16ch; flex-direction: column; gap: var(--space-1); min-inline-size: 0; padding: var(--space-1) var(--space-2); text-align: start; cursor: pointer; border-radius: var(--radius-sm); }
+.service-summary { display: flex; flex: 1 1 min-content; flex-direction: column; gap: var(--space-1); min-inline-size: 0; padding: var(--space-1) var(--space-2); text-align: start; cursor: pointer; border-radius: var(--radius-sm); }
 .model-service > .service-item-heading, .model-service > .service-item-heading > .service-summary { padding-inline-start: 0; }
 .service-summary strong { font-size: var(--text-ui); font-weight: 500; overflow-wrap: anywhere; }
 .service-summary span, .service-tag { color: var(--muted-foreground); font-size: var(--text-small); overflow-wrap: anywhere; }
 .service-summary span { font-family: var(--font-mono); }
 .service-summary-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+.service-summary-line > span { min-inline-size: 0; overflow-wrap: break-word; }
 .service-summary strong > span { font-weight: 400; }
-.service-model .service-summary { flex-direction: row; align-items: center; gap: var(--space-2); }
+.service-model .service-summary { flex-basis: auto; flex-direction: row; align-items: center; gap: var(--space-2); }
 .service-model-type { flex: none; color: var(--muted-foreground); }
 .service-model-name { display: flex; flex-direction: column; gap: var(--space-1); min-inline-size: 0; }
 .service-summary:hover strong { color: var(--muted-foreground); }
@@ -32,7 +33,7 @@
 .service-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block: var(--space-3); }
 .service-add > input { flex: 1 1 20ch; min-inline-size: 0; }
 .service-add > .feedback { flex-basis: 100%; }
-.service-add-options { display: flex; flex-direction: column; flex: 1 1 100%; min-block-size: 0; overflow: auto; max-block-size: min(calc(var(--dropdown-visible-items) * (1lh + 2 * var(--space-2)) + 2 * var(--space-1)), 30dvh); padding: var(--space-1); border: thin solid var(--divider); border-radius: var(--radius-md); background: var(--surface); transform-origin: top; }
+.service-add-options { display: flex; flex-direction: column; flex: 1 1 100%; min-block-size: 0; overflow: hidden auto; max-block-size: min(calc(var(--dropdown-visible-items) * (1lh + 2 * var(--space-2)) + 2 * var(--space-1)), 30dvh); padding: var(--space-1); border: thin solid var(--divider); border-radius: var(--radius-md); background: var(--surface); transform-origin: top; }
 .service-add-options[data-state="closed"] { pointer-events: none; }
 .service-add-options > button { display: block; flex-shrink: 0; inline-size: 100%; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); text-align: start; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-ui); }
 .service-add-options > button:is(:hover, [aria-selected="true"]) { background: var(--accent); }

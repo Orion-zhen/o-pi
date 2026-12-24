@@ -2,7 +2,7 @@ import { arr, compile, lit, num, obj, opt, str, union, type Static } from "@eare
 
 // 历史记录只校验卡片读取的字段，不将外部数据断言为执行器结果。
 const identity = { runId: str(), agent: str(), task: str(), warnings: arr(str()) };
-const activity = { durationMs: num(), currentTool: opt(str()), model: opt(str()), thinkingLevel: opt(str()) };
+const activity = { durationMs: num(), model: opt(str()), thinkingLevel: opt(str()) };
 const card = union([
 	obj({ ...identity, status: lit("pending") }, { open: true }),
 	obj({ ...identity, status: lit("paused"), sessionFile: opt(str()), model: opt(str()), thinkingLevel: opt(str()), output: opt(str()) }, { open: true }),

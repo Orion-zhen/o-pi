@@ -4,11 +4,13 @@ import type { ClientEvent } from "../../../../protocol/events.ts";
 import { isMcpLogin, parseCommand } from "../../../../harness/context/commands.ts";
 import { OAuthBrowser } from "./oauth-browser.ts";
 
-type LoginAction = Extract<ClientAction, { action: "login" | "prompt" }>;
-export function isLoginAction(action: ClientAction): action is LoginAction {
-	if (action.action !== "prompt") return action.action === "login";
+type LoginMethod = Extract<ClientAction, { action: "login" }>["type"];
+
+export function loginMethod(action: ClientAction): LoginMethod | undefined {
+	if (action.action === "login") return action.type;
+	if (action.action !== "prompt") return;
 	const command = parseCommand(action.text);
-	return command?.name === "mcp" && isMcpLogin(command.args);
+	if (command?.name === "mcp" && isMcpLogin(command.args)) return "oauth";
 }
 
 export function useAuthActions(closePanel: () => void) {
@@ -22,7 +24,6 @@ export function useAuthActions(closePanel: () => void) {
 	useEffect(() => () => browser.finish(), [browser]);
 	const receive = (event: ClientEvent) => {
 		if (event.type === "dialogs" && event.value.length) browser.waitForInput();
-		if (event.type === "snapshot" && !event.value) setAuth(undefined);
 		if (event.type !== "auth") return;
 		if (!event.value) { finish(); return; }
 		setAuth(event.value);
@@ -31,10 +32,10 @@ export function useAuthActions(closePanel: () => void) {
 		if (event.value.type === "device_code") setDeviceCode(event.value.userCode);
 		if (url) { setAuthUrl(url); void browser.open(url).catch((error: unknown) => setError(String(error))); }
 	};
-	const login = useCallback((action: LoginAction, dispatch: () => Promise<void>): Promise<void> => {
+	const login = useCallback((method: LoginMethod, dispatch: () => Promise<unknown>): Promise<void> => {
 		if (pending.current) return pending.current;
 		const run = async () => {
-			if (action.action === "prompt" || action.type === "oauth") {
+			if (method === "oauth") {
 				closePanel(); setAuthUrl(undefined); setDeviceCode(undefined); browser.prepare();
 			}
 			await dispatch();

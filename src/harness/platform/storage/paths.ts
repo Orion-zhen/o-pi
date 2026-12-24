@@ -29,4 +29,3 @@ export const subagentRunsDirectory = (agentDir: string) => path.resolve(agentDir
 export const telemetryRunsDirectory = () => path.join(storageDirectory(), "telemetry", "runs");
 export const telemetryReportDirectory = () => path.join(storageDirectory(), "telemetry", "reports", "latest");
 export const shellOutputDirectory = () => path.join(os.tmpdir(), "o-pi", "shell");
-export const exportDirectoryPrefix = () => path.join(os.tmpdir(), "opi-export-");

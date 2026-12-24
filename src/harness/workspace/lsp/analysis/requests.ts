@@ -1,4 +1,4 @@
-import type { CodeAnalysisStatus, CodeFeatureResult } from "../../code-index/types.ts";
+import type { CodeAnalysisStatus } from "../../code-index/types.ts";
 import { createOperationDeadline, waitUnlessAborted, type OperationDeadline } from "./deadline.ts";
 
 /** 成功事实独立保留，覆盖状态按固定优先级聚合。 */
@@ -19,16 +19,10 @@ export class AnalysisRequests {
 
 	get signal(): AbortSignal { return this.operation.signal; }
 
-	async run<T>(request: (signal: AbortSignal) => Promise<T | undefined>): Promise<CodeFeatureResult<T>> {
-		try {
-			if (this.signal.aborted) return { status: "timeout" };
-			const value = await waitUnlessAborted(request(this.signal), this.signal);
-			if (value !== undefined) return { status: "ok", value };
-			return { status: this.signal.aborted ? "timeout" : "unavailable" };
-		} catch (error) {
-			if (this.signal.aborted) return { status: "timeout" };
-			throw error;
-		}
+	async run<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
+		const { signal } = this;
+		if (signal.aborted) return undefined;
+		return waitUnlessAborted(request(signal), signal);
 	}
 
 	dispose(): void {

@@ -1,7 +1,6 @@
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
-import type { CompactionEntry, FileEntry, SessionHeader } from "./types.ts";
-import { normalizePath } from "../../platform/storage/agent-paths.ts";
+import type { CompactionEntry, FileEntry, SessionEntry, SessionHeader } from "./types.ts";
 
 function migrateV1ToV2(entries: FileEntry[]): void {
 	let index = 0;
@@ -50,13 +49,22 @@ function migrateV2ToV3(entries: FileEntry[]): void {
 	}
 }
 
-export function migrateSessionEntries(entries: FileEntry[], header: SessionHeader): void {
+export interface SessionData {
+	header: SessionHeader;
+	entries: SessionEntry[];
+}
+
+function sessionData(entries: FileEntry[]): SessionData | undefined {
+	const header = entries[0];
+	if (header?.type !== "session") return;
+	// 旧版压缩记录的下标包含文件头，迁移后再分离会话条目。
 	const version = header.version ?? 1;
 	if (version < 2) migrateV1ToV2(entries);
 	if (version < 3) migrateV2ToV3(entries);
+	return { header, entries: entries.filter(entry => entry.type !== "session") };
 }
 
-export function parseSessionEntries(content: string): FileEntry[] {
+export function parseSessionEntries(content: string) {
 	const entries: FileEntry[] = [];
 	const lines = content.trim().split("\n");
 
@@ -65,7 +73,7 @@ export function parseSessionEntries(content: string): FileEntry[] {
 		if (entry) entries.push(entry);
 	}
 
-	return entries;
+	return sessionData(entries);
 }
 
 const SESSION_READ_BUFFER_SIZE = 1024 * 1024;
@@ -80,13 +88,12 @@ export function parseSessionEntryLine(line: string): FileEntry | null {
 	}
 }
 
-export function loadSessionFile(filePath: string) {
-	const resolvedFilePath = normalizePath(filePath);
-	if (!existsSync(resolvedFilePath)) return;
+export function loadSessionFile(path: string) {
+	if (!existsSync(path)) return;
 
 	const entries: FileEntry[] = [];
 	let pending = "";
-	const fd = openSync(resolvedFilePath, "r");
+	const fd = openSync(path, "r");
 	try {
 		const decoder = new StringDecoder("utf8");
 		const buffer = Buffer.allocUnsafe(SESSION_READ_BUFFER_SIZE);
@@ -116,11 +123,8 @@ export function loadSessionFile(filePath: string) {
 		closeSync(fd);
 	}
 
-	const header = entries[0];
-	if (header?.type === "session" && typeof header.id === "string") return { header, entries, needsSeparator: pending.length !== 0 };
-}
-
-export function getSessionHeaderCwd(header: SessionHeader): string | undefined {
-	const cwd = (header as { cwd?: unknown }).cwd;
-	return typeof cwd === "string" ? cwd : undefined;
+	const data = sessionData(entries);
+	if (data && typeof data.header.id === "string") {
+		return { data, path, state: pending.length ? "unterminated" : "ready" } as const;
+	}
 }

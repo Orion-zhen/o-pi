@@ -19,7 +19,7 @@ export type ApprovalContent = { title: string; options: readonly DialogOption<Ap
 );
 export type DialogContent = ApprovalContent | { title: string } & (
 	| { kind: "select"; options: readonly DialogOption[] }
-	| { kind: "input" | "secret"; initial: string; placeholder: string }
+	| { kind: "input" | "secret"; placeholder: string }
 );
 export type SessionDialog<T extends DialogContent = DialogContent> = T & { id: string; deadline: number | null };
 export interface SessionNotice {

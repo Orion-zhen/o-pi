@@ -9,9 +9,9 @@ export interface DialogOptions {
 }
 
 export interface SessionUI {
-	notify(message: string, type?: "info" | "warning" | "error"): void;
-	input(title: string, placeholder?: string, options?: DialogOptions & { initial?: string }): Promise<string | undefined>;
-	select(title: string, options: string[], dialog?: DialogOptions): Promise<string | undefined>;
+	notify(message: string, type: "info" | "warning" | "error"): void;
+	input(title: string, placeholder: string, options: { signal: AbortSignal }): Promise<string | undefined>;
+	select(title: string, items: string[], options: { signal: AbortSignal }): Promise<string | undefined>;
 }
 
 export interface CommandNotifications { ui: Pick<SessionUI, "notify"> }

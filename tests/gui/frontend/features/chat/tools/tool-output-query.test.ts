@@ -1,7 +1,7 @@
 import { act, createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AttachmentStore } from "../../../../../../src/host/history/attachment-store.ts";
-import { TranscriptHistory } from "../../../../../../src/host/history/projection.ts";
+import { SessionTranscript } from "../../../../../../src/host/updates/transcript.ts";
 import type { ToolOutputView, ToolResultView } from "../../../../../../src/protocol/messages.ts";
 import type { Query } from "../../../../../../src/protocol/queries.ts";
 import type { PayloadQuery } from "../../../../../../src/gui/frontend/connection/query-context.ts";
@@ -46,20 +46,73 @@ describe("大工具结果按需查询", () => {
 		await act(async () => pending.resolve(payloads.toolOutput(fullId)));
 		expect(output()).toBe("b".repeat(70_000));
 		const final = { content: [{ type: "text", text: "[exit=0 duration=3.12s output=truncated]\n构建完成" }] };
-		await render(payloads.retainResult(shell.id, shell.name, final, false), "completed");
+		await render(payloads.complete(shell.id, shell.name, final, false), "completed");
 		expect(output()).toContain("构建完成");
-		expect(payloads.toolOutput(fullId).content).toEqual(final.content);
+	});
+
+	it("新进度读取期间保留正文，失败后改为提示，下一版可恢复", async () => {
+		await render(progress("a"));
+		await clickButton(".activity-summary");
+		const pending = Promise.withResolvers<ToolResultView>();
+		query.mockReturnValueOnce(pending.promise);
+		await render(progress("b"));
+		expect(output()).toBe("a".repeat(70_000));
+		await act(async () => pending.reject(new Error("进度读取失败")));
+		expect(document.querySelector('[role="alert"]')?.textContent).toContain("进度读取失败");
+		expect(output()).toBeUndefined();
+		await render(progress("c"));
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+		expect(output()).toBe("c".repeat(70_000));
+	});
+
+	it("静态结果首次读取失败可重开重试，成功后再折叠重开不重复查询", async () => {
+		await render(payloads.output(shell.name, large("x")), "completed");
+		query.mockRejectedValueOnce(new Error("连接中断"));
+		await clickButton(".activity-summary");
+		expect(document.querySelector('[role="alert"]')?.textContent).toContain("连接中断");
+		await clickButton(".activity-summary");
+		await clickButton(".activity-summary");
+		expect(output()).toBe("x".repeat(70_000));
+		await clickButton(".activity-summary");
+		await clickButton(".activity-summary");
+		expect(query).toHaveBeenCalledTimes(2);
+		expect(output()).toBe("x".repeat(70_000));
+	});
+
+	it("子会话从实时切到历史时读取新引用，等待时不展示旧正文", async () => {
+		await render(payloads.child().output(shell.name, large("x")), "completed");
+		await clickButton(".activity-summary");
+		expect(output()).toBe("x".repeat(70_000));
+		const pending = Promise.withResolvers<ToolResultView>();
+		query.mockReturnValueOnce(pending.promise);
+		const next = payloads.child().output(shell.name, large("y"));
+		if (!next.fullId) throw new Error("缺少历史结果引用");
+		const value = payloads.toolOutput(next.fullId);
+		await render(next, "completed");
+		expect(output()).toBeUndefined();
+		expect(document.querySelector('[role="status"]')?.textContent).toContain("正在读取工具结果");
+		await act(async () => pending.resolve(value));
+		expect(output()).toBe("y".repeat(70_000));
 	});
 
 	it("完成结果进入历史时，已展开的卡片不重新读取或清空正文", async () => {
 		const { content } = large("x");
-		await render(payloads.retainResult(shell.id, shell.name, { content }, false), "completed");
-		await clickButton(".activity-summary");
 		const manager = createTestSession();
+		const transcript = new SessionTranscript(manager, payloads, { isConfiguredFree: () => false });
 		manager.appendMessage(assistant([shell]));
-		manager.appendMessage({ role: "toolResult", toolCallId: shell.id, toolName: shell.name, content, isError: false, timestamp: 1 });
-		const message = new TranscriptHistory(payloads).project(manager).entries.flatMap((entry) => entry.messages).find((item) => item.role === "toolResult");
-		if (!message) throw new Error("缺少历史结果");
+		const tool = { toolCallId: shell.id, toolName: shell.name, isError: false };
+		transcript.accept({ type: "tool_execution_start", toolCallId: shell.id, toolName: shell.name, args: shell.arguments });
+		transcript.accept({ type: "tool_execution_end", ...tool, result: { content } });
+		const live = transcript.snapshot().liveTools[0]?.output;
+		if (!live) throw new Error("缺少实时结果");
+		await render(live, "completed");
+		await clickButton(".activity-summary");
+		const result = { role: "toolResult" as const, ...tool, content, timestamp: 1 };
+		transcript.accept({ type: "message_start", message: result });
+		transcript.accept({ type: "message_end", message: result });
+		manager.appendMessage(result);
+		const message = transcript.snapshot().entries.at(-1)?.messages[0];
+		if (message?.role !== "toolResult") throw new Error("缺少历史结果");
 		await render(message.output, "completed");
 		expect(query).toHaveBeenCalledOnce();
 		expect(output()).toBe(content[0]?.text);

@@ -4,6 +4,6 @@
 .welcome-mark { inline-size: min(100%, 20rem, 32dvh, 50cqh); margin-block-end: var(--space-4); color: var(--foreground); }
 .welcome-illustration { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
 
-@media (max-width: 767px) {
+@container conversation (width < 40em) {
 	.welcome-mark { inline-size: min(100%, 15rem, 25dvh, 50cqh); margin-block-end: var(--space-3); }
 }

@@ -1,24 +1,21 @@
-import path from "node:path";
-import { pathToFileURL } from "node:url";
 import type { LocalMcpServerEntry } from "../harness/tools/mcp/types.ts";
-import { isRecord } from "../harness/platform/record.ts";
 import { isJsonRpcRequest, McpHttpError, McpSessionExpiredError, STATELESS_PROTOCOL_VERSION, type McpTransport } from "@earendil-works/pi-mcp";
 import { loadMcpConfig } from "../harness/tools/mcp/config.ts";
 import { createDefaultTransport } from "../harness/tools/mcp/client/transport.ts";
-import { mcpPresentation, type McpCatalog } from "../harness/tools/mcp/workspace.ts";
+import { mcpPresentation, mcpRoot, type McpCatalog } from "../harness/tools/mcp/workspace.ts";
 import type { McpRequest, McpSendFailure } from "../harness/workspace/remote/protocol.ts";
 import type { Reply } from "./reply.ts";
 
 export function workspaceMcp(root: string) {
-	const roots = { roots: [{ uri: pathToFileURL(root).href, name: path.basename(root) }] };
 	let definitions: LocalMcpServerEntry[] = [];
 	const connections = new Map<string, { transport: McpTransport; stateless: boolean }>();
 	function catalog(): McpCatalog {
 		const { servers, errors } = loadMcpConfig({ cwd: root, projectTrusted: true });
 		definitions = servers;
-		return { servers: servers.map(({ name, kind, config }) => ({
-			name, transport: kind, presentation: mcpPresentation(config),
-		})), errors };
+		return {
+			root: mcpRoot(root), errors,
+			servers: servers.map(({ name, kind, config }) => ({ name, transport: kind, presentation: mcpPresentation(config) })),
+		};
 	}
 
 	async function open(id: string, name: string, signal: AbortSignal, reply: Reply) {
@@ -27,21 +24,14 @@ export function workspaceMcp(root: string) {
 		const transport = createDefaultTransport(entry, root, undefined);
 		const ended = Promise.withResolvers<Error | void>();
 		const stop = () => ended.resolve();
-		const unsubscribe = transport.onMessage(message => {
-			// 会话的 cwd 在宿主。服务询问工作目录时，返回真正的工作区。
-			if (isJsonRpcRequest(message) && message.method === "roots/list") {
-				void transport.send({ jsonrpc: "2.0", id: message.id, result: roots }).catch(ended.resolve);
-				return;
-			}
-			void reply.record(message).catch(ended.resolve);
-		});
+		const unsubscribe = transport.onMessage(reply.record);
 		transport.onError(ended.resolve);
 		transport.onClose(stop);
 		signal.addEventListener("abort", stop, { once: true });
 		connections.set(id, { transport, stateless: false });
 		try {
 			await transport.start();
-			await reply.update();
+			await reply.update("");
 			const error = await ended.promise;
 			if (error) throw error;
 		} finally {
@@ -68,14 +58,6 @@ export function workspaceMcp(root: string) {
 			case "send": {
 				const [, id, message, headers] = request;
 				const { transport, stateless } = connection(id);
-				const statelessRequest = stateless && isJsonRpcRequest(message);
-				const params = statelessRequest ? message.params : undefined;
-				// 无状态协议把 roots/list 的答复放进下一次请求，路径须由工作区所在机器生成。
-				if (isRecord(params) && isRecord(params.inputResponses)) {
-					for (const [key, answer] of Object.entries(params.inputResponses)) {
-						if (isRecord(answer) && Array.isArray(answer.roots)) params.inputResponses[key] = roots;
-					}
-				}
 				try { await transport.send(message, { signal, ...(headers && { headers }) }); }
 				catch (error) {
 					// 协议协商读取 HTTP 错误体，连接重试区分 HTTP 状态码与网络错误。
@@ -88,10 +70,13 @@ export function workspaceMcp(root: string) {
 					throw error;
 				}
 				// HTTP send 在收到 SSE 响应头时即可返回。保留任务，直到宿主收到最终答复或取消订阅。
-				if (statelessRequest && transport.sendsHeaders && !signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+				if (stateless && isJsonRpcRequest(message) && !signal.aborted) {
+					await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+				}
 				return;
 			}
-			default: throw new Error("Unknown MCP request");
 		}
+		request satisfies never;
+		throw new Error("Unknown MCP request");
 	};
 }

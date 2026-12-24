@@ -1,10 +1,10 @@
 import {
-	agentDir, cwd, dispatch, events, host, newSession, openSession, refreshSessions, reload, send, snapshot, store,
+	agentDir, api, cwd, dispatch, events, host, newSession, openSession, refreshSessions, reload, send, snapshot, store,
 } from "../app-fixture.ts";
 import { readSnapshot, replayEvents } from "../read-snapshot.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { sessionList } from "../../../src/client/session-list.ts";
 import { dispatchCurrent } from "../current-session.ts";
 import { sessionFile, expectMissing } from "../fixtures.ts";
@@ -14,7 +14,8 @@ function rows() {
 	const activity = events.find((event) => event.type === "activity")?.value ?? [];
 	const history = events.find((event) => event.type === "sessions")?.value ?? [];
 	const selected = events.find(event => event.type === "selected")?.session;
-	return sessionList(history, activity, selected?.id ?? null);
+	assert(selected);
+	return sessionList(selected.cwd, history, activity, selected.id);
 }
 
 describe("待发送会话", () => {
@@ -115,7 +116,7 @@ describe("待发送会话", () => {
 		const pending = snapshot().sessionId;
 		expect(events.slice(start).filter(event => event.type === "selected")).toHaveLength(1);
 		expect(rows()).toMatchObject([{ target: { id } }]);
-		await host.dispatch({ action: "openSession", id }, null);
+		await api.global.dispatch({ action: "openSession", id });
 		await newSession();
 		expect(snapshot().sessionId).not.toBe(pending);
 		await send("!printf shell-message");

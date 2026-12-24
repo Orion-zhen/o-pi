@@ -18,29 +18,27 @@ interface TitleSession {
 /** 首次用户消息真正进入会话后才命名。手动改名、重载和关闭使旧请求失效。 */
 export class SessionTitle {
 	private config: AutoTitleConfig | undefined;
-	private eligible = false;
+	private automatic: AutoTitleConfig | undefined;
 	private pending: AbortController | undefined;
 
 	constructor(private session: TitleSession, private ui: TitlePresentation, private signal: AbortSignal) {}
 
 	async start() {
-		this.close();
 		this.ui.changed(undefined);
 		const config = this.config = await loadAutoTitleConfig();
-		if (config.enabled && this.session.name() === undefined && !this.session.hasUserHistory()) this.eligible = true;
+		if (config.enabled && this.session.name() === undefined && !this.session.hasUserHistory()) this.automatic = config;
 	}
 
 	async generateNow() {
 		if (!this.config) throw new Error("Auto-title configuration is unavailable.");
-		this.eligible = false;
+		this.automatic = undefined;
 		await this.generate(this.config, this.session.branchMessages());
 	}
 
 	userMessage(prompt: string, timestamp: number) {
-		const { config } = this;
-		if (!this.eligible || !config) return;
-		this.eligible = false;
-		if (!prompt.trim() || this.session.name() !== undefined) return;
+		const config = this.automatic;
+		this.automatic = undefined;
+		if (!config || !prompt.trim()) return;
 		void this.generate(config, [{ role: "user", content: prompt, timestamp }]).catch((error: unknown) => {
 			this.session.warn(`Auto-title: ${error instanceof Error ? error.message : String(error)}`);
 		});
@@ -53,7 +51,7 @@ export class SessionTitle {
 		this.ui.changed(undefined);
 	}
 
-	rename() { this.eligible = false; this.cancel(); }
+	rename() { this.automatic = undefined; this.cancel(); }
 	close() { this.rename(); this.config = undefined; }
 
 	private async generate(config: AutoTitleConfig, messages: readonly AgentMessage[]) {

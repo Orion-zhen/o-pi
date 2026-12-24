@@ -30,8 +30,7 @@ function decideTarget<F extends FileFact | NetworkFact>(
 		if (policy.default_action === "deny") return { kind: "deny", reason: `default ${request.tool} approval policy` };
 		reasons.add(defaultAskReason);
 	}
-	const reason = [...reasons].join("; ");
-	return { kind: "ask", reason, items: [{ unit, reason }] };
+	return { kind: "ask", items: [{ unit, reason: [...reasons].join("; ") }] };
 }
 
 export function evaluateShellGatePolicy(
@@ -75,12 +74,8 @@ function decideShell(
 	if (defaultAction === "ask") {
 		for (const unit of request.units) ask(unit);
 	}
-	if (asked.size === 0) return { kind: "allow" };
-	return {
-		kind: "ask",
-		reason: [...new Set([...asked.values()].flatMap(({ reasons }) => [...reasons]))].join("; "),
-		items: [...asked.values()].map(({ unit, reasons }) => ({ unit, reason: [...reasons].join("; ") })),
-	};
+	const [first, ...rest] = Array.from(asked.values(), ({ unit, reasons }) => ({ unit, reason: [...reasons].join("; ") }));
+	return first ? { kind: "ask", items: [first, ...rest] } : { kind: "allow" };
 }
 
 function isExempt(request: ApprovalRequest, unit: ApprovalUnit, store: ApprovalRuleMatcher): boolean {

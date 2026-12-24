@@ -54,9 +54,9 @@ Actions taken, results, decisions, and relevant findings.
 ## Continuation Context
 Current focus, unresolved issues, and details needed to interpret the following messages.`;
 
-export async function compact(preparation: CompactionPreparation, request: SummaryRequest): Promise<CompactionResult> {
+export async function compact(preparation: CompactionPreparation, request: SummaryRequest, customInstructions?: string): Promise<CompactionResult> {
 	const { firstKeptEntryId, plan, tokensBefore, previousSummary, details } = preparation;
-	const focus = request.customInstructions ? `\n\nAdditional focus: ${request.customInstructions}` : "";
+	const focus = customInstructions ? `\n\nAdditional focus: ${customInstructions}` : "";
 	const finish = (text: string, usage: Usage): CompactionResult => ({
 		summary: text + formatFileOperations(details), firstKeptEntryId, tokensBefore, usage, details,
 	});

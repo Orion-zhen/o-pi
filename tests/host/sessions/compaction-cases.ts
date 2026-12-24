@@ -15,7 +15,7 @@ describe("上下文压缩", () => {
 		expect(requests.at(-1)).toMatchObject({ model: "third", reasoning_effort: "high" });
 		await send("检查输出");
 		expect(requests.at(-1)?.model).toBe("test");
-		await dispatch({ action: "compact", instructions: "" });
+		await send("/compact");
 		const summary = snapshot().messages.find(message => message.role === "compactionSummary")?.summary;
 		expect(summary?.match(/<read-files>/g)).toHaveLength(1);
 		expect(summary).toContain("<read-files>\ninput.txt\n</read-files>");
@@ -29,10 +29,10 @@ describe("上下文压缩", () => {
 		if (!entryId) throw new Error("缺少分支起点");
 		await send("第二轮");
 		const before = requests.length;
-		await expect(dispatch({ action: "compact", instructions: "" })).rejects.toThrow("missing/model");
+		await expect(send("/compact")).rejects.toThrow("missing/model");
 		expect(requests).toHaveLength(before);
 		expect(snapshot().compacting).toBe(false);
-		await dispatch({ action: "navigate", entryId, summarize: true });
+		await dispatch({ action: "navigate", entryId, summary: { kind: "default" } });
 		expect(requests.slice(before)).toMatchObject([{ model: "test" }]);
 	});
 
@@ -53,12 +53,12 @@ describe("上下文压缩", () => {
 			await expect.poll(() => snapshot().compacting).toEqual({ kind: "compaction", retry: null });
 			const entryId = manager.getLeafId();
 			if (!entryId) throw new Error("缺少分支起点");
-			await expect(dispatch({ action: "navigate", entryId, summarize: false })).rejects.toThrow("请先停止或等待当前操作结束");
+			await expect(dispatch({ action: "navigate", entryId, summary: { kind: "none" } })).rejects.toThrow("请先停止或等待当前操作结束");
 		} finally { summary.resolve({ text: "已完成文件检查" }); await task; }
 		await expect.poll(() => snapshot().compacting).toBe(false);
 		expect(requests.find(request => !request.tools)).toMatchObject({ model: "third", reasoning_effort: "low" });
 		expect(requests.at(-1)?.model).toBe("test");
-		expect(snapshot().entries).toContainEqual(expect.objectContaining({ type: "compaction" }));
+		expect(snapshot().entries.flatMap(entry => entry.messages)).toContainEqual(expect.objectContaining({ role: "compactionSummary" }));
 		expect(JSON.stringify(snapshot().messages)).toContain("已完成文件检查");
 	});
 });

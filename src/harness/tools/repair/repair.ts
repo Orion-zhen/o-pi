@@ -73,16 +73,19 @@ function repairEdit(args: Args, operations: RepairOperation[]): void {
 		rename(entry, "oldText", "old", operation, operations);
 		rename(entry, "newText", "new", operation, operations);
 	}
-	renameEditFields(args, "root_alias");
-	if (!Object.hasOwn(args, "edits") && typeof args.old === "string" && typeof args.new === "string") {
-		args.edits = [{ old: args.old, new: args.new }];
-		delete args.old;
-		delete args.new;
-		operations.push("object_array_from_fields");
-	}
-	repairArrayField(args, "edits", operations);
-	if (Array.isArray(args.edits)) {
-		for (const entry of args.edits) if (isRecord(entry)) renameEditFields(entry, "nested_alias");
+	if (Object.hasOwn(args, "edits")) {
+		repairArrayField(args, "edits", operations);
+		if (Array.isArray(args.edits)) {
+			for (const entry of args.edits) if (isRecord(entry)) renameEditFields(entry, "nested_alias");
+		}
+	} else {
+		renameEditFields(args, "root_alias");
+		if (typeof args.old === "string" && typeof args.new === "string") {
+			args.edits = [{ old: args.old, new: args.new }];
+			delete args.old;
+			delete args.new;
+			operations.push("object_array_from_fields");
+		}
 	}
 	repairPath(args, "path", operations);
 }

@@ -20,7 +20,7 @@ test.beforeEach(async ({ workspace: { cwd } }) => {
 	await writeFile(path.join(cwd, "引用 空格.md"), "# 项目\n");
 });
 
-test("折叠父目录后不刷新隐藏后代，重新展开读取外部修改", async ({ gui: { page }, workspace: { cwd } }, info) => {
+test("刷新保持父目录折叠，重新展开后看到子目录的外部修改", async ({ gui: { page }, workspace: { cwd } }, info) => {
 	await mkdir(path.join(cwd, "src", "deep"));
 	await writeFile(path.join(cwd, "src", "deep", "first.ts"), "first\n");
 	const phone = info.project.name === "phone";
@@ -35,25 +35,13 @@ test("折叠父目录后不刷新隐藏后代，重新展开读取外部修改",
 	await tree.getByRole("treeitem", { name: "src/deep", exact: true }).click();
 	await expect(tree.getByRole("treeitem", { name: "src/deep/first.ts", exact: true })).toBeVisible();
 	await src.click();
-	await expect(src).toHaveAttribute("aria-expanded", "false");
-	const paths: unknown[] = [];
-	await page.route("**/api/query", async (route) => {
-		const body: unknown = route.request().postDataJSON().value;
-		if (typeof body === "object" && body !== null && "query" in body && body.query === "workspaceFiles" && "path" in body) paths.push(body.path);
-		await route.continue();
-	});
-	const response = page.waitForResponse((response) => {
-		if (!response.url().endsWith("/api/query")) return false;
-		const body: unknown = response.request().postDataJSON().value;
-		return typeof body === "object" && body !== null && "query" in body && body.query === "workspaceFiles";
-	});
+	await writeFile(path.join(cwd, "new.txt"), "new\n");
 	await navigation.getByRole("button", { name: "刷新文件", exact: true }).click();
-	await response;
-	expect(paths).toEqual([""]);
+	await expect(tree.getByRole("treeitem", { name: "new.txt", exact: true })).toBeVisible();
+	await expect(src).toHaveAttribute("aria-expanded", "false");
 	await writeFile(path.join(cwd, "src", "deep", "external.ts"), "external change\n");
 	await src.click();
 	await expect(tree.getByRole("treeitem", { name: "src/deep/external.ts", exact: true })).toBeVisible();
-	expect(paths).toContain("src/deep");
 });
 
 test("展开和折叠大目录后仍可键盘导航，重新展开可见文件", async ({ gui: { page }, workspace: { cwd } }, info) => {
@@ -70,15 +58,14 @@ test("展开和折叠大目录后仍可键盘导航，重新展开可见文件",
 	for (let attempt = 0; attempt < 2; attempt++) {
 		await src.press("ArrowRight");
 		await expect(src).toBeFocused();
-		await expect(tree.getByRole("treeitem", { name: "src/item-000.ts", exact: true })).toBeVisible();
-		expect(await tree.getByRole("treeitem").count()).toBeLessThan(80);
-		await src.press("ArrowDown");
 		const first = tree.getByRole("treeitem", { name: "src/item-000.ts", exact: true });
+		await expect(first).toBeVisible();
+		await src.press("ArrowDown");
 		await expect(first).toBeFocused();
 		await first.press("ArrowLeft");
 		await src.press("ArrowLeft");
 		await expect(src).toBeFocused();
-		await expect(tree.getByRole("treeitem", { name: "src/item-000.ts", exact: true })).toHaveCount(0);
+		await expect(first).toBeHidden();
 		await src.press("End");
 		const last = tree.getByRole("treeitem", { name: "引用 空格.md", exact: true });
 		await expect(last).toBeFocused();
@@ -114,6 +101,20 @@ test("折叠文件区后仍保留与展开时同位置的分割线", async ({ gu
 	await expectDivider("0px");
 });
 
+test("从宽屏缩至双栏，引用预览文件后返回草稿继续输入", async ({ gui: { page } }, info) => {
+	test.skip(info.project.name !== "desktop");
+	const editor = page.getByRole("textbox", { name: "消息", exact: true });
+	await editor.fill("检查 ");
+	await page.setViewportSize({ width: 980, height: 800 });
+	await expect(page.getByRole("button", { name: "展开会话信息" })).toBeVisible();
+	await page.getByRole("treeitem", { name: "引用 空格.md", exact: true }).click();
+	const preview = page.getByRole("complementary", { name: "会话信息" });
+	await preview.getByRole("button", { name: "引用文件", exact: true }).click();
+	await expect(editor).toHaveValue('检查 @"引用 空格.md" ');
+	await expect(editor).toBeFocused();
+	await expect(preview).toHaveCount(0);
+});
+
 test("浏览文件、读取 Git 差异并引用路径", async ({ gui: { page } }, info) => {
 	const phone = info.project.name === "phone";
 	const openFiles = async () => {
@@ -133,6 +134,7 @@ test("浏览文件、读取 Git 差异并引用路径", async ({ gui: { page } }
 	await preview.getByRole("radio", { name: "内容", exact: true }).click();
 	await expect(preview.getByLabel("文件内容", { exact: true })).toHaveText("export const answer = 42;\n");
 	await expect(preview.locator(".diff-code-delete")).toHaveCount(0);
+	if (phone) await preview.getByRole("button", { name: "收起会话信息" }).click();
 	await openFiles();
 	await navigation.getByRole("button", { name: "显示文件变更", exact: true }).click();
 	const changes = navigation.getByRole("list", { name: "工作区变更", exact: true });

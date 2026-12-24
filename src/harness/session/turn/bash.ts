@@ -4,16 +4,12 @@ import type { WorkspaceSession } from "../workspace-session.ts";
 export class SessionShell {
 	constructor(private session: WorkspaceSession) {}
 
-	private readonly bashAbortControllers = new Set<AbortController>();
 	private pendingBashMessages: BashExecutionMessage[] = [];
 
-	async executeBash(command: string, excludeFromContext: boolean): Promise<void> {
-		const abortController = new AbortController();
-		this.bashAbortControllers.add(abortController);
-
+	async executeBash(command: string, excludeFromContext: boolean, signal: AbortSignal): Promise<void> {
 		try {
 			this.session.emit({ type: "bash_execution_start", command });
-			const result = await this.session.tools.runUserBash(command, abortController.signal, delta => {
+			const result = await this.session.tools.runUserBash(command, signal, delta => {
 				this.session.emit({ type: "bash_execution_update", delta });
 			});
 
@@ -25,17 +21,8 @@ export class SessionShell {
 			this.session.sessionManager.appendMessage(message);
 			this.session.refreshContext();
 		} finally {
-			this.bashAbortControllers.delete(abortController);
 			this.session.emit({ type: "bash_execution_end" });
 		}
-	}
-
-	abortBash(): void {
-		for (const controller of this.bashAbortControllers) controller.abort();
-	}
-
-	get isBashRunning(): boolean {
-		return this.bashAbortControllers.size > 0;
 	}
 
 	flushPendingBashMessages(): void {

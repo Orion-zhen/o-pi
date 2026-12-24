@@ -21,7 +21,7 @@ function BranchSummary({ entryId, send }: { entryId: string; send: Send }) {
 	const [instructions, setInstructions] = useState("");
 	const [replace, setReplace] = useState(false);
 	const notifyError = useContext(NotificationErrorContext);
-	const customInstructions = instructions.trim();
+	const text = instructions.trim();
 	return <Popover open={open} onOpenChange={value => {
 		setOpen(value);
 		if (value) { setInstructions(""); setReplace(false); }
@@ -31,8 +31,8 @@ function BranchSummary({ entryId, send }: { entryId: string; send: Send }) {
 			<form className="grid gap-3 text-sm" onSubmit={event => {
 				event.preventDefault();
 				setOpen(false);
-				void send({ action: "navigate", entryId, summarize: true,
-					...(customInstructions && { customInstructions, replaceInstructions: replace }),
+				void send({ action: "navigate", entryId,
+					summary: text ? { kind: replace ? "replace" : "append", text } : { kind: "default" },
 				}).catch(notifyError);
 			}}>
 				<label className="grid gap-2">总结要求
@@ -41,7 +41,7 @@ function BranchSummary({ entryId, send }: { entryId: string; send: Send }) {
 				<label className="flex items-center gap-2"><Checkbox checked={replace} onCheckedChange={value => setReplace(value === true)} />替换默认总结指令</label>
 				<div className="flex flex-wrap justify-end gap-2">
 					<Button type="button" size="sm" variant="outline" onClick={() => setOpen(false)}>取消</Button>
-					<Button type="submit" size="sm" disabled={replace && !customInstructions}>{customInstructions ? "自定义总结后切换" : "总结后切换"}</Button>
+					<Button type="submit" size="sm" disabled={replace && !text}>{text ? "自定义总结后切换" : "总结后切换"}</Button>
 				</div>
 			</form>
 		</PopoverContent>
@@ -72,7 +72,7 @@ export function EntryActions({ entry, message, send, children }: { entry: Histor
 		<div className="entry-actions">
 			<IconButton label={clipboard.status === "error" ? "复制失败，重试" : clipboard.status === "copied" ? "已复制" : "复制"} size="icon-xs"
 				onClick={() => void clipboard.copy(messageText(message, "copy"))}><MorphIcon icon={clipboard.status === "copied" ? CheckIcon : Copy} spring="smooth" size="1em" /></IconButton>
-			<IconButton label="切换到此处" size="icon-xs" onClick={() => void send({ action: "navigate", entryId: entry.id, summarize: false }).catch(notifyError)}><ArrowRight /></IconButton>
+			<IconButton label="切换到此处" size="icon-xs" onClick={() => void send({ action: "navigate", entryId: entry.id, summary: { kind: "none" } }).catch(notifyError)}><ArrowRight /></IconButton>
 			<BranchSummary entryId={entry.id} send={send} />
 			<IconButton label="创建分支" size="icon-xs" onClick={() => void send({ action: "fork", entryId: entry.id }).catch(notifyError)}><GitBranch /></IconButton>
 			<IconButton label="编辑标签" size="icon-xs" onClick={() => reset(() => setLabel(entry.label ?? ""))}><Tag /></IconButton>

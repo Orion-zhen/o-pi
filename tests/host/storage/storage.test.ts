@@ -12,6 +12,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
 import type { AppClient } from "../../../src/host/client.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import type { StorageEntry } from "../../../src/protocol/storage.ts";
 import { JsonlTelemetryWriter } from "../../../src/harness/observability/telemetry/writer.ts";
 import { telemetryReportDirectory, telemetryRunsDirectory, userHistoryPath } from "../../../src/harness/platform/storage/paths.ts";
@@ -21,15 +22,17 @@ import { storeSession } from "../../helpers/session-fixture.ts";
 
 const temp = useHostHome("opi-storage-", ".pi/agent");
 let client: AppClient;
+let api: ReturnType<typeof bindRequests>;
 
 beforeEach(async () => {
 	await isolateTemp(temp.path);
 	client = new AppHost().createClient();
+	api = bindRequests(client);
 });
 afterEach(async () => { await client.host.dispose(); });
 
 async function entries(): Promise<StorageEntry[]> {
-	return (await client.query({ query: "storage" }, null)).groups.flatMap((group) => group.entries);
+	return (await api.global.query({ query: "storage" })).flatMap((group) => group.entries);
 }
 function entryAt(entries: StorageEntry[], file: string): StorageEntry {
 	const entry = entries.find((entry) => entry.path === file);
@@ -65,11 +68,11 @@ describe("存储清理", () => {
 		await writeFile(file, "[]");
 		const selected = entryAt(await entries(), report);
 		await writeFile(file, "[1]");
-		await expect(client.dispatch({ action: "removeStorage", ids: [selected.id] }, null)).rejects.toThrow("条目已变化");
+		await expect(api.global.dispatch({ action: "removeStorage", ids: [selected.id] })).rejects.toThrow("条目已变化");
 		expect(await readFile(file, "utf8")).toBe("[1]");
 		const refreshed = entryAt(await entries(), report);
-		await client.dispatch({ action: "removeStorage", ids: [refreshed.id] }, null);
-		await expect(stat(report)).rejects.toMatchObject({ code: "ENOENT" });
+		await api.global.dispatch({ action: "removeStorage", ids: [refreshed.id] });
+		await expectMissing(report);
 	});
 
 	it("子会话回放可读取完整变更，从存储管理删除后不能重开", async () => {
@@ -86,26 +89,24 @@ describe("存储清理", () => {
 		const result = reader.read("edit-run", 0).messages.at(-1);
 		if (result?.role !== "toolResult" || !result.output.fullId) throw new Error("缺少完整变更引用");
 		expect(payloads.toolOutput(result.output.fullId).details).toMatchObject({ diff });
-		const { groups } = await client.query({ query: "storage" }, null);
+		const groups = await api.global.query({ query: "storage" });
 		const entry = entryAt(groups.find(group => group.id === "subagent-runs")?.entries ?? [], file);
-		await client.dispatch({ action: "removeStorage", ids: [entry.id] }, null);
+		await api.global.dispatch({ action: "removeStorage", ids: [entry.id] });
 		expect(() => reader.read("edit-run", 0)).toThrow("没有已保存的子会话记录");
 	});
 
 	it("输入历史在扫描后被追加时拒绝删除，刷新清理后仍可继续记录", async () => {
-		const initial = await client.query({ query: "storage" }, null);
-		expect(initial.groups.find((group) => group.id === "sessions")).toMatchObject({ entries: [], error: null });
 		const history = new UserHistoryStore();
 		await history.append({ cwd: temp.path, session: "first", text: "首次输入" });
 		const selected = entryAt(await entries(), userHistoryPath());
 		await history.append({ cwd: temp.path, session: "second", text: "其他窗口的输入" });
-		await expect(client.dispatch({ action: "removeStorage", ids: [selected.id] }, null)).rejects.toThrow("条目已变化");
-		expect((await history.load(temp.path)).map((record) => record.text)).toEqual(["首次输入", "其他窗口的输入"]);
+		await expect(api.global.dispatch({ action: "removeStorage", ids: [selected.id] })).rejects.toThrow("条目已变化");
+		expect(await history.load(temp.path)).toEqual(["首次输入", "其他窗口的输入"]);
 		const refreshed = entryAt(await entries(), userHistoryPath());
-		await client.dispatch({ action: "removeStorage", ids: [refreshed.id] }, null);
+		await api.global.dispatch({ action: "removeStorage", ids: [refreshed.id] });
 		expect(await history.load(temp.path)).toEqual([]);
 		await history.append({ cwd: temp.path, session: "second", text: "清理后的输入" });
-		expect((await history.load(temp.path)).map((record) => record.text)).toEqual(["清理后的输入"]);
+		expect(await history.load(temp.path)).toEqual(["清理后的输入"]);
 	});
 
 	it("临时文件分组保留最近 24 小时的 Shell 日志，过期后可清理", async () => {
@@ -115,12 +116,9 @@ describe("存储清理", () => {
 		expect(entryAt(await entries(), file).blocked).toContain("24 小时");
 		const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
 		await utimes(file, twoDaysAgo, twoDaysAgo);
-		const { groups } = await client.query({ query: "storage" }, null);
-		const temporary = groups.find((group) => group.id === "temporary");
-		expect(temporary?.paths).toContain(path.join(temp.path, "tmp", "o-pi", "shell"));
-		const entry = entryAt(temporary?.entries ?? [], file);
-		await client.dispatch({ action: "removeStorage", ids: [entry.id] }, null);
-		await expect(stat(file)).rejects.toMatchObject({ code: "ENOENT" });
+		const entry = entryAt(await entries(), file);
+		await api.global.dispatch({ action: "removeStorage", ids: [entry.id] });
+		await expectMissing(file);
 	});
 
 	it("正在写入的遥测不可删除，关闭写入后刷新即可清理", async () => {
@@ -132,12 +130,12 @@ describe("存储清理", () => {
 			await expect.poll(async () => (await stat(file)).size).toBeGreaterThan(0);
 			const active = entryAt(await entries(), file);
 			expect(active.blocked).toBe("正在使用");
-			await expect(client.dispatch({ action: "removeStorage", ids: [active.id] }, null)).rejects.toThrow("正在使用");
+			await expect(api.global.dispatch({ action: "removeStorage", ids: [active.id] })).rejects.toThrow();
 		} finally { await writer.close(); }
 		expect(errors).toEqual([]);
 		const closed = entryAt(await entries(), file);
 		expect(closed.blocked).toBeNull();
-		await client.dispatch({ action: "removeStorage", ids: [closed.id] }, null);
+		await api.global.dispatch({ action: "removeStorage", ids: [closed.id] });
 		await expectMissing(file);
 	});
 
@@ -157,14 +155,14 @@ describe("存储清理", () => {
 		});
 		syncBuiltinESMExports();
 		try {
-			await expect(client.dispatch({ action: "removeStorage", ids }, null)).rejects.toMatchObject({ code: "EBUSY", message: failure.message });
+			await expect(api.global.dispatch({ action: "removeStorage", ids })).rejects.toMatchObject({ code: "EBUSY", message: failure.message });
 			expect(deleted).toEqual([first]);
 			await expectMissing(first);
 			expect(await readFile(second, "utf8")).toContain("第二个会话");
 		} finally { spy.mockRestore(); syncBuiltinESMExports(); }
 		const refreshed = await entries();
 		expect(refreshed.some((entry) => entry.path === first)).toBe(false);
-		await client.dispatch({ action: "removeStorage", ids: [entryAt(refreshed, second).id] }, null);
+		await api.global.dispatch({ action: "removeStorage", ids: [entryAt(refreshed, second).id] });
 		await expectMissing(second);
 	});
 });

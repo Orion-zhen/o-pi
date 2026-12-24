@@ -1,10 +1,19 @@
 import { useEffect, useState } from "react";
 import { browserNotificationPermission, NOTIFICATION_PERMISSION_CHANGED, requestNotificationPermission } from "@/connection/notifications.ts";
 import { Button } from "@/ui/button.tsx";
+import { androidRequest } from "@/connection/android.ts";
 import { Feedback } from "@/ui/feedback.tsx";
 import { SettingsSection } from "@/forms/settings-controls.tsx";
 
 export function NotificationSettings() {
+	const bridge = window.opiAndroid;
+	if (bridge) return <SettingsSection title="通知权限">
+		<Button onClick={() => androidRequest(bridge, { kind: "notifications" })}>系统通知设置</Button>
+	</SettingsSection>;
+	return <BrowserNotifications />;
+}
+
+function BrowserNotifications() {
 	const [permission, setPermission] = useState(browserNotificationPermission);
 	const [error, setError] = useState("");
 	useEffect(() => {

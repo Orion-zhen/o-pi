@@ -18,7 +18,7 @@ export function WorkspacePicker({ gui, close, compact = false }: { gui: Workspac
 	const [mode, setMode] = useState<WorkspaceSelectionMode>("closed");
 	const cwd = gui.cwd;
 	const remote = isRemoteLocation(cwd);
-	const label = workspaceLabel(cwd) || "选择工作区";
+	const label = (cwd && cwd === gui.workspaceRoot && gui.directoryPicker?.rootLabel) || workspaceLabel(cwd) || "选择工作区";
 	const elsewhere = gui.activity.filter((item) => item.cwd !== cwd);
 	const elsewhereWaiting = elsewhere.some((item) => item.state === "waiting");
 	const approvalIcon = compact && elsewhereWaiting;

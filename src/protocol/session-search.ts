@@ -1,8 +1,4 @@
-export interface SearchExcerpt {
-	text: string;
-	/** 原文 UTF-16 半开区间，可直接用于 slice。 */
-	ranges: [[number, number], ...[number, number][]];
-}
+import type { SearchExcerpt } from "../harness/session/history/match-search-terms.ts";
 
 export interface SessionSearchHit {
 	path: string;

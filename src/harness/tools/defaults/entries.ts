@@ -1,9 +1,3 @@
-/** 与 SDK 一致，缺失的列表和显式空列表含义不同。 */
-export function toolEntries(value: unknown): string[] | undefined {
-	if (value == null) return undefined;
-	return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-}
-
 export function manualToolNames(tools: readonly string[]): string[] {
 	return [...new Set(tools)].filter(name => name !== "tool_search");
 }

@@ -1,5 +1,11 @@
 import { expect, type Page } from "@playwright/test";
 
+export async function openComposerTools(page: Page) {
+	await expect(page.getByRole("button", { name: "附件", exact: true })).toBeVisible();
+	const more = page.getByRole("button", { name: "更多消息工具", exact: true });
+	if (await more.isVisible() && await more.getAttribute("aria-expanded") !== "true") await more.click();
+}
+
 export async function exerciseSuggestions(page: Page) {
 	const editor = page.getByRole("textbox", { name: "消息", exact: true });
 	const card = page.locator(".composer-card");
@@ -46,9 +52,12 @@ export async function exerciseComposerRunning(page: Page) {
 	await expect(tool).toContainText("执行中");
 	await editor.fill("引导消息");
 	await send.click();
+	await openComposerTools(page);
 	await page.getByRole("button", { name: /^当前：Steering/ }).click();
 	await editor.fill("跟进消息");
 	await send.click();
+	const disclosure = page.getByRole("button", { name: /^待发送消息/ });
+	if (await disclosure.getAttribute("aria-expanded") === "false") await disclosure.click();
 	const queue = page.getByRole("list", { name: "待发送消息", exact: true });
 	await expect(queue.locator(".queue-message")).toHaveText(["引导消息", "跟进消息"]);
 	await expect(queue.locator(".queue-kind")).toHaveText(["引导", "跟进"]);

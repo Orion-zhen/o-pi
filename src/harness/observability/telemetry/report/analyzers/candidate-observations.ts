@@ -64,13 +64,12 @@ export interface CandidateObservationSet {
 	producer_observations: ProducerObservation[];
 	attributions: CandidateAttribution[];
 	observations: CandidateObservation[];
-	region_observations: CandidateObservation[];
 }
 
 function observationSet(producers: ProducerObservation[], attributions: CandidateAttribution[]): CandidateObservationSet {
 	return {
 		producers: producers.map(item => item.producer), producer_observations: producers, attributions,
-		observations: producers.flatMap(item => item.files), region_observations: producers.flatMap(item => item.regions),
+		observations: producers.flatMap(item => item.files),
 	};
 }
 
@@ -78,18 +77,18 @@ export function filterObservations(set: CandidateObservationSet, accepts: (produ
 	return observationSet(set.producer_observations.filter(item => accepts(item.producer)), set.attributions.filter(item => accepts(item.producer)));
 }
 
-export function collectCandidateObservations(runs: readonly RunCalls[]): CandidateObservationSet {
+export function collectCandidateObservations(runs: readonly RunCalls[], mode: "live" | "offline"): CandidateObservationSet {
 	const producers: ProducerObservation[] = [];
 	const attributions: CandidateAttribution[] = [];
 	for (const { calls: chain, cwd } of runs) {
-		const items = buildProducers(chain, cwd);
+		const items = buildProducers(chain, cwd, mode === "offline");
 		producers.push(...items);
 		attributions.push(...attributeConsumers(chain, items, cwd));
 	}
 	return observationSet(producers, attributions);
 }
 
-function buildProducers(calls: readonly CallRecord[], cwd: string): ProducerObservation[] {
+function buildProducers(calls: readonly CallRecord[], cwd: string, detailed: boolean): ProducerObservation[] {
 	const result: ProducerObservation[] = [];
 	const priorFiles = new Set<string>();
 	const searches = nextOutsideBatch(calls, isSearch);
@@ -97,9 +96,9 @@ function buildProducers(calls: readonly CallRecord[], cwd: string): ProducerObse
 	for (const [index, producer] of calls.entries()) {
 		if (producer.candidates?.length) result.push({
 			producer, chain_index: index, next_search_index: searches[index], first_consumer_index: consumers[index],
-			...normalizeCandidates(producer, producer.candidates, cwd, priorFiles),
+			...normalizeCandidates(producer, producer.candidates, cwd, priorFiles, detailed),
 		});
-		if (producer.status === "success" && PRIOR_ACCESS_TOOLS.has(producer.tool)) {
+		if (detailed && producer.status === "success" && PRIOR_ACCESS_TOOLS.has(producer.tool)) {
 			for (const target of producer.targets ?? []) priorFiles.add(resourceKey(target, cwd));
 		}
 	}
@@ -114,14 +113,14 @@ function mergeSources(candidate: Candidate, sources: string[]): void {
 	candidate.sources = [...new Set([...candidate.sources, ...sources])].sort();
 }
 
-function normalizeCandidates(producer: CallRecord, candidates: Candidate[], cwd: string, priorFiles: ReadonlySet<string>) {
+function normalizeCandidates(producer: CallRecord, candidates: Candidate[], cwd: string, priorFiles: ReadonlySet<string>, detailed: boolean) {
 	const files = new Map<string, CandidateFact["file"]>();
 	const facts = new Map<string, CandidateFact>();
 	// 排名最靠前的候选决定分组及排序事实。重复曝光只合并来源。
 	for (const item of [...candidates].sort((a, b) => a.rank - b.rank)) {
 		const fileKey = resourceKey(item, cwd);
 		const factKey = `${fileKey}\0${item.start_line ?? ""}\0${item.end_line ?? ""}`;
-		const novel = !priorFiles.has(fileKey);
+		const novel = detailed && !priorFiles.has(fileKey);
 		let file = files.get(fileKey);
 		if (!file) {
 			const { start_line, end_line, ...base } = item;
@@ -132,12 +131,14 @@ function normalizeCandidates(producer: CallRecord, candidates: Candidate[], cwd:
 		mergeSources(file.candidate, item.sources);
 		const existing = facts.get(factKey);
 		if (existing) {
-			mergeSources(existing.candidate, item.sources);
+			if (detailed) mergeSources(existing.candidate, item.sources);
 			continue;
 		}
-		const candidate = { ...item, file_key: fileKey, fact_key: factKey, novel, sources: [...new Set(item.sources)].sort() };
+		// 实时归因也要比较行范围，但只有离线报告统计区域曝光和采用。
+		const candidate = { ...item, file_key: fileKey, fact_key: factKey, novel };
 		const fact: CandidateFact = { candidate, file };
-		if (hasRange(item)) {
+		if (detailed && hasRange(item)) {
+			candidate.sources = [...new Set(item.sources)].sort();
 			fact.region = observation(producer, candidate);
 			file.hasRegions = true;
 		}
@@ -146,7 +147,7 @@ function normalizeCandidates(producer: CallRecord, candidates: Candidate[], cwd:
 	const byRank = (a: { candidate: NormalizedCandidate }, b: { candidate: NormalizedCandidate }) =>
 		a.candidate.rank - b.candidate.rank || a.candidate.fact_key.localeCompare(b.candidate.fact_key, "en");
 	const ordered = [...facts.values()].sort(byRank);
-	return { files: [...files.values()].sort(byRank), facts: ordered, regions: ordered.flatMap(fact => fact.region ?? []) };
+	return { files: [...files.values()].sort(byRank), facts: ordered, regions: detailed ? ordered.flatMap(fact => fact.region ?? []) : [] };
 }
 
 interface Exposure { producer: ProducerObservation; fact: CandidateFact }

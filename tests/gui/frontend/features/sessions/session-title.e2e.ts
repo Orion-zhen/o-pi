@@ -16,7 +16,9 @@ test("生成期间立即显示首条消息摘要，保留加载和完成动画",
 	try {
 		channel.accept({ type: "activity", value: [activity] });
 		await page.clock.runFor(1280);
-		const title = page.locator(".sidebar .history-session .session-title-text");
+		const menu = page.getByRole("button", { name: "菜单", exact: true });
+		if (await menu.isVisible()) await menu.click();
+		const title = page.locator(".history-session .session-title-text");
 		const display = title.locator(".session-title-display");
 		await expect(display).toHaveText("新会话");
 
@@ -25,14 +27,14 @@ test("生成期间立即显示首条消息摘要，保留加载和完成动画",
 		await page.clock.runFor(32);
 		await expect(display).toHaveText(summary);
 		await expect(title).toHaveAttribute("aria-busy", "true");
-		await expect(title).toHaveClass(/animate-pulse/);
+		await expect(title).not.toHaveCSS("animation-name", "none");
 
 		const generated = "工作区检查";
 		channel.accept({ type: "activity", value: [{ ...activity, title: generated, titleGeneration: "complete" }] });
 		channel.accept({ type: "sessions", value: [{ path: file, cwd: activity.cwd, title: generated, modified: activity.modified }] });
 		await page.clock.runFor(32);
 		await expect(title).toHaveAttribute("aria-busy", "false");
-		await expect(title).not.toHaveClass(/animate-pulse/);
+		await expect(title).toHaveCSS("animation-name", "none");
 		await expect(display).not.toHaveText(generated);
 		await page.clock.runFor(1000);
 		await expect(display).toHaveText(generated);

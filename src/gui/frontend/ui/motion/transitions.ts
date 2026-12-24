@@ -49,7 +49,7 @@ export const focusMotion = { enter: fade.transition, move: dismiss, leave: dismi
 
 const unfold = { ...feedback, delay: motionDuration[1] };
 const retreat = { ...fade.transition, delay: motionDuration[1] };
-const droplet = { opacity: 0, y: -40, "--toast-fold": 1 };
+const droplet = { opacity: 0, y: "-2.5rem", "--toast-fold": 1 };
 export const toastDrop = {
 	initial: droplet,
 	animate: { "--toast-fold": 0 },

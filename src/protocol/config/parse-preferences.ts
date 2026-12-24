@@ -12,7 +12,7 @@ export function parseGuiConfig({ path, defaults }: Pick<GuiConfigDocument, "path
 	const first = syntaxErrors[0];
 	if (first) return { ...document, state: "error", message: `gui.jsonc: ${first.error} (offset ${first.offset})` };
 	if (!value) return { ...document, state: "error", message: "gui.jsonc: /: must be object" };
-	if (schemaErrors.length) return { ...document, state: "error", message: `gui.jsonc: ${schemaErrors.map((issue) => `${issue.path || "/"}: ${issue.message}`).join("\n")}` };
+	if (schemaErrors.length) return { ...document, state: "error", message: `gui.jsonc: ${schemaErrors.map((issue) => `${issue.path}: ${issue.message}`).join("\n")}` };
 	const { $schema: _schema, ...merged } = mergeConfigValues(defaults, value) as GuiPreferences & { $schema?: string };
 	return { ...document, state: "ready", value: merged };
 }

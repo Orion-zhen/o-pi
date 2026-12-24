@@ -1,13 +1,15 @@
 import {
-	agentDir, askBeforeWrite, cwd, dispatch, events, host, newSession, openSession, query, reload, replies, send, snapshot,
+	agentDir, api, askBeforeWrite, cwd, dispatch, events, host, newSession, openSession, query, reload, replies, send, snapshot,
 	store, toggle,
 } from "../app-fixture.ts";
 import { readDialogs, readSnapshot, replayEvents } from "../read-snapshot.ts";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import * as filesystem from "../../../src/harness/workspace/filesystem/platform/node/native-filesystem.ts";
 import * as shellExecution from "../../../src/harness/tools/shell/execute.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent } from "../current-session.ts";
 import { recordEvents, singleDialog, expectMissing } from "../fixtures.ts";
@@ -19,7 +21,7 @@ function replaceSudo(command: string) {
 
 function setIdleLimit(idle_limit: number) {
 	const content = JSON.stringify({ session_cache: { idle_limit, idle_seconds: 0.025 } });
-	return host.dispatch({ action: "saveGuiConfig", original: null, content }, null);
+	return api.global.dispatch({ action: "saveGuiConfig", original: null, content });
 }
 
 describe("多会话执行与客户端隔离", () => {
@@ -65,7 +67,7 @@ describe("多会话执行与客户端隔离", () => {
 			const slot = other.selected;
 			if (!slot || slot === host.selected) throw new Error("缺少第二个活动会话");
 			await writeFile(config, '{"enabled":true}');
-			await other.dispatch({ action: "deleteSession", path: slot.file }, null);
+			await bindRequests(other).global.dispatch({ action: "deleteSession", path: slot.file });
 			expect(await status()).toContain("LSP disabled");
 			await send("/lsp reload");
 			expect(await status()).toContain("LSP enabled");
@@ -101,14 +103,14 @@ describe("多会话执行与客户端隔离", () => {
 			expect(JSON.stringify(readSnapshot(second).messages)).toContain("independent-B");
 			expect(JSON.stringify(snapshot().messages)).not.toContain("independent-B");
 			expect(readDialogs(host)[0]?.id).toBe(approval.id);
-			await second.dispatch({ action: "openSession", id: original }, null);
+			await bindRequests(second).global.dispatch({ action: "openSession", id: original });
 			expect(readDialogs(second)[0]?.id).toBe(approval.id);
 			await dispatchCurrent(second, { action: "dialog", id: approval.id, value: "Allow once" });
 			await task;
 			await expect(dispatch({ action: "dialog", id: approval.id, value: "Allow once" })).rejects.toThrow();
 			await expect.poll(() => otherEvents.findLast(event => event.type === "activity")?.value.find((item) => item.sessionId === original))
 				.toMatchObject({ state: "idle", completedAt: expect.any(Number) });
-		} finally { await host.dispatch({ action: "abort" }, original); await task; second.close(); }
+		} finally { await api.session(original).dispatch({ action: "abort" }); await task; second.close(); }
 	});
 
 	it.skipIf(process.platform !== "darwin" && process.platform !== "linux")("sudo 密码只交给审批连接，关闭连接会取消重试", async () => {
@@ -153,22 +155,23 @@ describe("多会话执行与客户端隔离", () => {
 
 	it("停止 B 不取消后台 A，停止后旧审批不能恢复任务", async () => {
 		await askBeforeWrite();
-		const a = snapshot().sessionId;
+		const id = snapshot().sessionId;
+		const a = api.session(id);
 		const first = send("等待批准的 A");
 		const approval = await singleDialog(host);
 		await newSession();
-		const b = snapshot().sessionId;
+		const b = api.session(snapshot().sessionId);
 		const second = send("!printf running-B; sleep 30");
 		try {
 			await expect.poll(() => snapshot().bashOutput).toContain("running-B");
-			await host.dispatch({ action: "abort" }, b);
+			await b.dispatch({ action: "abort" });
 			await second;
-			await host.dispatch({ action: "openSession", id: a }, null);
+			await api.global.dispatch({ action: "openSession", id });
 			expect(readDialogs(host)[0]?.id).toBe(approval.id);
-			await host.dispatch({ action: "abort" }, a);
+			await a.dispatch({ action: "abort" });
 			await first;
-			await expect(host.dispatch({ action: "dialog", id: approval.id, value: "Allow once" }, a)).rejects.toThrow();
-		} finally { await host.dispatch({ action: "abort" }, a); await host.dispatch({ action: "abort" }, b); await Promise.all([first, second]); }
+			await expect(a.dispatch({ action: "dialog", id: approval.id, value: "Allow once" })).rejects.toThrow();
+		} finally { await a.dispatch({ action: "abort" }); await b.dispatch({ action: "abort" }); await Promise.all([first, second]); }
 	});
 
 	it("并发打开同一历史共享标题，界面命令不广播到其他页面", async () => {
@@ -176,7 +179,7 @@ describe("多会话执行与客户端隔离", () => {
 		const second = host.host.createClient();
 		const otherEvents = recordEvents(second);
 		try {
-			await Promise.all([openSession(file), second.dispatch({ action: "openSession", path: file }, null)]);
+			await Promise.all([openSession(file), bindRequests(second).global.dispatch({ action: "openSession", path: file })]);
 			await dispatch({ action: "rename", name: "共享标题" });
 			expect(readSnapshot(second).name).toBe("共享标题");
 			const text = await query({ query: "systemPrompt" });
@@ -195,26 +198,25 @@ describe("多会话执行与客户端隔离", () => {
 		const selected = events.slice(start).flatMap(event => event.type === "selected" && event.session ? [event.session.path] : []);
 		expect(selected).toEqual([b]);
 		expect(snapshot().name).toBe("B");
+		SessionManager.open(a).appendSessionInfo("A-new");
+		await openSession(a);
+		expect(snapshot().name).toBe("A-new");
 	});
 
 	it("新建尚未完成时打开历史，不再创建空白会话或顶替目标", async () => {
 		const file = await store();
-		await Promise.all([
-			newSession(),
-			openSession(file),
-		]);
-		expect(host.selected?.file).toBe(file);
-		expect(host.host.sessions.size).toBe(2);
+		const start = events.length;
+		await Promise.all([newSession(), openSession(file)]);
+		expect(events.slice(start).filter(event => event.type === "selected")).toMatchObject([{ session: { path: file } }]);
 	});
 
 	it("创建分支只给发起页面回填原文，另一页面继续查看父会话", async () => {
 		await send("父会话");
 		const initial = snapshot();
-		const user = initial.entries.find((entry) => entry.type === "message" && entry.messages[0]?.role === "user");
+		const user = initial.entries.find((entry) => entry.messages[0]?.role === "user");
 		if (!user) throw new Error("缺少分支起点");
 		const second = host.host.createClient(initial.sessionId);
 		try {
-			await second.dispatch({ action: "openSession", id: initial.sessionId }, null);
 			const start = events.length;
 			const other = recordEvents(second);
 			await dispatch({ action: "fork", entryId: user.id });
@@ -245,7 +247,7 @@ describe("多会话执行与客户端隔离", () => {
 		await newSession();
 		const current = snapshot().sessionId;
 		await rm(original.file);
-		await expect(host.dispatch({ action: "openSession", id: original.id }, null)).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(api.global.dispatch({ action: "openSession", id: original.id })).rejects.toMatchObject({ code: "ENOENT" });
 		expect(snapshot().sessionId).toBe(current);
 		await expectMissing(original.file);
 	});
@@ -256,7 +258,7 @@ describe("多会话执行与客户端隔离", () => {
 		const code = 'await Promise.allSettled(["one", "two"].map(path => tools.write({ path, content: "x" })))';
 		replies.firstTool = { tool: "codemode", args: { code } };
 		const telemetry = () => replayEvents(host).find(event => event.type === "telemetry")?.value;
-		await host.dispatch({ action: "observe", visible: true, report: "telemetry" }, null);
+		await api.global.dispatch({ action: "observe", visible: true, report: "telemetry" });
 		const task = send("写入两个文件");
 		try {
 			await expect.poll(() => readDialogs(host)[0], { timeout: 5000 }).toMatchObject({ kind: "toolApproval", approval: { tool: "write" } });
@@ -266,22 +268,11 @@ describe("多会话执行与客户端隔离", () => {
 			await dispatch({ action: "dialog", id: first.id, value: "Deny" });
 			const expected = { pending_calls: 2, report: { tools: [{ tool: "write", calls: 1 }] } };
 			await expect.poll(telemetry).toMatchObject(expected);
-			await host.dispatch({ action: "observe", visible: false }, null);
+			await api.global.dispatch({ action: "observe", visible: false });
 			expect(telemetry()).toBeUndefined();
-			await host.dispatch({ action: "observe", visible: true, report: "telemetry" }, null);
+			await api.global.dispatch({ action: "observe", visible: true, report: "telemetry" });
 			await expect.poll(telemetry).toMatchObject(expected);
 		} finally { await dispatch({ action: "abort" }); await task; }
-	});
-
-	it("缩短缓存时长后隐藏页面释放会话，恢复观察时仍有原会话和历史", async () => {
-		await send("保存历史");
-		const before = snapshot();
-		await host.dispatch({ action: "observe", visible: false }, null);
-		await setIdleLimit(0);
-		await expect.poll(() => replayEvents(host).findLast(event => event.type === "snapshot")?.value).toBeNull();
-		await host.dispatch({ action: "observe", visible: true }, null);
-		expect(snapshot().sessionId).toBe(before.sessionId);
-		expect(snapshot().messages).toEqual(before.messages);
 	});
 
 	it("缓存只保留最近一个空闲会话，较早的历史可从存储面板清理", async () => {
@@ -293,33 +284,37 @@ describe("多会话执行与客户端隔离", () => {
 		await newSession();
 		await setIdleLimit(1);
 		await expect.poll(async () => {
-			const storage = await host.query({ query: "storage" }, null);
-			const sessions = storage.groups.find(group => group.id === "sessions")?.entries;
+			const groups = await api.global.query({ query: "storage" });
+			const sessions = groups.find(group => group.id === "sessions")?.entries;
 			return [first, second].map(path => sessions?.find(entry => entry.path === path)?.blocked);
 		}).toEqual([null, expect.stringContaining("会话已打开")]);
 	});
 
-	it("空闲会话释放后仍保留会话授权，后台等待的审批仍能响应", async () => {
+	it("切回后台审批并授权，空闲回收后仍保留历史、模型范围和授权", async () => {
 		await askBeforeWrite();
-		await setIdleLimit(0);
 		const id = snapshot().sessionId;
 		const task = send("首次写入");
 		try {
 			const approval = await singleDialog(host);
 			await newSession();
 			await send("!echo 后台审批不阻塞新会话");
-			await host.dispatch({ action: "openSession", id }, null);
+			await api.global.dispatch({ action: "openSession", id });
 			expect(readDialogs(host)[0]?.id).toBe(approval.id);
 			await dispatch({ action: "dialog", id: approval.id, value: "Allow for session" });
 			await task;
 			await dispatch({ action: "scopeModels", models: ["gui-fixture/second"] });
-			await host.dispatch({ action: "observe", visible: false }, null);
+			const before = snapshot();
+			await api.global.dispatch({ action: "observe", visible: false });
+			await setIdleLimit(0);
 			await expect.poll(() => replayEvents(host).findLast(event => event.type === "snapshot")?.value).toBeNull();
-			await host.dispatch({ action: "observe", visible: true }, null);
-			expect(snapshot().scopedModels).toEqual(["gui-fixture/second"]);
+			await api.global.dispatch({ action: "observe", visible: true });
+			const restored = snapshot();
+			expect(restored.sessionId).toBe(id);
+			expect(restored.messages).toEqual(before.messages);
+			expect(restored.scopedModels).toEqual(["gui-fixture/second"]);
 			await rm(path.join(cwd, "output.txt"));
 			await send("相同路径再次写入");
 			expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("GUI SDK result\n");
-		} finally { await host.dispatch({ action: "abort" }, id); await task; }
+		} finally { await api.session(id).dispatch({ action: "abort" }); await task; }
 	});
 });

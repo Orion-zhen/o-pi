@@ -3,14 +3,12 @@ import { stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-export function resolveOPetEndpoint(): string {
-	return process.env.O_PET_ENDPOINT || defaultOPetEndpoint();
-}
-
-function defaultOPetEndpoint(): string {
+export function resolveOPetEndpoint(): string | undefined {
+	const endpoint = process.env.O_PET_ENDPOINT;
+	if (endpoint) return endpoint;
 	if (process.platform === "win32") {
 		const { USERNAME, USERPROFILE } = process.env;
-		if (!USERNAME || !USERPROFILE) throw new Error("o-pet requires USERNAME and USERPROFILE on Windows.");
+		if (!USERNAME || !USERPROFILE) return undefined;
 		const identity = createHash("sha256")
 			.update(`${USERNAME}\0${USERPROFILE}`)
 			.digest("hex")
@@ -19,15 +17,12 @@ function defaultOPetEndpoint(): string {
 	}
 	if (process.platform === "linux") {
 		const runtimeDirectory = process.env.XDG_RUNTIME_DIR;
-		if (!runtimeDirectory) {
-			throw new Error("o-pet requires XDG_RUNTIME_DIR on Linux.");
-		}
-		return path.join(runtimeDirectory, "o-pet.sock");
+		return runtimeDirectory ? path.join(runtimeDirectory, "o-pet.sock") : undefined;
 	}
 	if (process.platform === "darwin") {
 		return path.join(os.tmpdir(), `o-pet-${unixUserId()}`, "o-pet.sock");
 	}
-	throw new Error(`o-pet does not support ${process.platform}.`);
+	return undefined;
 }
 
 export async function checkOPetEndpointDirectory(endpoint: string): Promise<void> {

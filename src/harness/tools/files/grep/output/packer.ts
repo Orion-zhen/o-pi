@@ -1,6 +1,7 @@
 import type { CodeAnalysisCoverage, CodeStructureIssue } from "../../../../workspace/code-index/types.ts";
 import { SearchScopeCounts } from "../../shared/search-navigation.ts";
 import type { RankedRegion } from "../candidates.ts";
+import { verifiedDisplayLines } from "./display.ts";
 import { selectNavigation } from "./navigation.ts";
 import {
 	GREP_RANKING_ALGORITHM,
@@ -8,7 +9,6 @@ import {
 	selectRankedRegions,
 } from "../ranking/score.ts";
 import type {
-	GrepDisplayLine,
 	GrepRankingDiagnostics,
 	GrepRegion,
 	GrepRegionRanking,
@@ -61,7 +61,7 @@ export function packGrepResults(input: GrepPackInput): GrepSuccess {
 
 function publicRegion(candidate: RankedRegion, displayLimit: number, navigation: boolean): GrepRegion {
 	const displayLines = candidate.queryMatch === "verified"
-		? representativeLines(candidate.displayLines, displayLimit)
+		? verifiedDisplayLines(candidate, displayLimit)
 		: candidate.displayLines.slice(0, displayLimit);
 	const roles = [
 		candidate.symbolRole === "enclosing" ? "occurrence" : candidate.symbolRole,
@@ -81,22 +81,11 @@ function publicRegion(candidate: RankedRegion, displayLimit: number, navigation:
 		...(roles.length === 0 ? {} : { roles }),
 		matched_by: [...candidate.matchedBy],
 		sources: candidate.evidence === undefined ? [] : [candidate.evidence.source],
-		...(displayLines.length === 0 ? {} : { display_lines: displayLines.map((line) => ({ ...line })) }),
+		...(displayLines.length === 0 ? {} : { display_lines: displayLines }),
 	};
 	return candidate.queryMatch === "verified"
 		? { ...region, query_match: "verified", match_lines: [...candidate.matchLines] }
-		: { ...region, query_match: "semantic", ...(candidate.matchLines.length > 0 && { match_lines: [...candidate.matchLines] }) };
-}
-
-function representativeLines(lines: readonly GrepDisplayLine[], limit: number): GrepDisplayLine[] {
-	if (lines.length <= limit) return [...lines];
-	if (limit <= 1) return lines.slice(0, 1);
-	const selected = new Map<number, GrepDisplayLine>();
-	for (let index = 0; index < limit; index += 1) {
-		const line = lines[Math.round(index * (lines.length - 1) / (limit - 1))];
-		if (line !== undefined) selected.set(line.line, line);
-	}
-	return [...selected.values()].sort((left, right) => left.line - right.line);
+		: { ...region, query_match: "semantic" };
 }
 
 function createSuccess(

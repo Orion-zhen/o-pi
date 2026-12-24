@@ -5,7 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { startModelServer } from "../../../helpers/model-server.ts";
 import { createCanvas } from "@napi-rs/canvas";
-import { exerciseComposerRunning, exerciseSuggestions } from "../features/chat/composer/composer-steps.ts";
+import { exerciseComposerRunning, exerciseSuggestions, openComposerTools } from "../features/chat/composer/composer-steps.ts";
 import { prepareRichTools } from "../features/chat/tools/rich-tools-server.ts";
 import { exerciseRichTools } from "../features/chat/tools/rich-tools-steps.ts";
 import { exerciseTooltips } from "../ui/tooltip-steps.ts";
@@ -114,19 +114,29 @@ test.describe("浏览器交互", () => {
 	test("真实工具、技能命令、导出和刷新恢复", async ({ gui: { page }, workspace: { cwd } }) => {
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await exerciseSuggestions(page);
-		const usage = page.getByRole("button", { name: /^上下文占用/ });
 		const details = page.getByRole("dialog", { name: "上下文详情" });
-		await usage.click();
+		const openUsage = async () => {
+			await openComposerTools(page);
+			await page.getByRole("button", { name: /^上下文占用/ }).click();
+		};
+		const closeUsage = async () => {
+			await page.keyboard.press("Escape");
+			await expect(details).toBeHidden();
+			const tools = page.getByRole("dialog", { name: "更多消息工具" });
+			if (await tools.isVisible()) await page.keyboard.press("Escape");
+			await expect(tools).toBeHidden();
+		};
+		await openUsage();
 		await expect(details).toContainText("累计 tokens");
 		await expect(details).not.toContainText("费用");
-		await page.keyboard.press("Escape");
+		await closeUsage();
 		await editor.fill("验证真实工具");
 		await editor.press("ControlOrMeta+Enter");
 		await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
 		expect(await readFile(path.join(cwd, "output.txt"), "utf8")).toBe("GUI tools OK\n");
-		await usage.click();
+		await openUsage();
 		await expect(details).toContainText("估算费用$0.0000");
-		await page.keyboard.press("Escape");
+		await closeUsage();
 		const process = page.getByRole("button", { name: /^本轮过程/ });
 		await expect(process).toHaveAttribute("aria-expanded", "false");
 		await process.click();
@@ -204,22 +214,25 @@ test.describe("浏览器交互", () => {
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	});
 
-	test("会话图片通过引用按需加载，刷新后仍可显示", async ({ gui: { page } }) => {
-		await page.locator('.composer input[type="file"]').setInputFiles({
-			name: "pixel.png", mimeType: "image/png", buffer: createCanvas(2, 2).toBuffer("image/png"),
-		});
-		await expect(page.locator(".attachment-previews img")).toHaveCount(1);
+	test("一次发送九张图片，刷新后仍可按需加载", async ({ gui: { page } }) => {
+		const images = Array.from({ length: 9 }, (_, i) => ({
+			name: `image-${i}.png`, mimeType: "image/png", buffer: createCanvas(i + 1, 2).toBuffer("image/png"),
+		}));
+		await page.getByLabel("上传附件", { exact: true }).setInputFiles(images);
+		await expect(page.locator(".attachment-previews img")).toHaveCount(images.length);
 		const editor = page.getByRole("textbox", { name: "消息", exact: true });
 		await editor.fill("验证图片正文");
 		await editor.press("ControlOrMeta+Enter");
-		const image = page.locator(".message.user .attachment");
-		await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
-		await image.scrollIntoViewIfNeeded();
-		await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(2);
+		const attachments = page.locator(".message.user .attachment");
+		async function checkImages() {
+			await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
+			await expect(attachments).toHaveCount(images.length);
+			await attachments.last().scrollIntoViewIfNeeded();
+			await expect.poll(() => attachments.last().evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(images.length);
+		}
+		await checkImages();
 		await page.reload();
-		await expect(page.locator(".reply-answer")).toContainText("GUI 验证完成");
-		await image.scrollIntoViewIfNeeded();
-		await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(2);
+		await checkImages();
 	});
 
 	test("运行时引导、跟进队列和停止", async ({ gui: { page } }) => {

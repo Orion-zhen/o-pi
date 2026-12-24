@@ -18,7 +18,7 @@ export function contextMessages(snapshot: ContextHistory): ChatMessage[] {
 export function locateTranscript(snapshot: ContextHistory, target: string | undefined) {
 	const { byId, context } = indexHistory(snapshot);
 	const entry = target ? byId.get(target) : undefined;
-	const preview = !!entry && !(entry.messages.length && snapshot.contextEntryIds.includes(entry.id));
+	const preview = !!entry && !snapshot.contextEntryIds.includes(entry.id);
 	const located = preview ? locateBranch(byId, entry.id) : projectMessages(context);
 	return { ...located, entriesById: byId, preview,
 		contextCount: preview ? context.reduce((count, entry) => count + entry.messages.length, 0) : located.messages.length,

@@ -1,11 +1,11 @@
-import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { WorkspaceCommand } from "./tools/execution.ts";
-import type { SessionConfig } from "./options.ts";
-import type { SessionStartEvent } from "./events.ts";
+import type { SessionHost } from "./options.ts";
+import type { WorkspaceSite } from "../workspace/site.ts";
+import type { AgentLoopEvent } from "./events.ts";
 import { DiscordPresenceService } from "../integrations/discord-presence/service.ts";
-import { presenceCommand, presenceMessageEnd, presenceMessageUpdate, startContext } from "../integrations/discord-presence/session.ts";
+import { presenceCommand, presenceMessageEnd, presenceMessageUpdate } from "../integrations/discord-presence/session.ts";
 import { openPet } from "../integrations/o-pet/session.ts";
-import { userPromptPaths } from "../context/templates/discovery.ts";
+import { packaging } from "../platform/installation.ts";
 import { pruneCommand } from "../context/prune/command.ts";
 import { observeAttention } from "../integrations/attention.ts";
 import type { ApprovalStatusEvent } from "../tools/approval/events.ts";
@@ -16,15 +16,14 @@ export class SessionBindings {
 	readonly presence: DiscordPresenceService | undefined;
 	private pet: ReturnType<typeof openPet>;
 	private attention: ReturnType<typeof observeAttention> | undefined;
-	private turn = 0;
 	private readonly services: WorkspaceCommand[] = [];
-	constructor(private session: WorkspaceSession, private config: SessionConfig) {
-		const { host, workspace } = config;
+	constructor(private session: WorkspaceSession, private host: SessionHost, site: WorkspaceSite) {
 		if (host.kind === "subagent") return;
-		this.presence = new DiscordPresenceService();
+		if (packaging !== "embedded") this.presence = new DiscordPresenceService(session, site);
 		this.attention = observeAttention(session.sessionManager, host.attention, () => session.settingsManager.notices);
 		this.services = [
-			pruneCommand(session), presenceCommand(this.presence, session, workspace.site),
+			pruneCommand(session),
+			...(this.presence ? [presenceCommand(this.presence)] : []),
 			{ name: "compact", description: "压缩上下文", async handler(args: string) {
 				await session.recovery.compact(args.trim() || undefined);
 			} },
@@ -41,35 +40,17 @@ export class SessionBindings {
 		return [...(mcp.current ? [mcp.current.command] : []), ...tools.commands, ...this.services];
 	}
 
-	async start(event: SessionStartEvent) {
-		const s = this.session;
-		const modelError = s.modelRuntime.getError();
-		if (modelError) this.notify(`models.json error: ${modelError}`, "warning");
-		await s.mcp.start();
-		await s.tools.start(event);
-		const { host, workspace } = this.config;
-		if (this.presence) {
-			this.pet = openPet(s.sessionId);
-			try { await this.presence.startSession(startContext(s, workspace.site)); }
-			catch (error) { this.notify(`Discord presence: ${error}`, "error"); }
-		}
-		s.thinkingPreferences.restore(s.sessionManager.getBranch());
-		const { resources, settingsManager } = s;
-		for (const path of userPromptPaths()) resources.extend("prompts", path, "user");
-		if (settingsManager.isProjectTrusted()) await workspace.discoverProjectResources(s.cwd, resources);
-		const warnings = settingsManager.notices.resources
-			? [...resources.diagnostics.map(item => `${item.path}: ${item.message}`), ...resources.conflictWarnings()] : [];
-		if (host.kind === "interactive") host.resourceWarnings(warnings);
-		else for (const warning of warnings) this.notify(warning, "warning");
-		try { await s.title?.start(); } catch (error) { this.notify(`Auto-title: ${error}`, "warning"); }
+	async start() {
+		if (!this.presence) return;
+		this.pet = openPet(this.session.sessionId);
+		try { await this.presence.reload(); }
+		catch (error) { this.notify(`Discord presence: ${error}`, "error"); }
 	}
 
-	notify(message: string, level: "warning" | "error") { this.config.host.ui.notify(message, level); }
+	notify(message: string, level: "warning" | "error") { this.host.ui.notify(message, level); }
 
-	async forward(event: AgentEvent) {
-		if (event.type === "agent_start") this.turn = 0;
-		await this.session.tools.observe(event, this.turn);
-		if (event.type === "turn_end") this.turn++;
+	async forward(event: AgentLoopEvent) {
+		await this.session.tools.observe(event);
 		if (!this.presence) return;
 		switch (event.type) {
 			case "agent_start": this.pet?.agent_start(); break;
@@ -89,8 +70,7 @@ export class SessionBindings {
 	}
 
 	async close(reason: "reload" | "quit") {
-		await this.session.mcp.close();
 		this.pet?.close();
-		try { await this.presence?.shutdown(); } finally { await this.session.tools.close(reason); }
+		if (reason === "quit") await this.presence?.shutdown();
 	}
 }

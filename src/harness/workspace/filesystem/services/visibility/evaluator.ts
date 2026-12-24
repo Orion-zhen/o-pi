@@ -15,7 +15,7 @@ export class VisibilityEvaluator {
 
 	constructor(
 		rules: readonly CompiledVisibilityRuleSet[], tracked: ReadonlySet<string>, policy: VisibilityPolicy,
-		private readonly caseInsensitive: boolean, homeDirectory: string, paths: typeof path.posix,
+		readonly caseInsensitive: boolean, homeDirectory: string, paths: typeof path.posix,
 	) {
 		this.addRules(rules);
 		this.tracked = caseInsensitive ? new Set(Array.from(tracked, p => p.toLowerCase())) : tracked;

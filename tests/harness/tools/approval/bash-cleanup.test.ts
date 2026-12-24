@@ -39,7 +39,7 @@ it.each([
 	'mktemp() { echo /etc/config; }; f=$(mktemp /tmp/app.XXXXXX); echo ok >"${f}.state"',
 	'if test -n "$X"; then f=$(mktemp /etc/app.XXXXXX); else f=$(mktemp /tmp/app.XXXXXX); fi; echo ok >"${f}.state"',
 ])("无法证明目录约束时仍审批: %s", async (command) => {
-	expect(decide(await bashRequest(command))).toMatchObject({ kind: "ask", reason: "确认动态命令" });
+	expect(decide(await bashRequest(command))).toMatchObject({ kind: "ask", items: [{ reason: "确认动态命令" }] });
 });
 
 it("已证明仅影响 mktemp 临时目录的脚本默认放行", async () => {
@@ -118,7 +118,7 @@ it.each([
 	`prepare() { read cache; }; run() { prepare; }; cache=$(mktemp -d) && trap 'rm -rf "$cache"' EXIT; run`,
 	`cache=/workspace/data; trap 'rm -rf "$cache"' EXIT; test -f ready || exit 1; cache=$(mktemp -d)`,
 ])("注册后清理目标不再保证是临时目录时仍审批: %s", async (command) => {
-	expect(decide(await bashRequest(command))).toMatchObject({ kind: "ask", reason: "确认清理范围" });
+	expect(decide(await bashRequest(command))).toMatchObject({ kind: "ask", items: [{ reason: "确认清理范围" }] });
 });
 
 it("if 条件成功注册的 EXIT 动作不继承失败分支的工作目录", async () => {
@@ -129,13 +129,13 @@ it("if 条件成功注册的 EXIT 动作不继承失败分支的工作目录", a
 it("同一 EXIT 动作仍检查可达的启动值", async () => {
 	const request = await bashRequest(`if test -f ready; then cache=$(mktemp -d); fi; trap 'rm -rf "$cache"' EXIT`, { cache: "/workspace/archive" });
 	expect(request.detail.environment).toEqual({ cache: "/workspace/archive" });
-	expect(decide(request)).toMatchObject({ kind: "ask", reason: "确认清理范围" });
+	expect(decide(request)).toMatchObject({ kind: "ask", items: [{ reason: "确认清理范围" }] });
 });
 
 it("EXIT 动作超出分支预算时不按部分结果放行", async () => {
 	const cases = Array.from({ length: 9 }, (_, i) => `${i}) trap 'echo ${i}' EXIT;;`);
 	const request = await bashRequest(`read mode; case "$mode" in ${cases.join(" ")} esac`);
-	expect(decide(request)).toMatchObject({ kind: "ask", reason: "确认动态命令" });
+	expect(decide(request)).toMatchObject({ kind: "ask", items: [{ reason: "确认动态命令" }] });
 });
 
 it("系统临时目录后代中的递归删除默认放行，但目录根本身仍询问", async () => {

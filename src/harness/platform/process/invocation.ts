@@ -13,6 +13,8 @@ export function childInvocation(args: string[]): { command: string; args: string
 	switch (packaging) {
 		case "source":
 			return { command: "bun", args: [path.join(installationRoot(), "src/harness/runtime/child/headless.ts"), ...args] };
+		case "embedded":
+			throw new Error("嵌入式运行时不能启动独立的 opi 子进程。");
 		case "binary":
 			return { command: process.execPath, args };
 		case "directory": {

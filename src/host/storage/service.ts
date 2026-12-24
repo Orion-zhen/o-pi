@@ -1,6 +1,6 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import type { StorageEntry, StorageGroup, StorageSnapshot, StorageSourceId } from "../../protocol/storage.ts";
+import type { StorageEntry, StorageGroup, StorageSourceId } from "../../protocol/storage.ts";
 import { storagePathInUse } from "../../harness/platform/storage/active.ts";
 import { within } from "../../harness/platform/storage/paths.ts";
 import { inspectStorageTree, missingStorage, removeStorageTree, verifyStorageTree, type StorageTree, type StorageVersion } from "../../harness/platform/storage/tree.ts";
@@ -8,7 +8,7 @@ import { withHistoryLock } from "../interaction/input-history.ts";
 import type { AppHost } from "../app-host.ts";
 import { storageSources } from "./sources.ts";
 
-interface StoredEntry extends StorageVersion { group: StorageSourceId; blocked: string | null }
+interface StoredEntry extends StorageVersion { group: StorageSourceId }
 const DAY = 24 * 60 * 60 * 1000;
 
 /** 每个客户端只保留最近一次扫描的授权，不接受界面传入任意文件路径。 */
@@ -30,7 +30,7 @@ export class HostStorage {
 		return null;
 	}
 
-	async read(): Promise<StorageSnapshot> {
+	async read(): Promise<StorageGroup[]> {
 		const next = new Map<string, StoredEntry>();
 		const groups: StorageGroup[] = [];
 		const { signal } = this;
@@ -49,8 +49,9 @@ export class HostStorage {
 							modified: tree.modified, blocked: this.blocked(source.id, tree),
 						};
 						group.entries.push(entry);
+						if (entry.blocked) continue;
 						const { file, root, canonicalRoot, version } = tree;
-						next.set(entry.id, { file, root, canonicalRoot, version, blocked: entry.blocked, group: source.id });
+						next.set(entry.id, { file, root, canonicalRoot, version, group: source.id });
 					} catch (error) {
 						signal.throwIfAborted();
 						if (!missingStorage(error)) group.error = `部分条目未能统计：${error instanceof Error ? error.message : String(error)}`;
@@ -64,7 +65,7 @@ export class HostStorage {
 		}
 		signal.throwIfAborted();
 		this.entries = next;
-		return { groups };
+		return groups;
 	}
 
 	private async verify(record: StoredEntry): Promise<StorageTree> {
@@ -80,14 +81,14 @@ export class HostStorage {
 		const records = ids.map((id) => {
 			const record = this.entries.get(id);
 			if (!record) throw new Error("存储列表已更新，请刷新后重新选择。");
-			if (record.blocked) throw new Error(record.blocked);
 			return { id, ...record };
 		});
 		for (const record of records) await this.verify(record);
 		const sessions = records.filter((record) => record.group === "sessions");
 		if (sessions.length) {
-			await this.host.remove(sessions.map((record) => record.file), async () => {
-				for (const record of sessions) await this.verify(record);
+			await this.host.remove({
+				files: sessions.map(record => record.file),
+				verify: async () => { for (const record of sessions) await this.verify(record); },
 			});
 			for (const record of sessions) this.entries.delete(record.id);
 		}

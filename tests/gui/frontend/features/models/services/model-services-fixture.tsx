@@ -11,11 +11,11 @@ import { SettingsCategoryContext } from "../../../../../../src/gui/frontend/form
 import type { ConfigCommand } from "../../../../../../src/gui/frontend/connection/connection.ts";
 import type { CatalogSession } from "../../../../../../src/gui/frontend/features/models/services/use-service-catalog.ts";
 
-export function serviceQueries(catalog: Query<CatalogQuery>, protocols: SessionProtocols = {}): CatalogSession["query"] {
+export function serviceQueries(catalog: Query<CatalogQuery>, protocols: () => Promise<SessionProtocols> = async () => ({})): CatalogSession["query"] {
 	type Request = Parameters<CatalogSession["query"]>[0];
 	function query<Q extends Request>(request: Q): Promise<ClientQueryResults[Q["query"]]>;
 	function query(request: Request) {
-		return request.query === "modelServiceProtocols" ? Promise.resolve(protocols) : catalog(request);
+		return request.query === "modelServiceProtocols" ? protocols() : catalog(request);
 	}
 	return query;
 }
@@ -56,6 +56,7 @@ export function model() {
 	return element;
 }
 export const modelButton = (label: string) => button(label, model());
+export const effortInput = (level: string) => model().querySelector<HTMLInputElement>(`input[aria-label="opi ${level} 对应的服务商值"]`);
 export async function expand(...labels: string[]) {
 	for (const label of labels) await click(named(label, model()));
 }

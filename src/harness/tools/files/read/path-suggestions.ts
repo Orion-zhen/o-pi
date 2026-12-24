@@ -12,7 +12,7 @@ export async function suggestPaths(
 	if (!target.ok || target.value.workspacePath === undefined) return [];
 	const query = normalizePath(target.value.workspacePath);
 	if (query === "") return [];
-	const opened = await filesystem.discovery.discover(filesystem.root, { entryBudget: { remaining: PATH_SUGGESTION_ENTRY_LIMIT } });
+	const opened = await filesystem.discovery.discoverPaths(filesystem.root, { entryBudget: { remaining: PATH_SUGGESTION_ENTRY_LIMIT } });
 	if (!opened.ok) return [];
 	const candidates: Array<{ path: string; similarity: number }> = [];
 	for await (const event of opened.value) {
@@ -21,7 +21,7 @@ export async function suggestPaths(
 			continue;
 		}
 		if (event.type !== "entry" || event.ref.kind !== "file") continue;
-		const path = event.ref.workspacePath ?? event.ref.displayPath;
+		const path = event.relativePath;
 		const similarity = pathNameSimilarity(query, path);
 		if (similarity >= 0.42) candidates.push({ path, similarity });
 	}

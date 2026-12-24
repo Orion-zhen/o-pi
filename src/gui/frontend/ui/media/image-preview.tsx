@@ -68,7 +68,8 @@ function ImagePreviewDialog({ image, close, restoreFocus }: { image: Preview; cl
 							if (event.target instanceof HTMLInputElement) event.preventDefault();
 						}}
 						onKeyDown={(event) => {
-							if (event.key === "Escape") { event.stopPropagation(); close(); }
+							// 工具提示或通知在最上层时，Radix 不会把 Escape 交给预览框。
+							if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
 						}}>
 						<DialogTitle className="sr-only">图片预览</DialogTitle>
 						<DialogClose asChild><IconButton asChild className="image-preview-close" label="关闭图片预览"><motion.button {...fade}><X /></motion.button></IconButton></DialogClose>

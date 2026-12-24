@@ -14,7 +14,7 @@ useTestConfigs();
 
 async function build(cwd: string) {
 	const options: SystemPromptOptions = {
-		selectedTools: [], visibleTools: [], toolGuidelines: [], discovery: {}, skills: [],
+		selectedTools: [], visibleTools: [], toolGuidelines: [], discovery: {}, skills: new Map(),
 	};
 	const { updates } = await prepareSystemPrompt({
 		cwd, isProjectTrusted: () => true, promptOptions: () => options,

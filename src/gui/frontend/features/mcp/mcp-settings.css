@@ -6,16 +6,15 @@
 .mcp-server { min-inline-size: 0; border: thin solid var(--border); border-radius: var(--radius-lg); overflow: clip; background: var(--surface); }
 .mcp-server[data-state="open"] { border-color: var(--ring); }
 .mcp-server-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
-.mcp-server-summary { flex: 1 1 12ch; min-inline-size: 0; padding: var(--space-1) var(--space-2); text-align: start; border-radius: var(--radius-sm); }
+.mcp-server-summary { flex: 1 1 auto; min-inline-size: min(8ch, 100%); padding: var(--space-1) var(--space-2); text-align: start; border-radius: var(--radius-sm); }
 .mcp-server-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-weight: 600; overflow-wrap: anywhere; }
-.mcp-server-address { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-small); margin-block-start: var(--space-1); }
+.mcp-server-address { display: block; contain: inline-size; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-small); margin-block-start: var(--space-1); }
 .mcp-server-address > span { font-family: var(--font-mono); }
 .mcp-replace { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--text-small); }
 .mcp-error-badge { color: var(--destructive); font-size: var(--text-caption); font-weight: 400; }
 .mcp-server-actions { display: flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; }
 .mcp-server-actions > [data-slot="switch"] { margin-inline-end: var(--space-2); }
 .mcp-server-actions > .row-action-button { padding: 0.55em; }
-.mcp-server-actions > .row-action-button > svg { inline-size: 1.15em; block-size: 1.15em; }
 .mcp-server-form, .mcp-import { display: flex; flex-direction: column; gap: var(--space-4); min-inline-size: 0; padding: var(--space-4); margin: 0; border: 0; }
 .mcp-server-form { border-block-start: thin solid var(--divider); background: var(--background); }
 .mcp-import { border: thin solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }

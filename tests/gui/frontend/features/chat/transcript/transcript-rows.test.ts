@@ -8,11 +8,11 @@ import { modelFixture } from "../../../../../helpers/snapshot-fixture.ts";
 const render = useChatFixture();
 
 describe("流式历史分组", () => {
-	it("模型目录更新时历史和流式正文同步更名，保留实际响应模型", async () => {
+	it("模型移出目录后历史和流式正文显示原始 ID，保留实际响应模型", async () => {
 		const snapshot = source({ messages: [user, assistant([text("完成")], "stop"), { ...user, timestamp: 200 }],
 			streaming: true, streamingMessage: { ...assistant([text("继续")], "pending"), responseModel: "actual" } });
-		for (const name of ["Original", "Renamed"]) {
-			await render(createElement(Transcript, { source: { ...snapshot, models: [modelFixture({ name })] } }));
+		for (const { models, name } of [{ models: [modelFixture({ name: "Original" })], name: "Original" }, { models: [], name: "test" }]) {
+			await render(createElement(Transcript, { source: { ...snapshot, models } }));
 			expect([...document.querySelectorAll(".reply-answer .message-identity strong")].map(node => node.textContent))
 				.toEqual([name, `${name} → actual`]);
 		}

@@ -6,7 +6,6 @@ export interface SummaryRequest {
 	model: Model<Api>;
 	signal: AbortSignal;
 	thinkingLevel: ThinkingLevel;
-	customInstructions?: string;
 	streamFn: StreamFn;
 	retry: RetryPolicy;
 	callbacks: RetryCallbacks;

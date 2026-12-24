@@ -1,10 +1,10 @@
 import { isRecord } from "../../../../../src/harness/platform/record.ts";
 import { DEFAULT_MCP_TIMEOUT_SECONDS } from "../../../../../src/harness/tools/mcp/types.ts";
 import { expect, it } from "vitest";
-import { parseMcpConfig, validateMcpConfig } from "../../../../../src/harness/tools/mcp/editor.ts";
-import { type McpServerDraft, changeMcpTransport, copyMcpServer, createMcpDraft, createMcpServer, importMcpServers, mcpDraftIssues, mcpId, mcpServerSummary, nextMcpName, mcpDraftValue } from "../../../../../src/gui/frontend/features/mcp/mcp-draft.ts";
+import { parseMcpConfig } from "../../../../../src/harness/tools/mcp/editor.ts";
+import { type McpServerDraft, analyzeMcpDraft, changeMcpTransport, copyMcpServer, createMcpDraft, createMcpServer, importMcpServers, mcpServerSummary, nextMcpName } from "../../../../../src/gui/frontend/features/mcp/mcp-draft.ts";
 import { parseMcpCommand } from "../../../../../src/gui/frontend/features/mcp/mcp-command.ts";
-import { discardMcpEditor, mcpEditorContent, mcpForm, readMcpSource, savedMcpSource } from "../../../../../src/gui/frontend/features/mcp/mcp-editor.ts";
+import { analyzeMcpEditor, discardMcpEditor, mcpForm, readMcpSource, savedMcpSource } from "../../../../../src/gui/frontend/features/mcp/mcp-editor.ts";
 
 function editable(server: McpServerDraft | undefined) {
 	if (!server || "raw" in server) throw new Error("服务不是可编辑对象");
@@ -32,31 +32,12 @@ it("编辑、复制、删除服务保留凭据、未知字段与全局选项", (
 	const server = draft.servers[0];
 	if (!server) throw new Error("服务未加载");
 	expect(mcpServerSummary(server)).toBe("example.com");
-	expect(mcpDraftValue(draft)).toEqual(original);
 	const copy = copyMcpServer(server, nextMcpName(draft, "docs-copy"));
 	const changed = { ...editor, draft: { ...draft, servers: [{ ...server, name: "renamed" }, copy] } };
-	expect(JSON.parse(mcpEditorContent(changed, saved) ?? "null")).toEqual({ ...original, mcpServers: { renamed: original.mcpServers.docs, "docs-copy": original.mcpServers.docs } });
-	const restored = discardMcpEditor(saved, changed);
-	if (restored.mode !== "form") throw new Error("表单未恢复");
-	expect(mcpEditorContent(restored, saved)).toBe(content);
+	const updated = parseMcpConfig(analyzeMcpEditor(changed, saved).write?.content ?? "");
+	expect(updated).toEqual({ ...original, mcpServers: { renamed: original.mcpServers.docs, "docs-copy": original.mcpServers.docs } });
 	const fromSource = mcpForm(readMcpSource(JSON.stringify({ ...original, autoEnableCodemode: true }), true));
-	if (fromSource.mode !== "form") throw new Error("表单未加载");
-	expect(mcpEditorContent(discardMcpEditor(saved, fromSource), saved)).toBe(content);
-});
-
-it("复制与编辑中间态保留重复行，不能序列化时仍有未保存修改", () => {
-	const { saved, editor } = loadForm('{"mcpServers":{"one":{"command":"node","env":{"KEY":"value"}}}}');
-	const server = editable(editor.draft.servers[0]);
-	if (!server.maps.env) throw new Error("服务未加载");
-	const repeated = { ...server, maps: { ...server.maps, env: [...server.maps.env, { id: mcpId(), key: "KEY", value: "value" }] } };
-	editor.draft = { ...editor.draft, servers: [repeated] };
-	expect(mcpDraftIssues(editor.draft.servers)[0]?.issues).toContainEqual(expect.objectContaining({ field: "env" }));
-	const copy = editable(copyMcpServer(repeated, "copy"));
-	expect(copy.maps.env?.map(({ key, value }) => ({ key, value }))).toEqual([
-		{ key: "KEY", value: "value" }, { key: "KEY", value: "value" },
-	]);
-	expect(mcpEditorContent(editor, saved)).toBeUndefined();
-	expect(mcpEditorContent(discardMcpEditor(saved, editor), saved)).toBe(editor.source);
+	expect(analyzeMcpEditor(discardMcpEditor(saved, fromSource), saved).content).toBe(content);
 });
 
 it("请求超时改回默认值后保留原文，无需保存", () => {
@@ -65,21 +46,9 @@ it("请求超时改回默认值后保留原文，无需保存", () => {
 	const server = editable(editor.draft.servers[0]);
 	const timeout = DEFAULT_MCP_TIMEOUT_SECONDS + 1;
 	const changed = { ...editor, draft: { ...editor.draft, servers: [{ ...server, config: { ...server.config, timeout } }] } };
-	expect(JSON.parse(mcpEditorContent(changed, saved) ?? "null").mcpServers.one.timeout).toBe(timeout);
+	expect(analyzeMcpEditor(changed, saved).write?.value).toMatchObject({ mcpServers: { one: { timeout } } });
 	const restored = { ...changed, draft: { ...changed.draft, servers: [{ ...server, config: { ...server.config, timeout: DEFAULT_MCP_TIMEOUT_SECONDS } }] } };
-	expect(mcpEditorContent(restored, saved)).toBe(content);
-});
-
-it("认证模式只在读取时初始化，保存不包含界面状态", () => {
-	const content = JSON.stringify({ mcpServers: {
-		auto: { url: "https://example.com" },
-		bearer: { url: "https://example.com", headers: { Authorization: "Bearer token", "X-Key": "value" } },
-		headers: { url: "https://example.com", headers: { "X-Key": "value" } },
-		provider: { url: "https://example.com", auth: { provider: "p" } },
-	} });
-	const draft = createMcpDraft(parseMcpConfig(content));
-	expect(draft.servers.map(editable).map(({ authMode }) => authMode)).toEqual(["auto", "bearer", "headers", "provider"]);
-	expect(mcpDraftValue(draft)).toEqual(JSON.parse(content));
+	expect(analyzeMcpEditor(restored, saved).content).toBe(content);
 });
 
 it("新增服务自动避开等价名称，手动改名冲突时表单与源码均阻止保存", () => {
@@ -87,12 +56,28 @@ it("新增服务自动避开等价名称，手动改名冲突时表单与源码�
 	const added = createMcpServer(nextMcpName(draft), { command: "node" });
 	expect(added.name).toBe("new-server-2");
 	draft.servers.push(added);
-	expect(validateMcpConfig(mcpDraftValue(draft))).toEqual([]);
+	expect(analyzeMcpDraft(draft).valid).toBe(true);
 	added.name = "new-server";
-	expect(mcpDraftIssues(draft.servers).map(({ issues }) => issues.map(({ field }) => field)))
-		.toEqual([["name"], [], ["name"]]);
-	expect(validateMcpConfig(mcpDraftValue(draft)))
-		.toEqual(["服务 new-server 与 new_server 名称冲突。"]);
+	const { value, valid } = analyzeMcpDraft(draft);
+	expect(valid).toBe(false);
+	if (!value) throw new Error("等价名称不应阻止切换源码");
+	const source = analyzeMcpEditor(readMcpSource(JSON.stringify(value), true), savedMcpSource("{}"));
+	expect(source.errors).toContain("服务 new-server 与 new_server 名称冲突。");
+	expect(source.write).toBeUndefined();
+	added.name = "new_server";
+	expect(analyzeMcpDraft(draft).value).toBeUndefined();
+});
+
+it("全局选项错误只阻止保存，源码修复后表单仍保留原文", () => {
+	const saved = savedMcpSource("{}");
+	const source = readMcpSource('{ "autoEnableCodemode": 1 }', true);
+	const invalid = analyzeMcpEditor(mcpForm(source), saved);
+	expect(invalid.errors).toEqual(["autoEnableCodemode 必须是布尔值。"]);
+	expect(invalid.write).toBeUndefined();
+	expect(invalid.content).toBe(source.content);
+	const content = '{ "autoEnableCodemode": true }';
+	const restored = mcpForm(readMcpSource(content, true));
+	expect(analyzeMcpEditor(restored, saved).write?.content).toBe(content);
 });
 
 it("调整工具规则顺序需要保存，表单回写保留规则优先级", () => {
@@ -102,11 +87,7 @@ it("调整工具规则顺序需要保存，表单回写保留规则优先级", (
 	if (!server.maps.toolExposure) throw new Error("规则未加载");
 	const reordered = { ...server, maps: { ...server.maps, toolExposure: [...server.maps.toolExposure].reverse() } };
 	const changed = { ...editor, draft: { ...editor.draft, servers: [reordered] } };
-	const updated = mcpEditorContent(changed, saved);
-	expect(updated).not.toBe(content);
-	const config = parseMcpConfig(updated ?? "");
-	expect(validateMcpConfig(config)).toEqual([]);
-	const tools = config.mcpServers?.tools;
+	const tools = parseMcpConfig(analyzeMcpEditor(changed, saved).write?.content ?? "").mcpServers?.tools;
 	if (!isRecord(tools) || !isRecord(tools.toolExposure)) throw new Error("规则未保存");
 	expect(Object.keys(tools.toolExposure)).toEqual(["get_one", "*", "get_*"]);
 });
@@ -116,7 +97,7 @@ it("服务和工具规则的 codemode 别名等价，修改无关字段保留原
 	const config = { command: "node", exposure: alias, toolExposure: { "*": alias } };
 	const content = JSON.stringify({ mcpServers: { tools: config } });
 	const { saved, editor } = loadForm(content);
-	const update = (value: object) => mcpEditorContent({ ...editor, draft: createMcpDraft({ mcpServers: { tools: value } }) }, saved);
+	const update = (value: object) => analyzeMcpEditor({ ...editor, draft: createMcpDraft({ mcpServers: { tools: value } }) }, saved).content;
 	expect(update({ command: "node", toolExposure: { "*": "codemode" } })).toBe(content);
 	expect(parseMcpConfig(update({ ...config, enabled: false }) ?? "").mcpServers?.tools).toEqual({ ...config, enabled: false });
 });
@@ -126,30 +107,29 @@ it("切换传输只清理不适用的连接字段", () => {
 	original.config.protocol = "2026-07-28";
 	const local = changeMcpTransport(original, false);
 	local.config.command = "node";
-	const saved = mcpDraftValue({ root: {}, servers: [local] });
-	expect(validateMcpConfig(saved)).toEqual([]);
-	expect(saved.mcpServers?.docs).toEqual({ type: "stdio", command: "node", enabled: false, protocol: "2026-07-28", timeout: 2.5, extra: true, toolExposure: { "*": "hidden" } });
+	const saved = analyzeMcpDraft({ root: {}, servers: [local] });
+	expect(saved.valid).toBe(true);
+	expect(saved.value?.mcpServers.docs).toEqual({ type: "stdio", command: "node", enabled: false, protocol: "2026-07-28", timeout: 2.5, extra: true, toolExposure: { "*": "hidden" } });
 	const stdio = createMcpServer("docs", { command: "node", args: ["server"], env: { SECRET: "token" }, cwd: ".", description: "docs" });
 	const remote = changeMcpTransport(editable(stdio), true);
-	expect(mcpDraftValue({ root: {}, servers: [remote] }).mcpServers?.docs).toEqual({ type: "http", url: "", description: "docs" });
+	expect(analyzeMcpDraft({ root: {}, servers: [remote] }).value?.mcpServers.docs).toEqual({ type: "http", url: "", description: "docs" });
 });
 
 it("导入支持整份配置与单个服务，不导入全局选项", () => {
 	expect(importMcpServers('{"autoEnableCodemode":false,"mcpServers":{"one":{"command":"npx"},"two":{"url":"https://example.com/mcp"}}}').map(({ name }) => name)).toEqual(["one", "two"]);
 	const servers = importMcpServers('{"command":"uvx","env":{"TOKEN":"${TOKEN}"}}');
-	expect(mcpDraftValue({ root: {}, servers })).toEqual({ mcpServers: { "new-server": { command: "uvx", env: { TOKEN: "${TOKEN}" } } } });
+	expect(analyzeMcpDraft({ root: {}, servers }).value).toEqual({ mcpServers: { "new-server": { command: "uvx", env: { TOKEN: "${TOKEN}" } } } });
 	expect(() => importMcpServers('{"mcpServers":{}}')).toThrow("配置中没有服务");
 });
 
-it("损坏配置不能被当成空列表覆盖，单个损坏服务可保留修复", () => {
-	for (const text of ["{", "[]", '{"mcpServers":true}']) expect(() => parseMcpConfig(text)).toThrow();
+it("单个服务损坏时不能保存，仍保留全部服务供修复", () => {
 	const draft = createMcpDraft(parseMcpConfig('{"mcpServers":{"bad":false,"valid":{"command":"node"}}}'));
-	expect(draft.servers).toHaveLength(2);
 	const bad = draft.servers[0];
 	if (!bad) throw new Error("服务未加载");
 	expect(mcpServerSummary(bad)).toBe("配置需要修复");
-	expect(mcpDraftValue(draft).mcpServers?.bad).toBe(false);
-	expect(validateMcpConfig(mcpDraftValue(draft))).toHaveLength(1);
+	const { value, valid } = analyzeMcpDraft(draft);
+	expect(valid).toBe(false);
+	expect(value?.mcpServers).toEqual({ bad: false, valid: { command: "node" } });
 });
 
 it.each([
@@ -167,10 +147,11 @@ it.each([
 	[{ url: "https://example.com", oauth: { clientRegistration: "cimd", callbackUrl: "http://localhost/other" } }, ["oauth.callbackUrl"]],
 ] as const)("导入预览和源码保存都指出需修复的字段 %j", (server, fields) => {
 	const content = JSON.stringify({ mcpServers: { docs: server } });
-	const [preview] = mcpDraftIssues(importMcpServers(content));
+	const [preview] = analyzeMcpDraft({ root: {}, servers: importMcpServers(content) }).servers;
 	expect(preview?.issues.map(({ field }) => field)).toEqual(expect.arrayContaining([...fields]));
-	const errors = validateMcpConfig(parseMcpConfig(content));
-	for (const field of fields) expect(errors).toContainEqual(expect.stringContaining(`服务 docs / ${field}：`));
+	const source = analyzeMcpEditor(readMcpSource(content, true), savedMcpSource("{}"));
+	expect(source.write).toBeUndefined();
+	for (const field of fields) expect(source.errors).toContainEqual(expect.stringContaining(`服务 docs / ${field}：`));
 });
 
 it("导入时保留回环服务认证、OAuth 配置和工具暴露别名", () => {
@@ -182,8 +163,9 @@ it("导入时保留回环服务认证、OAuth 配置和工具暴露别名", () =
 		} },
 	};
 	const servers = importMcpServers(JSON.stringify({ mcpServers }));
-	expect(mcpDraftIssues(servers).flatMap(({ issues }) => issues)).toEqual([]);
-	expect(mcpDraftValue({ root: {}, servers })).toEqual({ mcpServers });
+	const analysis = analyzeMcpDraft({ root: {}, servers });
+	expect(analysis.valid).toBe(true);
+	expect(analysis.value).toEqual({ mcpServers });
 });
 
 it("启动命令粘贴保留引号内空格和空参数，不执行 shell", () => {

@@ -71,14 +71,9 @@ async function summarizeWrite(ledger: DiagnosticsLedger, write: RoutedWrite, rec
 	const before = write.baseline?.file;
 	const baseline = before?.uri === uri ? before : undefined;
 	if (!receipt || receipt.result.kind === "unavailable") return emptySummary("unavailable", baseline ? "known" : "unknown");
-	const { result, capturedRevision } = receipt;
-	let snapshot;
-	if (result.kind === "publish") {
-		snapshot = await ledger.waitForNewer(serverId, uri, capturedRevision, receipt.deadline);
-	} else {
-		const current = ledger.snapshot(serverId, uri);
-		snapshot = result.snapshot ?? (current && current.revision > capturedRevision ? current : undefined);
-	}
+	const snapshot = receipt.result.kind === "publish"
+		? await ledger.waitForNewer(serverId, uri, receipt.capturedRevision, receipt.deadline)
+		: receipt.result.snapshot;
 	return snapshot ? summarizeDiagnostics(snapshot, baseline, write.changedRanges) : emptySummary("timeout", baseline ? "known" : "unknown");
 }
 

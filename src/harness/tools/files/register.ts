@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { EntryWriter } from "../../session/contracts.ts";
-import type { ToolCallEvent, ToolResultEvent, ToolExecutionEndEvent } from "../../session/events.ts";
+import type { ToolCallEvent, ToolExecutionEndEvent } from "../../session/events.ts";
 import type { ToolContext } from "../../session/tools/context.ts";
 import type { AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import { fileParameters } from "./schema.ts";
@@ -48,11 +48,10 @@ export function createFileTools(registerTool: RegisterWorkspaceTool, append: Ent
 	}
 
 	const searchRepair = { singleStringField: "query", shape: "search" } as const;
-	const searchHints = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 	registerTool({
 		tool: {
 			...definition("find", "Fuzzy-search file and directory paths."),
-			outputSchema: findOutputSchema, annotations: searchHints,
+			outputSchema: findOutputSchema,
 			execute: (_id, params, signal, _update, ctx) => runFileTool(ctx, signal, ["find", params]),
 		},
 		repair: searchRepair, telemetry: findTelemetry,
@@ -60,7 +59,7 @@ export function createFileTools(registerTool: RegisterWorkspaceTool, append: Ent
 	registerTool({
 		tool: {
 			...definition("grep", "Search texts in the codebase."),
-			outputSchema: grepOutputSchema, annotations: searchHints,
+			outputSchema: grepOutputSchema,
 			execute: (_id, params, signal, _update, ctx) => runFileTool(ctx, signal, ["grep", params]),
 		},
 		repair: searchRepair, telemetry: grepTelemetry,
@@ -107,10 +106,10 @@ export function createFileTools(registerTool: RegisterWorkspaceTool, append: Ent
 			if (event.parentToolCallId !== undefined) nestedShells.set(event.toolCallId, { parent: event.parentToolCallId, done: Promise.withResolvers() });
 			await workspace.beginMutation(event.toolCallId, ctx);
 		},
-		afterCall: async (event: ToolResultEvent) => {
-			await workspace.endMutation(event.toolCallId, true);
+		afterCall: async (toolCallId: string) => {
+			await workspace.endMutation(toolCallId, true);
 			// 脚本取消后宿主命令可能还未退出。父结果必须晚于命令收尾，否则下一轮编辑会看到旧版本。
-			await Promise.all([...nestedShells.values()].filter(call => call.parent === event.toolCallId).map(call => call.done.promise));
+			await Promise.all([...nestedShells.values()].filter(call => call.parent === toolCallId).map(call => call.done.promise));
 		},
 		toolEnd: async (event: ToolExecutionEndEvent) => {
 			try {

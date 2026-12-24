@@ -2,13 +2,14 @@ import { expect, it } from "vitest";
 import { TooltipProvider } from "../../../../src/gui/frontend/ui/tooltip.tsx";
 import { useFormFixture } from "../forms/form-fixture.ts";
 import { McpServerForm } from "../../../../src/gui/frontend/features/mcp/mcp-server-form.tsx";
-import { importMcpServers, mcpDraftIssues } from "../../../../src/gui/frontend/features/mcp/mcp-draft.ts";
+import { analyzeMcpDraft, importMcpServers } from "../../../../src/gui/frontend/features/mcp/mcp-draft.ts";
 
 const render = useFormFixture();
 async function renderServer(content: string) {
 	const [server] = importMcpServers(content);
 	if (!server || "raw" in server) throw new Error("服务未导入");
-	const issues = mcpDraftIssues([server]).flatMap(({ issues }) => issues);
+	const { servers } = analyzeMcpDraft({ root: {}, servers: [server] });
+	const issues = servers.flatMap(({ issues }) => issues);
 	await render(<TooltipProvider><McpServerForm server={server} issues={issues} disabled={false} change={() => {}} /></TooltipProvider>);
 	return [...document.querySelectorAll('[role="alert"]')].map((element) => element.textContent);
 }

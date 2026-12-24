@@ -1,8 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { NestedToolCallRecord, TextContent } from "@earendil-works/pi-ai";
-import type { SessionEntry } from "../harness/session/history/types.ts";
-import type { SkillLoadDetails } from "../harness/context/skills/types.ts";
-import type { ToolDetails } from "./tool-details.ts";
+import type { SkillView, ToolDetails } from "./tool-details.ts";
 
 export interface MessageImage {
 	type: "image";
@@ -11,7 +9,7 @@ export interface MessageImage {
 }
 export type MessageContent = string | (TextContent | MessageImage)[];
 export interface ToolOutput { content: unknown; details?: unknown }
-export type ToolResultView = ToolOutput & ToolDetails & { facts: string; error: string; aborted: boolean };
+export type ToolResultView = ToolOutput & ToolDetails & { facts: string; error: string; interruption: "paused" | "stopped" | null };
 
 export interface ToolOutputView { preview: ToolResultView; fullId?: string }
 
@@ -21,11 +19,11 @@ export interface NestedCallsView {
 	calls: NestedCallView[];
 }
 
-type CustomMessage = Omit<Extract<AgentMessage, { role: "custom" }>, "content"> & { content: MessageContent };
+type CustomMessage = Omit<Extract<AgentMessage, { role: "custom" }>, "content">;
 export type ChatMessage =
 	| Exclude<AgentMessage, { role: "user" | "custom" | "toolResult" }>
 	| { role: "user"; content: MessageContent; timestamp: number | null }
-	| (CustomMessage & ({ view: "raw" } | { view: "skill"; details: SkillLoadDetails }))
+	| (CustomMessage & ({ view: "raw"; content: MessageContent } | SkillView))
 	| (Omit<Extract<AgentMessage, { role: "toolResult" }>, "content" | "details" | "nestedCalls"> & { output: ToolOutputView; nestedCalls?: NestedCallsView; pruned?: boolean });
 
 export type StandaloneMessage = Exclude<ChatMessage, { role: "system" | "assistant" | "toolResult" }>;
@@ -34,7 +32,6 @@ export type StandaloneMessage = Exclude<ChatMessage, { role: "system" | "assista
 export interface HistoryEntry {
 	id: string;
 	parentId: string | null;
-	type: SessionEntry["type"];
 	timestamp: string;
 	messages: ChatMessage[];
 	label: string | undefined;

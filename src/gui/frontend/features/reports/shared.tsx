@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import { Disclosure } from "@/ui/disclosure.tsx";
 import { Crossfade, InlineFade, Reveal } from "@/ui/motion/animated.tsx";
@@ -10,8 +10,15 @@ export const number = (value: number | undefined) => value === undefined ? "暂�
 export const percent = (value: number | undefined) => value === undefined ? "暂无数据" : `${number(value)}%`;
 export const money = (value: number | undefined) => value === undefined ? "暂无数据" : usd.format(value);
 export const duration = (ms: number | undefined) => ms === undefined ? "暂无数据" : ms < 1000 ? `${number(ms)} ms` : `${number(ms / 1000)} s`;
-export const dateTime = (value: string, timeZone?: string) => new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short", timeZone }).format(new Date(value));
-export type Tone = "accent" | "success" | "warning" | "danger";
+type Tone = "accent" | "success" | "warning" | "danger";
+
+export function useReportTime(timeZone?: string) {
+	return useMemo(() => {
+		const formatter = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short", timeZone });
+		return { timeZone, format: (value: string) => formatter.format(new Date(value)) };
+	}, [timeZone]);
+}
+export type ReportTime = ReturnType<typeof useReportTime>;
 
 export function changingText(value: ReactNode) {
 	return typeof value === "string" ? <Crossfade value={value} /> : value;
@@ -62,6 +69,6 @@ export function Empty({ children }: { children: ReactNode }) {
 	return <p className="report-empty">{children}</p>;
 }
 
-export function ReportStamp({ at, timeZone }: { at: string; timeZone?: string }) {
-	return <p className="report-stamp">快照时间 <time dateTime={at}>{changingText(dateTime(at, timeZone))}</time>{timeZone && ` · ${timeZone}`}</p>;
+export function ReportStamp({ at, time }: { at: string; time: ReportTime }) {
+	return <p className="report-stamp">快照时间 <time dateTime={at}>{changingText(time.format(at))}</time>{time.timeZone && ` · ${time.timeZone}`}</p>;
 }

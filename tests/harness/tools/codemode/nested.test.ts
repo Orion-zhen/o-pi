@@ -22,7 +22,7 @@ it("脚本读取失败后可继续查找文件，预览与会话记录中的调�
 		await configureModel(agentDir, server.url, "fixture", { settings: { default_tools: ["codemode", "read", "find"] } });
 		const runtime = await openTestSession(SessionManager.create(temp.path));
 		try {
-			await runtime.session.prompt("查找项目说明文件");
+			await runtime.session.prompt("查找项目说明文件", "followUp");
 			const result = runtime.session.messages.find(message => message.role === "toolResult");
 			if (!result) throw new Error("缺少脚本结果");
 			const calls = result.nestedCalls?.calls;

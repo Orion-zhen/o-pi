@@ -4,7 +4,7 @@ export interface Reply {
 	output(bytes: Buffer): Promise<void>;
 	json(value: unknown): Promise<void>;
 	record(value: unknown): Promise<void>;
-	update(text?: string): Promise<void>;
+	update(text: string): Promise<void>;
 }
 
 export function errorFrame(id: number, error: unknown): ResponseFrame {
@@ -32,7 +32,7 @@ export async function respond(id: number, send: (...frame: ResponseFrame) => Pro
 			output: write,
 			json: value => write(jsonBytes(value)),
 			record: value => write(jsonBytes(value), true),
-			update: (text = "") => write(Buffer.from(text), true),
+			update: text => write(Buffer.from(text), true),
 		});
 		final = [id, "ok", value ?? null];
 	} catch (error) { final = errorFrame(id, error); }

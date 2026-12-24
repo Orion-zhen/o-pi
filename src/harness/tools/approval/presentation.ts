@@ -1,9 +1,7 @@
 import type { ApprovalVariable } from "./review/dialog-types.ts";
 import type { ShellFactEvaluation } from "./rules/shell-facts.ts";
 import { stripTerminalSequences } from "../../platform/text/terminal.ts";
-import type { ApprovalDecision, ApprovalUnit, ShellApprovalRequest, SingleTargetRequest } from "./types.ts";
-
-type AskDecision = Extract<ApprovalDecision, { kind: "ask" }>;
+import type { ApprovalAskItem, ApprovalDecision, ApprovalUnit, ShellApprovalRequest, SingleTargetRequest } from "./types.ts";
 
 export function targetApprovalDetails(request: SingleTargetRequest) {
 	const cwd = approvalText(request.cwd);
@@ -13,7 +11,7 @@ export function targetApprovalDetails(request: SingleTargetRequest) {
 	return { tool: request.tool, cwd, detail: { path, edits: request.detail.edits.map(edit => ({ ...edit, old: approvalText(edit.old), new: approvalText(edit.new) })) } };
 }
 
-export function approvalItemReason({ unit, reason }: AskDecision["items"][number]): string {
+export function approvalItemReason({ unit, reason }: ApprovalAskItem): string {
 	return approvalText("analysisNote" in unit && unit.analysisNote ? `${reason} ${unit.analysisNote}` : reason);
 }
 

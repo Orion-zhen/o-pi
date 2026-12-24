@@ -13,12 +13,14 @@ import { ListScroll } from "@/ui/list-scroll.tsx";
 import { Fade, InlineFade, Reveal } from "@/ui/motion/animated.tsx";
 import { fade, listDepth, listDeparture } from "@/ui/motion/transitions.ts";
 import { Hint } from "@/ui/tooltip.tsx";
+import { androidRequest } from "@/connection/android.ts";
 
-export function WorkspaceOptionsList({ cwd, workspaces, activity, filter, remote, restore, disabled, select, remove }: {
-	cwd: string; workspaces: WorkspaceInfo[]; activity: SessionReadState[];
+export function WorkspaceOptionsList({ cwd, workspaces, activity, rootLabel, filter, remote, restore, disabled, select, remove }: {
+	cwd: string; workspaces: WorkspaceInfo[]; activity: SessionReadState[]; rootLabel: string | undefined;
 	filter: string; remote: boolean; restore: boolean; disabled: boolean;
 	select(path: string): void; remove(path: string): void;
 }) {
+	const android = window.opiAndroid;
 	const states = useMemo(() => workspaceActivities(activity), [activity]);
 	const options = useMemo(() => workspaces.map(workspace => ({ ...workspace, target: remoteLocation(workspace.path) })), [workspaces]);
 	const query = filter.toLocaleLowerCase();
@@ -34,9 +36,13 @@ export function WorkspaceOptionsList({ cwd, workspaces, activity, filter, remote
 					exit={{ height: 0, paddingBottom: 0 }} transition={listDepth.transition} style={{ minWidth: 0, overflow: "clip" }}>
 					<Fade animate={{ ...fade.animate, ...listDepth.visible }} exit={listDeparture} className="workspace-option-row overlay-list-row">
 						<Hint content={path}><Button role="option" aria-label={path} aria-selected={path === cwd} variant="ghost"
+							onContextMenu={android && !restore && !target && exists !== false ? event => {
+								event.preventDefault();
+								androidRequest(android, { kind: "pin", path });
+							} : undefined}
 							disabled={disabled || restore && exists === false} aria-description={status} onClick={() => select(path)}>
 							<span className="workspace-option-label"><bdi dir="ltr" className="workspace-option-path">{home
-								? <><span className="workspace-option-home"><Home aria-hidden="true" />{home.username}</span>{home.suffix}</>
+								? <><span className="workspace-option-home"><Home aria-hidden="true" />{rootLabel ?? home.username}</span>{home.suffix}</>
 								: target?.path ?? path}</bdi>{exists === false && <small>目录不存在</small>}</span>
 							<AnimatePresence initial={false}>{(path === cwd || state !== "idle") && <InlineFade className="workspace-marker"><MorphIcon icon={path === cwd ? Check : state === "waiting" ? FilledShield : StatusDot}
 								spring="smooth" size="1em" data-activity={state} {...(path === cwd || !status ? {} : { label: status })}

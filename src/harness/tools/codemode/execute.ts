@@ -109,15 +109,14 @@ export async function executeCodemode(
 	toolCallId: string,
 	input: CodemodeToolInput,
 	signal: AbortSignal | undefined,
-	onUpdate: AgentToolUpdateCallback<CodemodeToolDetails> | undefined,
+	onUpdate: AgentToolUpdateCallback<undefined> | undefined,
 	ctx: ScriptContext,
 ): Promise<AgentToolResult<CodemodeToolDetails>> {
 	const startedAt = performance.now();
 	const { code, options: sourceOptions } = parseCodemodeSource(input.code);
 	const calls: CodemodeNestedCall[] = [];
 
-	const snapshot = (): CodemodeToolDetails => ({ calls: calls.map((call) => ({ ...call })) });
-	const publish = () => onUpdate?.({ content: [], details: snapshot() });
+	const publish = () => onUpdate?.({ content: [], details: undefined });
 
 	publish();
 
@@ -168,7 +167,7 @@ export async function executeCodemode(
 				{ type: "text", text: `Script failed\nWall time ${waited} seconds\nOutput:\n` },
 				{ type: "text", text: `Script error:\n${error}\n\nThe script did not start.` },
 			],
-			details: snapshot(),
+			details: { calls },
 			isError: true,
 		};
 	}
@@ -239,7 +238,7 @@ export async function executeCodemode(
 	const output = joinAdjacentText(await saveImages(truncated.items));
 	const wallTime = ((performance.now() - startedAt) / 1000).toFixed(1);
 	const header = `${result.ok ? "Script completed" : "Script failed"}\nWall time ${wallTime} seconds\nOutput:\n`;
-	const details = snapshot();
+	const details: CodemodeToolDetails = { calls: calls.map(call => ({ ...call })) };
 	if (truncated.fullOutputPath) details.fullOutputPath = truncated.fullOutputPath;
 	return {
 		content: [{ type: "text", text: header }, ...output],

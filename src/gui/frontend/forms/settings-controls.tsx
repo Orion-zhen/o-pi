@@ -118,7 +118,7 @@ export function SettingsActions({ count, saving, disabled, blocked, error, statu
 		</AnimatePresence>
 		<div className="settings-action-message"><Feedback compact message={error} tone="error" /></div>
 		<div className="settings-action-buttons">
-			<Button disabled={disabled || saving || blocked || count === 0} aria-busy={saving} onClick={save}>保存</Button>
+			<Button disabled={disabled || saving || blocked} aria-busy={saving} onClick={save}>保存</Button>
 			<Button variant="outline" disabled={saving || count === 0} onClick={discard}>放弃</Button>
 		</div>
 	</footer>;

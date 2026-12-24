@@ -1,8 +1,9 @@
-import { agentDir, askBeforeWrite, dispatch, host, newSession, reload, send, snapshot } from "../app-fixture.ts";
+import { agentDir, api, askBeforeWrite, dispatch, host, newSession, reload, send, snapshot } from "../app-fixture.ts";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AppClient } from "../../../src/host/client.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import type { HostEvent } from "../../../src/protocol/events.ts";
 import { preserveEnv } from "../../helpers/lifecycle.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
@@ -48,16 +49,17 @@ describe("会话提醒", () => {
 		const old = connect(host);
 		const connection = connect(host);
 		const id = snapshot().sessionId;
+		const session = api.session(id);
 		connection.attend(true, null);
 		old.attend(false);
-		await host.dispatch(prompt("检查构建"), id);
+		await session.dispatch(prompt("检查构建"));
 		expect(connection.events).toEqual([]);
 		await newSession();
-		await host.dispatch(prompt("继续检查"), id);
+		await session.dispatch(prompt("继续检查"));
 		const value = { kind: "completed", silent: true, sessionId: id, name: undefined, firstMessage: "检查构建" };
 		expect(connection.events.splice(0)).toEqual([{ type: "sessionAttention", value }]);
 		connection.attend(false);
-		await host.dispatch(prompt("总结结果"), id);
+		await session.dispatch(prompt("总结结果"));
 		expect(connection.events).toEqual([{ type: "notification", value }]);
 		connection.close();
 	});
@@ -68,12 +70,13 @@ describe("会话提醒", () => {
 		const third = host.host.createClient();
 		const connections = [host, second, third].map(connect);
 		try {
-			await second.dispatch({ action: "openSession", id }, null);
-			await third.dispatch({ action: "openSession", id }, null);
+			const secondApi = bindRequests(second);
+			await secondApi.global.dispatch({ action: "openSession", id });
+			await bindRequests(third).global.dispatch({ action: "openSession", id });
 			connections.forEach((connection, index) => connection.attend(index === 1));
 			await send("被另一窗口查看");
 			expect(connections.flatMap((connection) => connection.events)).toEqual([]);
-			await second.dispatch({ action: "new" }, id);
+			await secondApi.session(id).dispatch({ action: "new" });
 			await send("另一标签页查看不同会话");
 			expect(connections.map((connection) => connection.events.splice(0))).toEqual([
 				[], [{ type: "sessionAttention", value: expect.objectContaining({ sessionId: id, kind: "completed" }) }], [],
@@ -97,15 +100,16 @@ describe("会话提醒", () => {
 		await send("后台写文件");
 		await askBeforeWrite();
 		const id = snapshot().sessionId;
+		const session = api.session(id);
 		await newSession();
 		const connection = connect(host);
 		connection.attend(true);
-		const task = host.dispatch(prompt("后台写文件"), id);
+		const task = session.dispatch(prompt("后台写文件"));
 		try {
 			await expect.poll(() => connection.events).toEqual([
 				{ type: "sessionAttention", value: expect.objectContaining({ kind: "approval", sessionId: id, toolName: "write", firstMessage: "后台写文件" }) },
 			]);
-		} finally { await host.dispatch({ action: "abort" }, id); await task; connection.close(); }
+		} finally { await session.dispatch({ action: "abort" }); await task; connection.close(); }
 		expect(connection.events).toHaveLength(1);
 	});
 });

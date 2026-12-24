@@ -22,7 +22,7 @@ export function CodemodeActivity({ tool }: { tool: ToolActivity }) {
 	const calls = tool.nestedCalls?.calls ?? [];
 	const failures = calls.filter((call) => call.status === "error").length;
 	const error = tool.state === "failed" ? errorSummary(tool) : "";
-	return <section className="tool-activity codemode-activity">
+	return <section className="tool-activity">
 		<Collapsible open={open} onOpenChange={setExpanded}>
 			<CollapsibleTrigger className="activity-summary">
 				<CodeXml className="activity-icon" aria-hidden="true" /><span className="activity-label">codemode</span>
@@ -35,14 +35,14 @@ export function CodemodeActivity({ tool }: { tool: ToolActivity }) {
 			<ActivityError>{error}</ActivityError>
 			<CollapsibleContent lazy>
 				<div className="activity-body codemode-body">
-					<div className="codemode-calls"><AnimatePresence initial={false}>
+					<AnimatePresence initial={false}>
 						{calls.map((call) => <Reveal key={call.id}><NestedCallRow call={call} active={active} stopped={tool.state === "stopped"} /></Reveal>)}
-					</AnimatePresence></div>
+					</AnimatePresence>
 					{!active && tool.nestedCalls?.complete === false && <p className="tool-note">调用记录不完整，部分参数、调用或完成状态未保留。</p>}
 					{isRecord(tool.args) && typeof tool.args.code === "string" && <Disclosure className="tool-parameters" summary="脚本" lazy>
 						<CodeBlock label="JavaScript" language="javascript" text={tool.args.code} />
 					</Disclosure>}
-					{!active && tool.output && <Disclosure className="tool-parameters codemode-output" summary="输出给模型" lazy>
+					{!active && tool.output && <Disclosure className="tool-parameters" summary="输出给模型" lazy>
 						<CodemodeOutput output={tool.output} />
 					</Disclosure>}
 				</div>
@@ -58,7 +58,7 @@ function NestedCallRow({ call, active, stopped }: { call: NestedCallView; active
 	const tool: ToolActivity = { id: call.id, name: call.name, args: call.arguments, state, output: call.output, durationMs: call.durationMs };
 	const open = expanded ?? state === "failed";
 	const error = call.status === "error" ? errorSummary(call) : "";
-	return <Collapsible className="tool-activity nested-tool-call" open={open} onOpenChange={setExpanded}>
+	return <Collapsible className="tool-activity" open={open} onOpenChange={setExpanded}>
 		<ToolSummary tool={tool} open={open} stateLabel={state === "unavailable" ? "未完成" : undefined} />
 		<ActivityError>{error}</ActivityError>
 		<CollapsibleContent lazy><div className="nested-call-details">

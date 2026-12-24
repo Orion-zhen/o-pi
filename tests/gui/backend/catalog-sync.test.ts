@@ -28,16 +28,15 @@ describe("会话目录传输", () => {
 		await peer.acknowledge(2);
 		expect(peer.events.at(-1)).toEqual({ type: "historyInvalidated", workspaces: null });
 	});
-	it("首次全量，旧会话完成移到顶部时只传变化内容，保留顺序和未变化对象", async () => {
+	it("旧会话完成后移到顶部，只传更新的摘要并保留其余会话顺序", async () => {
 		const peer = syncPeer();
 		await peer.push({ type: "sessions", value: history });
-		const initial = peer.sessions();
-		const changed = [{ path: "/project/sessions/399.jsonl", cwd: "/project", title: "已完成", modified: "2026-09-20T00:00:00Z" }, ...history.slice(0, 399)];
+		const completed = { path: "/project/sessions/399.jsonl", cwd: "/project", title: "已完成", modified: "2026-09-20T00:00:00Z" };
+		const changed = [completed, ...history.slice(0, -1)];
 		await peer.push({ type: "sessions", value: changed });
 		expect(peer.sessions()).toEqual(changed);
-		expect(initial).toEqual(history);
-		expect(peer.sessions()?.[1]).toBe(initial?.[0]);
-		expect(JSON.stringify(peer.frames[1]).length).toBeLessThan(JSON.stringify(peer.frames[0]).length / 10);
+		const patch = peer.frames.at(-1)?.events[0];
+		expect(patch?.type === "sessionsPatch" && patch.value.flatMap(part => "values" in part ? part.values : [])).toEqual([completed]);
 	});
 	it("背压合并期间基于最后发送的目录生成增量，不引用被丢弃的中间状态", async () => {
 		const peer = syncPeer();

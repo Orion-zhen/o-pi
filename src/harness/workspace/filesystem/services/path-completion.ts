@@ -1,12 +1,12 @@
 import type path from "node:path";
 import { resolveNativeInputPath } from "../kernel/access-policy.ts";
-import type { NativeFileSystem } from "../contracts/native.ts";
+import type { NodeNativeFileSystem } from "../platform/node/native-filesystem.ts";
 
 export interface CompletionWorkspace {
 	root: string;
 	homeDirectory: string;
 	paths: typeof path.posix;
-	native: Pick<NativeFileSystem, "readdir">;
+	native: Pick<NodeNativeFileSystem, "readdir">;
 }
 
 export async function completeWorkspacePaths(workspace: CompletionWorkspace, prefix: string, canInsert: (path: string) => boolean, signal?: AbortSignal) {

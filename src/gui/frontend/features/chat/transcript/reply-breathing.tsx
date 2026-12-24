@@ -37,7 +37,7 @@ function shapeAt(progress: number): string {
 export const ReplyBreathing = memo(function ReplyBreathing({ pausing, compacting }: Pick<TranscriptSource, "pausing" | "compacting">) {
 	const summary = useSummaryLabel(compacting);
 	const label = pausing ? "正在暂停" : summary ?? "正在处理";
-	const { ref, playing } = useReplyAnimation<HTMLDivElement>(true);
+	const { ref, playing } = useReplyAnimation<HTMLDivElement>();
 	const progress = useMotionValue(0);
 	const path = useTransform(progress, shapeAt);
 	useLayoutEffect(() => {

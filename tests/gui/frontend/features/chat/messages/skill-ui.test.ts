@@ -34,6 +34,18 @@ describe("技能语义展示", () => {
 		expect(document.body.textContent).not.toContain(details.contentHash);
 	});
 
+	it("加载时显示请求的技能名，展开后离开再返回仍可阅读正文", async () => {
+		const request = assistant([call]);
+		await render(createElement(Transcript, { source: source({ messages: [request], streaming: true,
+			liveTools: [{ toolCallId: call.id, output: undefined }] }) }));
+		expect(document.querySelector(".activity-summary")?.textContent).toContain(details.name);
+		await clickButton(".activity-summary");
+		await render(null);
+		await render(createElement(Transcript, { source: source({ messages: [request, result], streaming: true }) }));
+		expect(document.querySelector(".activity-summary")?.getAttribute("aria-expanded")).toBe("true");
+		expect(document.querySelector(".skill-body h1")?.textContent).toBe("检查任务");
+	});
+
 	it("无法识别的历史技能消息仍显示原文", async () => {
 		await render(createElement(Transcript, { source: source({ messages: [{
 			role: "custom", customType: SKILL_CONTEXT_MESSAGE, display: true,
@@ -57,8 +69,8 @@ describe("技能语义展示", () => {
 			assistant([...(commentary ? [{ type: "text" as const, text: "先加载技能" }] : []), call]), result,
 			assistant([{ type: "text", text: "任务已完成" }], "stop"),
 		] }) }));
-		const outer = document.querySelector(commentary ? ".assistant-reply > .reply-content" : ".reply-activity");
-		expect(outer?.getAttribute("data-state")).toBe("closed");
-		expect(outer?.querySelector(".reply-counts")?.textContent).toContain("1 个技能");
+		const summary = document.querySelector(".assistant-reply button[aria-expanded]");
+		expect(summary?.getAttribute("aria-expanded")).toBe("false");
+		expect(summary?.textContent).toContain("1 个技能");
 	});
 });

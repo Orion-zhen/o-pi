@@ -59,19 +59,26 @@ function streamPatch(before: SessionSnapshot["streamingMessage"], after: Session
 	return { kind: "content", blocks, length: after.content.length, ...(changed ? { metadata } : {}) };
 }
 
-/** 已完成消息沿用引用，只传变化的尾部。流式正文和思考只传新增字符。 */
-export function diffSnapshot(before: SessionSnapshot, after: SessionSnapshot, appendOnly: boolean): GuiPatch {
-	const { entries, streamingMessage, ...fields } = after;
-	const value: GuiPatch["value"] = {};
-	for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
-		if (fields[key] !== before[key] && JSON.stringify(fields[key]) !== JSON.stringify(before[key]))
-			Object.assign(value, { [key]: fields[key] });
+export type LiveSnapshot = { base: SessionSnapshot; streamingMessage: SessionSnapshot["streamingMessage"] };
+
+/** 纯流式帧沿用原始快照，只比较正文。首帧或切换会话才合成完整快照。 */
+export function syncSnapshot(sent: LiveSnapshot | undefined, current: LiveSnapshot, appendOnly: boolean): GuiWireEvent {
+	const { base, streamingMessage } = current;
+	if (sent?.base.sessionId !== base.sessionId) {
+		return { type: "snapshot", value: base.streamingMessage === streamingMessage ? base : { ...base, streamingMessage } };
 	}
-	return {
-		type: "patch", sessionId: after.sessionId, value,
-		entries: tail(before.entries, entries),
-		streamingMessage: streamPatch(before.streamingMessage, streamingMessage, appendOnly),
+	const patch: GuiPatch = {
+		type: "patch", sessionId: base.sessionId, value: {},
+		streamingMessage: streamPatch(sent.streamingMessage, streamingMessage, appendOnly),
 	};
+	if (sent.base === base) return patch;
+	patch.entries = tail(sent.base.entries, base.entries);
+	for (const key of Object.keys(base) as (keyof SessionSnapshot)[]) {
+		if (key === "entries" || key === "streamingMessage") continue;
+		if (base[key] !== sent.base[key] && JSON.stringify(base[key]) !== JSON.stringify(sent.base[key]))
+			Object.assign(patch.value, { [key]: base[key] });
+	}
+	return patch;
 }
 
 function applyPatch(snapshot: SessionSnapshot, patch: GuiPatch): SessionSnapshot {

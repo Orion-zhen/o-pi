@@ -1,7 +1,5 @@
-import { contentText } from "@earendil-works/pi-ai";
 import { heicHints } from "../../harness/platform/media/heic/types.ts";
-import { isInlineImageMime } from "../../harness/platform/media/image/types.ts";
-import { USER_HISTORY_LIMIT, UserHistoryStore, buildInitialHistory, normalizeHistoryText } from "./input-history.ts";
+import { USER_HISTORY_LIMIT, UserHistoryStore, normalizeHistoryText } from "./input-history.ts";
 import type { WorkspaceSession } from "../../harness/session/workspace-session.ts";
 import { isMcpLogin } from "../../harness/context/commands.ts";
 import { directoryExists } from "../../harness/workspace/filesystem/platform/node/native-filesystem.ts";
@@ -31,13 +29,8 @@ export class InteractiveInput {
 	get running() { return this.preparing > 0; }
 
 	async load() {
-		const { session } = this;
-		const records = await this.store.load(session.cwd).catch((error: unknown) => this.historyError(error));
-		if (records) {
-			const messages = session.messages.flatMap(message => message.role === "user"
-				? [{ timestamp: message.timestamp, text: contentText(message.content, "\n") }] : []);
-			this.history = buildInitialHistory(records, messages, session.sessionId);
-		}
+		try { this.history = await this.store.load(this.session.cwd); }
+		catch (error) { this.historyError(error); }
 	}
 
 	flush() { return this.store.flush(); }
@@ -57,15 +50,8 @@ export class InteractiveInput {
 	clearQueue(restore = false) {
 		const messages = this.session.input.clearQueue();
 		if (!restore || !messages.length) return;
-		const text = messages.map(m => contentText(m.content, "")).filter(Boolean).join("\n\n");
-		const images: PromptInput["images"] = [];
-		for (const { content } of messages) {
-			if (typeof content === "string") continue;
-			for (const block of content) {
-				if (block.type === "image" && isInlineImageMime(block.mimeType)) images.push({ data: block.data, mimeType: block.mimeType });
-			}
-		}
-		this.handlers.editor(text, "prepend", images);
+		const text = messages.map(message => message.text).filter(Boolean).join("\n\n");
+		this.handlers.editor(text, "prepend", messages.flatMap(message => message.images));
 	}
 
 	async checkWorkspace(signal: AbortSignal) {
@@ -95,23 +81,15 @@ export class InteractiveInput {
 			}
 			handlers.changed();
 			if (route?.kind === "bash") {
-				await session.bash.executeBash(route.command, route.excludeFromContext);
+				await session.bash.executeBash(route.command, route.excludeFromContext, signal);
 			} else if (route?.kind === "command") {
 				const { command, args } = route;
-				const ctx = session.tools.context(commandSignal(session, signal));
-				if (command.name === "mcp") {
-					const task = command.handler(args, ctx);
-					if (isMcpLogin(args)) this.mcpLogin = login = task;
-					await task;
-				} else {
-					try { await command.handler(args, ctx); }
-					catch (error) { session.bindings.notify(`command:${command.name}: ${error}`, "error"); }
-				}
+				const task = command.handler(args, session.tools.context(commandSignal(session, signal)));
+				if (command.name === "mcp" && isMcpLogin(args)) this.mcpLogin = login = task;
+				await task;
 			} else {
-				await session.prompt(route ?? messageText(input), {
-					images: input.images.map(({ data, mimeType }) => ({ type: "image", data, mimeType })),
-					streamingBehavior: input.behavior,
-				});
+				await session.prompt(route ?? messageText(input), input.behavior,
+					input.images.map(({ data, mimeType }) => ({ type: "image", data, mimeType })));
 			}
 		} finally {
 			if (login && this.mcpLogin === login) {

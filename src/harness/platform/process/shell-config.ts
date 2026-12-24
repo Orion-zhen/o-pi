@@ -52,7 +52,10 @@ function findGitBash() {
 }
 
 function detectBash() {
-	if (!windows) return executableAt("/bin/bash") ?? findExecutableOnPath("bash");
+	if (!windows) {
+		const bash = executableAt("/bin/bash") ?? findExecutableOnPath("bash");
+		return bash ?? (process.platform === "android" ? executableAt("/system/bin/sh") : undefined);
+	}
 	for (const root of [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]]) {
 		if (!root) continue;
 		const file = executableAt(win32.join(root, "Git", "bin", "bash.exe"));

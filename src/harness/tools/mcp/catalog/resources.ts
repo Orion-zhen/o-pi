@@ -16,10 +16,11 @@ import {
 	LIST_MCP_RESOURCE_TEMPLATES_TOOL,
 	LIST_MCP_RESOURCES_TOOL,
 	READ_MCP_RESOURCE_TOOL,
+	type McpExposure,
 } from "../types.ts";
-import type { McpExposure } from "../types.ts";
-import { type McpToolDetails, type McpDefinition, saveToTempFile, toToolExposure } from "./definition.ts";
+import { type McpToolDetails, type McpDefinition, saveToTempFile } from "./definition.ts";
 
+export type McpResourceExposure = Exclude<McpExposure, "codemode">;
 type ResourceRequest = Pick<McpRequestOptions, "signal">;
 
 export interface McpResourceServer {
@@ -91,11 +92,9 @@ async function jsonResult(
 }
 
 export function createMcpResourceToolDefinitions(options: {
-	exposure: McpExposure;
+	exposure: McpResourceExposure;
 	servers: () => readonly McpResourceServer[];
 }): McpDefinition[] {
-	const readOnly = { readOnlyHint: true };
-
 	const findServer = (name: string): McpResourceServer => {
 		const servers = options.servers();
 		const server = servers.find((candidate) => candidate.name === name);
@@ -127,15 +126,15 @@ export function createMcpResourceToolDefinitions(options: {
 		if (cursor) throw new Error("cursor can only be used when a server is specified");
 		const servers = [...options.servers()].sort((a, b) => a.name.localeCompare(b.name));
 		const results = await Promise.all(servers.map(async server => {
+			let values;
 			try {
-				const values = key === "resources"
-					? await server.allResources(request)
-					: await server.allResourceTemplates(request);
-				return { items: visibleItems(server.name, values) };
+				values = key === "resources" ? await server.allResources(request) : await server.allResourceTemplates(request);
 			} catch (error) {
 				return { error: { server: server.name, error: errorMessage(error) } };
 			}
+			return { items: visibleItems(server.name, values) };
 		}));
+		signal?.throwIfAborted();
 		const items = results.flatMap(result => result.items ?? []);
 		const errors = results.flatMap(result => result.error ?? []);
 		return { [key]: items, ...(errors.length > 0 ? { errors } : {}) };
@@ -157,8 +156,7 @@ export function createMcpResourceToolDefinitions(options: {
 				nextCursor: Type.Optional(Type.String()),
 				errors: LIST_ERRORS,
 			}),
-			exposure: toToolExposure(options.exposure),
-			annotations: readOnly,
+			exposure: options.exposure,
 			async execute(_toolCallId, params, signal) {
 				return jsonResult(name, await list(key, params, signal));
 			},
@@ -171,8 +169,7 @@ export function createMcpResourceToolDefinitions(options: {
 		description: "Read a specific resource from an MCP server given the server name and resource URI.",
 		parameters: READ_PARAMETERS,
 		outputSchema: READ_OUTPUT_SCHEMA,
-		exposure: toToolExposure(options.exposure),
-		annotations: readOnly,
+		exposure: options.exposure,
 		async execute(_toolCallId, params, signal) {
 			const serverName = params.server.trim();
 			const uri = params.uri.trim();

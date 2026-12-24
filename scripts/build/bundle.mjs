@@ -8,8 +8,8 @@ export function appWorkers() {
 	];
 }
 
-export async function bundle(entry, target, options) {
-	const result = await Bun.build({ entrypoints: [entry], target, minify: true, plugins: [runtimePlugin()], ...options });
+export async function bundle(entry, target, { plugins = [], ...options } = {}) {
+	const result = await Bun.build({ entrypoints: [entry], target, minify: true, plugins: [runtimePlugin(), ...plugins], ...options });
 	if (result.outputs.length !== 1) throw new Error(`Unexpected outputs: ${entry}`);
 	return result.outputs[0];
 }

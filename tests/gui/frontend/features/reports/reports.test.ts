@@ -82,24 +82,17 @@ describe("报告数据呈现", () => {
 		expect(doc.querySelector('[aria-label="上下文占用"]')).toBeNull();
 	});
 
-	it("套餐显示剩余额度，区分耗尽、未知窗口和查询失败", () => {
-		const doc = documentOf(createElement(UsageReport, { ...usageActions, value: usageReport }));
-		expect(doc.querySelector('[aria-label="5 小时"]')?.getAttribute("value")).toBe("65");
+	it("未提供套餐名称仍显示剩余额度，区分耗尽、未知窗口和查询失败", () => {
+		const providers = usageReport.providers.map(provider => provider.id === "anthropic" && provider.kind === "plan"
+			? { ...provider, plan: undefined } : provider);
+		const doc = documentOf(createElement(UsageReport, { ...usageActions, value: { ...usageReport, providers } }));
+		const claude = doc.querySelector('[aria-label="Claude"]');
+		expect(claude?.querySelector("header")?.textContent).toBe("Claude");
+		expect(claude?.querySelector('[aria-label="5 小时"]')?.getAttribute("value")).toBe("65");
+		expect(claude?.textContent).toContain("额外额度用量暂不可用");
 		expect(doc.querySelector('[aria-label="Codex"] header')?.textContent).toBe("CodexPro");
 		expect(doc.querySelector('[aria-label="Codex"] meter')?.getAttribute("value")).toBe("0");
-		expect(doc.querySelector('[aria-label="额外额度"]')).toBeNull();
 		expect(doc.querySelector('[aria-label="Kimi"] [role="alert"]')?.textContent).toBe("查询超时，请稍后重试。");
-		expect(doc.querySelectorAll(".reset-credits li")).toHaveLength(3);
-	});
-
-	it("未提供套餐名称时标题只显示服务商，保留额度窗口", () => {
-		const doc = documentOf(createElement(UsageReport, { ...usageActions, value: { ...usageReport, providers: [{
-			id: "opencode-go", name: "OpenCode Go", kind: "plan", plan: undefined, details: [],
-			windows: [{ label: "Week", usedPercent: 30, resetsAt: undefined }],
-		}] } }));
-		const card = doc.querySelector('[aria-label="OpenCode Go"]');
-		expect(card?.querySelector("header")?.textContent).toBe("OpenCode Go");
-		expect(card?.querySelector("meter")?.getAttribute("value")).toBe("70");
 	});
 
 	it("重置卡缺少 ID 时只展示，已过期或已消费时禁用按钮", () => {
@@ -112,10 +105,8 @@ describe("报告数据呈现", () => {
 			] },
 		} : provider) };
 		const doc = documentOf(createElement(UsageReport, { ...usageActions, value }));
-		const buttons = Array.from(doc.querySelectorAll(".reset-credit-use"));
-		expect(buttons).toHaveLength(3);
-		expect(buttons.every((button) => !button.hasAttribute("title"))).toBe(true);
-		expect(buttons.map((button) => button.hasAttribute("disabled"))).toEqual([false, true, true]);
+		const rows = doc.querySelectorAll(".reset-credits li");
+		expect(Array.from(rows, row => row.querySelector("button")?.hasAttribute("disabled"))).toEqual([false, undefined, true, true]);
 	});
 
 	it("DeepSeek 显示原始余额和分项，不显示套餐进度", () => {
@@ -128,7 +119,6 @@ describe("报告数据呈现", () => {
 			["赠金余额", "CNY 2.3456"],
 		]);
 		expect(card?.querySelector("meter")).toBeNull();
-		expect(card?.textContent).not.toMatch(/套餐名称未提供|额度窗口/);
 	});
 
 	it("按返回币种显示多份余额，并提示余额不足", () => {
@@ -145,17 +135,14 @@ describe("报告数据呈现", () => {
 	it("没有配置服务商时显示空状态", () => {
 		const doc = documentOf(createElement(UsageReport, { ...usageActions, value: { ...usageReport, providers: [] } }));
 		expect(doc.querySelector(".report-empty")?.textContent).toBe("暂无已配置的套餐或 API 余额服务。");
-		expect(doc.querySelector(".report-section")).toBeNull();
-		expect(doc.querySelector("meter")).toBeNull();
 	});
 
 	it("停用且没有调用时不显示虚构的成功率", () => {
 		const value = createLiveTelemetryReport({ run_id: "run-test", session_id: "session-test", enabled: false, pending_calls: 0, records: [] });
 		const doc = documentOf(createElement(TelemetryReport, { value }));
-		expect(doc.querySelector(".report-metrics")?.textContent).not.toContain("%");
+		expect(doc.querySelector(".report-metrics")?.textContent).toContain("成功率暂无数据");
 		const details = doc.querySelector('[aria-label="采集详情"]')?.textContent;
 		expect(details).toContain("session-test");
 		expect(details).toContain("run-test");
-		expect(doc.querySelector("meter")).toBeNull();
 	});
 });

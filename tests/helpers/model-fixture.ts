@@ -20,5 +20,5 @@ export async function configureModel(agentDir: string, baseUrl: string, provider
 		api: "openai-completions", baseUrl, apiKey: options.apiKey ?? "fixture",
 		models: [{ id: "test", name: options.name ?? "Test", reasoning: options.reasoning, input: options.images ? ["text", "image"] : ["text"],
 			contextWindow: 128000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
-	} } }));
+	} } }), { mode: 0o600 });
 }

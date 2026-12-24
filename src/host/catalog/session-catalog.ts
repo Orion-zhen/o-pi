@@ -86,8 +86,9 @@ export class SessionCatalog {
 				this.workspacesFor = workspacesFor;
 				const workspaces = workspacesFor(this.options.protectedWorkspaces());
 				// 删除和替换也要通知旧工作区。
-				const invalidated = changed === null ? null : [...new Set([...(this.value ?? []), ...entries]
-					.filter((file) => changed.has(path.dirname(file.path))).map((file) => file.cwd))];
+				const invalidated = changed === null ? null : changed.size === 0 ? []
+					: [...new Set([...(this.value ?? []), ...entries]
+						.filter((file) => changed.has(path.dirname(file.path))).map((file) => file.cwd))];
 				this.workspaces = workspaces;
 				this.value = sessions;
 				this.options.publish(sessions, workspaces, invalidated);

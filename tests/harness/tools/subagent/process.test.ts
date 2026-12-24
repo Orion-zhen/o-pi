@@ -116,7 +116,7 @@ it("并发工具调用按会话排队，使用提交时的模型和工具", asyn
 	expect(tasks.get("fourth")?.tools).toEqual([]);
 });
 
-it("按预设委派时保留任务原文，侧栏收到原始事件，工具返回进度与结果并记录逐轮用量", async () => {
+it("按预设委派时保留任务原文，侧栏收到关联消息的增量，工具返回进度与结果并记录逐轮用量", async () => {
 	await writeFile(configFile("subagent"), '{"default_model":"configured","default_thinking_level":"high"}');
 	const task = '检查 "auth | tests"\n  再检查 docs';
 	const billed = { ...usage(12, 3), cacheRead: 4, totalTokens: 19, cost: { ...usage(0, 0).cost, total: 0.2, totalFromProvider: true } };
@@ -141,10 +141,11 @@ it("按预设委派时保留任务原文，侧栏收到原始事件，工具返�
 	expect(requested).toMatchObject({ task, tools: ["read"], model: "configured", thinkingLevel: "high",
 		profile: { body: "Review the changes.", projectContext: true } });
 	expect(args).not.toContain(task);
-	expect(s.observed).toEqual(events);
+	expect(s.observed).toMatchObject(events);
+	expect(s.observed[1]).toHaveProperty("message", expect.objectContaining({ role: "assistant" }));
 	const snapshots = progress.mock.calls.map(([p]) => p.details);
 	expect(snapshots[0]?.status).toBe("pending");
-	expect(snapshots).toContainEqual(expect.objectContaining({ status: "running", currentTool: "read", sessionFile: requested.sessionFile }));
+	expect(snapshots).toContainEqual(expect.objectContaining({ status: "running", model: "test/child", sessionFile: requested.sessionFile }));
 	expect(snapshots.every(p => !("output" in p))).toBe(true);
 	expect(s.appendUsage.mock.calls).toMatchObject([[{ kind: "subagent", usage: usage(6, 2) }],
 		[{ kind: "subagent", note: "scout:review", provider: "test", model: "served-model", usage: billed }]]);
@@ -270,7 +271,7 @@ it("进度展示失败时先停止子进程，再向工具调用方传播原错�
 		return child;
 	});
 	const pending = session().run({ task: "inspect" }, undefined, ({ details }) => {
-		if (details.status === "running" && details.currentTool === "read") throw failure;
+		if (details.status === "running" && details.model === "test/child") throw failure;
 	});
 	await expect(pending.catch(cause => { expect(child.exitCode).toBe(1); throw cause; })).rejects.toBe(failure);
 	expect(child.kill).toHaveBeenCalledWith("SIGTERM");

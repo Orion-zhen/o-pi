@@ -8,7 +8,6 @@ import { createApprovalGate, type ApprovalPresenter } from "../../src/harness/to
 import { lspCommand } from "../../src/harness/workspace/lsp/commands.ts";
 import type { HarnessWorkspace } from "../../src/harness/session/workspace.ts";
 import type { GateContext } from "../../src/harness/session/tools/context.ts";
-import { selectSkills } from "../../src/harness/context/skills/loader.ts";
 import { executeSkillLoad, findSkill } from "../../src/harness/context/skills/executor.ts";
 import type { SessionManager } from "../../src/harness/session/history/manager.ts";
 
@@ -20,15 +19,14 @@ export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager
 	const files = createFileTools(register, appendEntry, target.files);
 	const resources = new WorkspaceResources();
 	if (file) resources.extend("skills", file, scope);
-	const skills = (ctx: { isProjectTrusted(): boolean }) => selectSkills([...resources.skills.values()], ctx, workspace.project);
-	bindSkillTool(register, appendEntry, skills);
+	bindSkillTool(register, appendEntry, resources);
 	bindShellTools(register, target.shell);
 	return {
 		registered, prompt: workspace.prompt,
-		discover: () => workspace.discoverProjectResources(cwd, new WorkspaceResources()),
+		discover: () => workspace.discoverProjectResources(cwd, resources),
 		load: (name: string, ctx: { isProjectTrusted(): boolean }) => {
 			if (!manager) throw new Error("技能加载需要会话");
-			const candidate = findSkill(skills(ctx), name);
+			const candidate = findSkill(resources.skills(ctx.isProjectTrusted()), name);
 			return executeSkillLoad({ appendEntry }, manager, { loadedBy: "manual", candidate });
 		},
 		lsp: lspCommand(target.lsp, target.site.cwd).handler,
@@ -42,7 +40,7 @@ export function workspaceTools(workspace: HarnessWorkspace, cwd: string, manager
 		files: files as Record<keyof typeof files, (...args: unknown[]) => unknown>,
 		async close(ctx: unknown, reason: "quit" | "reload" = "quit") {
 			await files.close(ctx as GateContext, reason === "reload");
-			await workspace.closeTools(reason);
+			await workspace.closeTools?.(reason);
 		},
 	};
 }

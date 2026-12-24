@@ -19,7 +19,7 @@ const search = (limit = 8) => fixture.runtime.search({ query: "site:example.com 
 beforeEach(() => { fetchImpl.mockImplementation(async () => response()); });
 
 describe("AnySearch 辅助搜索", () => {
-	it.each(["", "$ANYSEARCH_API_KEY"])("凭据 %j 不可用时直接匿名访问", async (key) => {
+	it.each(["", "  ", "$ANYSEARCH_API_KEY"])("凭据 %j 不可用时直接匿名访问", async (key) => {
 		fixture.config.anysearch.api_key = key;
 		await expect(search()).resolves.toMatchObject({ details: { status: "success", providers: ["anysearch"],
 			results: [{ provider: "anysearch", snippet: "Pi reference\n\nPi summary" }],

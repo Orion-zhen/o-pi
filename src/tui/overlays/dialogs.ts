@@ -48,7 +48,7 @@ export function dialogContent(dialog: SessionDialog, auth: string, send: (reply:
 	const cancel = () => reply(null);
 	if (!("options" in dialog)) return {
 		kind: "field", title: auth ? "登录" : "输入", text: auth ? `${auth}\n${title}` : title, cancel,
-		initial: dialog.initial, placeholder: dialog.placeholder, secret: dialog.kind === "secret", submit: reply,
+		placeholder: dialog.placeholder, secret: dialog.kind === "secret", submit: reply,
 	};
 	const options = () => dialog.options.map(({ label, value }) => ({ kind: "action" as const, label, run: () => reply(value) }));
 	if (dialog.kind === "select") return { kind: "menu", title: "请选择", text: title, choices: options(), cancel };

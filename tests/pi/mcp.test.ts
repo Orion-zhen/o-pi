@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assert, expect, it } from "vitest";
 import { createMcpServer } from "../../src/gui/frontend/features/mcp/mcp-draft.ts";
-import { mcpEditorContent, mcpForm, savedMcpSource } from "../../src/gui/frontend/features/mcp/mcp-editor.ts";
+import { analyzeMcpEditor, mcpForm, savedMcpSource } from "../../src/gui/frontend/features/mcp/mcp-editor.ts";
 import { readMcpConfig, saveMcpConfig } from "../../src/host/config/mcp-config.ts";
 import { loadMcpConfig } from "../../src/harness/tools/mcp/config.ts";
 import { getMcpToolExposure } from "../../src/harness/tools/mcp/validate.ts";
@@ -36,7 +36,7 @@ it("mcp.json: Pi 新增 stdio 服务，opi 表单追加 HTTP 服务，Pi 修改�
 		exposure: "deferred", toolExposure: { "read_*": "direct", read_private: "hidden" },
 	};
 	const servers = [...editor.draft.servers, createMcpServer("remote", remote)];
-	const updated = mcpEditorContent({ ...editor, draft: { ...editor.draft, servers } }, saved);
+	const updated = analyzeMcpEditor({ ...editor, draft: { ...editor.draft, servers } }, saved).write?.content;
 	assert(updated);
 	await saveMcpConfig(content, updated);
 	const loaded = pi.loadMcpConfig({ ...workspace, projectTrusted: false });

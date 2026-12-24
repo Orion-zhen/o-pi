@@ -5,7 +5,7 @@ import { line } from "../ui/theme.ts";
 
 export function modelSuggestions(snapshot: SessionSnapshot, prefix: string) {
 	const items = fuzzyFilter(snapshot.models, prefix, model => [model.id, model.provider, model.name, model.label].join(" "),
-		model => (model.rank ?? 0) * 5);
+		model => model.rank * 5);
 	return items.map(model => ({
 		value: modelKey(model), label: line(model.id), description: line([model.provider, model.label].filter(Boolean).join(" · ")),
 	}));

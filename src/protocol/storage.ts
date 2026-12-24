@@ -18,7 +18,3 @@ export interface StorageGroup {
 	error: string | null;
 }
 
-export interface StorageSnapshot {
-	groups: StorageGroup[];
-}
-

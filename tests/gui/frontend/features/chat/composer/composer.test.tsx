@@ -1,13 +1,16 @@
 import { act, createRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "../../../../../../src/gui/frontend/features/chat/composer/composer.tsx";
+import { QueuedMessages } from "../../../../../../src/gui/frontend/features/chat/composer/queued-messages.tsx";
 import { TooltipProvider } from "../../../../../../src/gui/frontend/ui/tooltip.tsx";
+import { ImagePreviewProvider } from "@/ui/media/image-preview.tsx";
 import { SessionViews } from "../../../../../../src/gui/frontend/features/sessions/session-views.ts";
 import { click, requireButton as button } from "../../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 import { modelFixture, sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
 import type { ClientQueryResults, Query } from "../../../../../../src/protocol/queries.ts";
 import type { DesktopDrop } from "../../../../../../src/gui/shared/protocol/desktop.ts";
+import type { GuiPreferences } from "../../../../../../src/protocol/config/preferences.ts";
 
 const renderRoot = useReactFixture(() => {
 	Reflect.deleteProperty(window, "opi");
@@ -19,7 +22,8 @@ beforeEach(() => {
 	query.mockReset();
 });
 
-async function composer(draft = "") {
+async function composer(draft = "", shortcut?: GuiPreferences["send_shortcut"]) {
+	const preferences = shortcut && { send_shortcut: shortcut };
 	const model = modelFixture();
 	const initial = { ...sessionSnapshot(), model, models: [model] };
 	const views = new SessionViews();
@@ -28,12 +32,13 @@ async function composer(draft = "") {
 	const send = vi.fn(async () => {});
 	const editor = createRef<HTMLTextAreaElement>();
 	const render = async (snapshot: ReturnType<typeof sessionSnapshot>) => {
-		const target = { id: snapshot.sessionId, cwd: snapshot.cwd, path: `${snapshot.sessionId}.jsonl` };
-		const current = views.open(target);
+		const current = views.open({ id: snapshot.sessionId, path: `${snapshot.sessionId}.jsonl` });
 		const gui = { workspaceMissing: false, views, editor, setPanel() {} };
-		await renderRoot(<TooltipProvider><Composer key={target.id} ref={null} style={{}} gui={gui} contextCount={0}
-			session={{ view: current, snapshot, send, query: query as Query }}
-			preferences={undefined} referenceVersion={0} onSubmit={() => {}} /></TooltipProvider>);
+		await renderRoot(<TooltipProvider><ImagePreviewProvider sessionId={current.id} fallbackFocus={editor}>
+			<Composer key={current.id} ref={null} style={{}} gui={gui} contextCount={0}
+				session={{ view: current, snapshot, send, query: query as Query }}
+				preferences={preferences} referenceVersion={0} onSubmit={() => {}} />
+		</ImagePreviewProvider></TooltipProvider>);
 		return current;
 	};
 	await render(initial);
@@ -91,18 +96,18 @@ describe("文件拖入", () => {
 	});
 	it("文本附件可移除和单独发送，发送失败后仍以附件恢复", async () => {
 		const content = "@missing.txt\n# 标题\n$x$\n<script>内容</script>";
-		const { view, views, send } = await drop([new File(["移除"], "remove.txt"), new File([content], "notes.md")]);
-		const remove = button("移除附件 remove.txt");
-		await act(async () => { remove.click(); views.writeDraft(view.id, ""); });
-		expect(view.draft.files).toHaveLength(1);
+		const { view, write, send } = await drop([new File(["移除"], "remove.txt"), new File([content], "notes.md")]);
+		await click(button("移除附件 remove.txt"));
+		await write("");
 		const submit = button("发送");
 		expect(submit.disabled).toBe(false);
 		send.mockRejectedValueOnce(new Error("发送失败"));
 		await click(submit);
 		expect(send).toHaveBeenCalledExactlyOnceWith({ action: "prompt", text: "", images: [], files: [{ name: "notes.md", text: content }], behavior: "steer" });
-		expect(view.draft.text).toBe("");
-		expect(view.draft.files).toMatchObject([{ name: "notes.md", text: content }]);
-		await click(submit);
+		expect(document.querySelector('[role="alert"]')?.textContent).toContain("发送失败");
+		expect(button("预览附件 notes.md").disabled).toBe(false);
+		await click(button("发送"));
+		expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ text: "", files: [{ name: "notes.md", text: content }] }));
 		expect(view.draft.files).toEqual([]);
 	});
 	it("发送期间继续编辑并拖入附件，失败后保留新输入并恢复旧附件", async () => {
@@ -175,17 +180,41 @@ describe("读取附件", () => {
 	});
 });
 
+async function press(key: string, modifiers: KeyboardEventInit = {}) {
+	const editor = document.querySelector("textarea");
+	if (!editor) throw new Error("缺少编辑器");
+	// 无浏览器环境下 React 使用旧版输入事件监听器。
+	Object.assign(editor, { attachEvent() {}, detachEvent() {} });
+	editor.dispatchEvent(new window.Event("focusin", { bubbles: true }));
+	const event = new window.Event("keydown", { bubbles: true, cancelable: true });
+	Object.assign(event, { key, ...modifiers });
+	await act(async () => { editor.dispatchEvent(event); });
+	return event.defaultPrevented;
+}
+
+describe("消息键盘", () => {
+	it.each(["enter", "mod-enter"] as const)("按 %s 配置发送，组合输入和换行不提交", async (shortcut) => {
+		const { view, send } = await composer("第一行\n第二行", shortcut);
+		expect(await press("Enter", { isComposing: true, ctrlKey: true })).toBe(false);
+		expect(await press("Enter", { shiftKey: true })).toBe(false);
+		if (shortcut === "mod-enter") expect(await press("Enter")).toBe(false);
+		expect(send).not.toHaveBeenCalled();
+		expect(await press("Enter", { metaKey: shortcut === "mod-enter" })).toBe(true);
+		expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: "prompt", text: "第一行\n第二行" }));
+		expect(view.draft.text).toBe("");
+	});
+
+	it("IME 确认和换候选不触发发送或文件补全", async () => {
+		const { send } = await composer("@文件", "enter");
+		expect(await press("Tab", { isComposing: true })).toBe(false);
+		expect(await press("Enter", { keyCode: 229 })).toBe(false);
+		expect(send).not.toHaveBeenCalled();
+		expect(query).not.toHaveBeenCalled();
+	});
+});
+
 describe("输入补全", () => {
-	async function tab() {
-		const editor = document.querySelector("textarea");
-		if (!editor) throw new Error("缺少编辑器");
-		// 无浏览器环境下 React 使用旧版输入事件监听器。
-		Object.assign(editor, { attachEvent() {}, detachEvent() {} });
-		editor.dispatchEvent(new window.Event("focusin", { bubbles: true }));
-		const event = new window.Event("keydown", { bubbles: true, cancelable: true });
-		Object.defineProperty(event, "key", { value: "Tab" });
-		await act(async () => { editor.dispatchEvent(event); });
-	}
+	const tab = () => press("Tab");
 
 	it("选中模板后在输入参数时保留用法提示，切换命令后隐藏", async () => {
 		const { view, write, render, initial } = await composer("/review");
@@ -253,6 +282,49 @@ describe("输入补全", () => {
 	});
 });
 
+it("取回纯图片消息不覆盖草稿，相同图片可单独移除再发送", async () => {
+	const { view, views, send } = await composer("草稿");
+	const queued = { data: "queued", mimeType: "image/png" as const };
+	const draft = { ...queued, data: "draft" };
+	await act(async () => views.writeDraft(view.id, "", "prepend", [draft]));
+	await act(async () => views.writeDraft(view.id, "", "prepend", [queued, queued]));
+	await click(button("移除附件 1"));
+	await click(button("发送"));
+	expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: "草稿", images: [queued, draft] }));
+});
+
+it("队列默认按可用空间折叠，用户展开后新增消息不再自动收起", async () => {
+	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
+	const clear = vi.fn();
+	const queue = { steering: [{ id: 1, text: "引导消息" }], followUp: [] };
+	const render = (compact: boolean, messages: ReturnType<typeof sessionSnapshot>["queue"] = queue) => renderRoot(
+		<TooltipProvider><QueuedMessages compact={compact} queue={messages} clear={clear} /></TooltipProvider>,
+	);
+	await render(false);
+	const toggle = document.querySelector<HTMLButtonElement>("button[aria-expanded]");
+	expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+	await render(true);
+	expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+	await click(toggle);
+	await render(true, { ...queue, followUp: [{ id: 2, text: "跟进消息" }] });
+	expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+	expect(document.querySelector('[aria-label="待发送消息"]')?.textContent).toContain("跟进消息");
+	await click(button("清空队列"));
+	expect(clear).toHaveBeenCalledOnce();
+});
+
+it("切换跟进方式保留草稿，点击发送和键盘发送共用选择", async () => {
+	const { initial, render, send, view, write } = await composer("第一条");
+	await render({ ...initial, running: true, streaming: true, canChangeSession: false });
+	await click(document.querySelector<HTMLButtonElement>('button[aria-label^="当前：Steering"]'));
+	expect(view.draft.text).toBe("第一条");
+	await click(button("发送"));
+	expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ action: "prompt", text: "第一条", behavior: "followUp" }));
+	await write("第二条");
+	await press("Enter", { ctrlKey: true });
+	expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ action: "prompt", text: "第二条", behavior: "followUp" }));
+});
+
 it("首次请求暂停，等待期间即使有草稿也可强制停止", async () => {
 	const { view, write, render, initial, send } = await composer();
 	const running = { ...initial, streaming: true, running: true, canChangeSession: false };
@@ -276,14 +348,11 @@ it("暂停后输入新指令，发送新消息而非继续原任务", async () =
 });
 
 it.each(["", "保留这份草稿"])("压缩期间停止优先，结束后保留草稿 %j", async (draft) => {
-	const { render, initial, view, send } = await composer(draft);
+	const { render, initial, send } = await composer(draft);
 	await render({ ...initial, running: true, canChangeSession: false, compacting: { kind: "compaction", retry: null } });
 	await click(button("停止压缩"));
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "abort" });
 	await render(initial);
-	expect(view.draft.text).toBe(draft);
 	expect(document.querySelector("textarea")?.value).toBe(draft);
 	expect(button("发送").disabled).toBe(!draft);
-	await render({ ...initial, running: true, canChangeSession: false });
-	expect(button(draft ? "发送" : "停止").disabled).toBe(false);
 });

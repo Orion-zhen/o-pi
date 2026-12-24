@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from "react";
 import type { ClientQueryResults, Query } from "../../../../../protocol/queries.ts";
-import { trailingFileReference } from "../../../../../client/file-reference.ts";
+import { parseFileReference } from "../../../../../client/file-reference.ts";
 import { LatestRequest, type Remote } from "../../../../../client/latest-request.ts";
 
 export function useComposerQueries(draft: string, query: Query) {
@@ -22,11 +22,10 @@ export function useComposerQueries(draft: string, query: Query) {
 	}, [draft, query]);
 	const requestFiles = () => {
 		if (files) return false;
-		const match = trailingFileReference.exec(draft);
-		if (!match) return false;
-		const prefix = match[0].replace(/^@["']?/, "");
+		const reference = parseFileReference(draft);
+		if (!reference) return false;
 		setFiles({ state: "loading" });
-		void fileRequest.run(() => query({ query: "files", prefix }), setFiles);
+		void fileRequest.run(() => query({ query: "files", prefix: reference.prefix }), setFiles);
 		return true;
 	};
 	return {

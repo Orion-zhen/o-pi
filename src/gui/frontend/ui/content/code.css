@@ -5,7 +5,7 @@ div.code-block { margin-block: var(--space-3); min-width: 0; border: 1px solid v
 .code-toolbar button { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; padding: calc(var(--space-1) / 2) var(--space-1); border-radius: var(--radius-sm); font-size: inherit; }
 .code-toolbar button:hover { color: var(--foreground); background: var(--accent); }
 .code-toolbar button svg { width: 1em; height: 1em; }
-.code-block pre { margin: 0; padding: var(--space-4); max-block-size: 60dvh; overflow: auto; border: 0; border-radius: 0; background: transparent; white-space: pre; overflow-wrap: normal; line-height: 1.65; tab-size: 4; }
+.code-block pre { margin: 0; padding: clamp(var(--space-3), 3cqi, var(--space-4)); max-block-size: 60dvh; overflow: auto; border: 0; border-radius: 0; background: transparent; white-space: pre; overflow-wrap: normal; line-height: 1.65; tab-size: 4; }
 .code-block pre[tabindex] { border-radius: 0 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px); }
 .code-block code { font-size: var(--text-code); }
 :is(.code-block, .file-diff) .token { display: inline; }
@@ -30,4 +30,3 @@ div.code-block { margin-block: var(--space-3); min-width: 0; border: 1px solid v
 .code-block .diff-line { display: block; min-width: max-content; font-family: var(--gui-font-code); }
 .code-block .diff-line:has(.token.inserted.prefix) { background: color-mix(in srgb, var(--success) 11%, transparent); }
 .code-block .diff-line:has(.token.deleted.prefix) { background: color-mix(in srgb, var(--destructive) 9%, transparent); }
-@media (max-width: 767px) { .code-block pre { padding: var(--space-3); } }

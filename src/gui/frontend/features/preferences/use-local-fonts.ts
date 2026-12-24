@@ -20,7 +20,7 @@ export function useLocalFonts() {
 				? "未获字体访问权限，仍可手写字体名。"
 				: "无法读取本机字体，请重试或手写字体名。");
 		}
-	}, setFonts);
+	}, fonts => setFonts(fonts));
 	const empty = operation.state.state === "succeeded" && operation.state.value.length === 0;
 	return {
 		fonts, loading: operation.pending, supported: query !== undefined,

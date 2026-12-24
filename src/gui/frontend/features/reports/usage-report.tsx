@@ -7,7 +7,7 @@ import { Crossfade } from "@/ui/motion/animated.tsx";
 import type { UsageResetResult } from "../../../../protocol/actions.ts";
 import type { BalanceUsage, PlanUsage, ProviderUsage, UsageResetOutcome, UsageSnapshot } from "../../../../harness/models/usage/types.ts";
 import { usageErrorText, usageMeter } from "../../../../client/usage.ts";
-import { Bar, dateTime, Empty, Facts, Metrics, percent, ReportStamp } from "./shared.tsx";
+import { Bar, Empty, Facts, Metrics, percent, ReportStamp, useReportTime, type ReportTime } from "./shared.tsx";
 import { ResetCredits, type ResetCreditAction } from "./reset-credits.tsx";
 
 const resetMessages: Record<UsageResetOutcome, string> = {
@@ -25,6 +25,7 @@ export function UsageReport({ value, onRefresh, onUse, disabled }: {
 }) {
 	// 请求 ID 与面板同寿命，只有兑换结果明确后才更换。
 	const requests = useRef(new Map<string, string>());
+	const time = useReportTime(value === "aborted" ? undefined : value.timeZone);
 	const { state, run, pending, error } = useOperation(async (creditId?: string) => {
 		if (creditId === undefined) { await onRefresh(); return; }
 		const requestId = requests.current.get(creditId) ?? crypto.randomUUID();
@@ -43,11 +44,11 @@ export function UsageReport({ value, onRefresh, onUse, disabled }: {
 	return <div className="report-dashboard">
 		{value === "aborted" ? <Empty>用量情况查询已取消。</Empty> : <>
 			{value.providers.length === 0 && <Empty>暂无已配置的套餐或 API 余额服务。</Empty>}
-			{value.providers.map((provider) => <ProviderCard key={provider.id} provider={provider} timeZone={value.timeZone} generatedAt={value.generatedAt} resetAction={resetAction} />)}
+			{value.providers.map((provider) => <ProviderCard key={provider.id} provider={provider} time={time} generatedAt={value.generatedAt} resetAction={resetAction} />)}
 		</>}
-		<Feedback compact message={message?.text ?? error} tone={message?.tone ?? "warning"} />
+		<Feedback compact message={message?.text ?? error} tone={state.state === "failed" ? "error" : message?.tone} />
 		<div className="usage-report-footer">
-			{value !== "aborted" && <ReportStamp at={value.generatedAt} timeZone={value.timeZone} />}
+			{value !== "aborted" && <ReportStamp at={value.generatedAt} time={time} />}
 			<Button variant="outline" size="sm" disabled={resetAction.disabled} aria-busy={refreshing} onClick={() => run()}>
 				<RefreshCw aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
 				<Crossfade animateWidth value={refreshing ? "刷新中…" : "刷新"} />
@@ -56,7 +57,7 @@ export function UsageReport({ value, onRefresh, onUse, disabled }: {
 	</div>;
 }
 
-function ProviderCard({ provider, timeZone, generatedAt, resetAction }: { provider: ProviderUsage; timeZone: string; generatedAt: string; resetAction: ResetCreditAction }) {
+function ProviderCard({ provider, time, generatedAt, resetAction }: { provider: ProviderUsage; time: ReportTime; generatedAt: string; resetAction: ResetCreditAction }) {
 	const subtitle = provider.kind === "plan" ? provider.plan : provider.kind === "balance" ? "API 余额" : undefined;
 	return <section className="report-section" aria-label={provider.name}>
 		<header className="usage-provider-header">
@@ -66,14 +67,14 @@ function ProviderCard({ provider, timeZone, generatedAt, resetAction }: { provid
 		<div className="report-section-body">
 			{provider.kind === "error" ? <Feedback compact message={usageErrorText(provider.error)} tone="error" />
 				: provider.kind === "balance" ? <ApiBalance value={provider} /> : <>
-					<PlanDetails value={provider} timeZone={timeZone} />
-					{provider.resetCredits !== undefined && <ResetCredits value={provider.resetCredits} timeZone={timeZone} generatedAt={generatedAt} action={resetAction} />}
+					<PlanDetails value={provider} time={time} />
+					{provider.resetCredits !== undefined && <ResetCredits value={provider.resetCredits} time={time} generatedAt={generatedAt} action={resetAction} />}
 				</>}
 		</div>
 	</section>;
 }
 
-function PlanDetails({ value, timeZone }: { value: PlanUsage; timeZone: string }) {
+function PlanDetails({ value, time }: { value: PlanUsage; time: ReportTime }) {
 	return <>
 		{value.windows.length === 0 ? <Empty>服务商暂未提供额度窗口。</Empty> : <div className="report-bars">{value.windows.map((window, index) => {
 			const { remaining, tone } = usageMeter(window.usedPercent);
@@ -81,7 +82,7 @@ function PlanDetails({ value, timeZone }: { value: PlanUsage; timeZone: string }
 				<Bar label={[window.sectionLabel, window.label].filter(Boolean).join(" · ")} value={remaining} text={remaining === undefined ? "用量暂不可用" : `剩余 ${percent(remaining)}`} tone={tone} />
 				<dl className="usage-reset">
 					<dt>重置时间</dt>
-					<dd>{window.resetsAt === undefined ? "未提供" : <time dateTime={window.resetsAt}>{dateTime(window.resetsAt, timeZone)}</time>}</dd>
+					<dd>{window.resetsAt === undefined ? "未提供" : <time dateTime={window.resetsAt}>{time.format(window.resetsAt)}</time>}</dd>
 				</dl>
 			</div>;
 		})}</div>}

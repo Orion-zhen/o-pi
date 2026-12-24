@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { GREP_RANKING_ALGORITHM } from "../../../../../src/harness/tools/files/grep/ranking/score.ts";
 import type { CallRecord, Resource, RunRecord } from "../../../../../src/harness/observability/telemetry/types.ts";
+import { aggregateTelemetry } from "../../../../../src/harness/observability/telemetry/report/aggregate.ts";
 import { generateTelemetryReport } from "../../../../../src/harness/observability/telemetry/report/command.ts";
 import { createLiveTelemetryReport } from "../../../../../src/harness/observability/telemetry/report/live.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../../../helpers/lifecycle.ts";
@@ -27,6 +28,7 @@ function grep(index: number, regions: Resource[], group: "verified" | "related" 
 		text_hit_count: verified, returned_match_count: regions.length, returned_related_candidate_count: regions.length - verified },
 		...(regions.length > 0 && { candidates: regions.map((r, i) => ({ ...r, rank: i + 1, group, sources: [group === "verified" ? "text-literal" : "text-lexical"] })) }) });
 }
+const offline = (calls: CallRecord[]) => aggregateTelemetry([run, ...calls], { query: {}, inputFiles: [], invalidLines: 0 });
 const live = (calls: CallRecord[]) => createLiveTelemetryReport({ run_id: run.run_id, session_id: run.session_id,
 	enabled: true, pending_calls: 0, records: [run, ...calls] });
 
@@ -70,20 +72,25 @@ describe("离线遥测报告", () => {
 describe("搜索、读取与编辑的归因", () => {
 	it("范围读取定位到相交区域，后续编辑只在文件级算作有效采用", () => {
 		const search = grep(0, [region(1, 9), region(10, 20)]);
-		const { candidate_ranking: ranking } = live([search, read(1, region(12, 13)), call(2, "edit", { targets: [file()] })]).report;
+		const calls = [search, read(1, region(12, 13)), call(2, "edit", { targets: [file()] })];
+		const { candidate_ranking: ranking } = offline(calls);
 		expect(ranking.file_level).toMatchObject({ exposures: 1, actions: { inspection: 1, mutation: 1, productive: 1 } });
 		expect(ranking.region_level).toMatchObject({ exposures: 2, immediate: { mrr: { value: 0.5 } }, actions: { inspection: 1, productive: 0 } });
 		expect(ranking.by_source["text-literal"]).toMatchObject({ participation_exposures: 1, exclusive_productive: 1 });
-		expect(live([search, read()]).report.candidate_ranking.region_level.immediate).toMatchObject({ adopted_lists: 0, unknown_lists: 1 });
+		expect(offline([search, read()]).candidate_ranking.region_level.immediate).toMatchObject({ adopted_lists: 0, unknown_lists: 1 });
+		const summary = live(calls).report.candidate_ranking;
+		expect(ranking).toMatchObject(summary);
+		expect(summary).not.toHaveProperty("by_tool");
+		expect(summary).not.toHaveProperty("region_level");
 	});
 
 	it("只把采用归给最近一次搜索，不把脚本子调用或同批读取当作模型决策", () => {
 		const batch = { id: "parallel", size: 2 };
-		const { candidate_ranking, inventory } = live([
+		const { candidate_ranking, inventory } = offline([
 			call(0, "codemode"), { ...find(1), parent_call_id: "call-0" },
 			{ ...find(2), batch: { ...batch, index: 0 } }, { ...read(3), batch: { ...batch, index: 1 } },
 			find(4), read(5), call(6, "edit", { targets: [file()] }),
-		]).report;
+		]);
 		expect(inventory.calls).toBe(7);
 		expect(candidate_ranking.file_level).toMatchObject({ producer_calls: 2, search_abandonment: 1,
 			broad: { adopted_lists: 1 }, actions: { inspection: 1, mutation: 1, productive: 1 } });
@@ -93,14 +100,14 @@ describe("搜索、读取与编辑的归因", () => {
 		const time = at(1 + seconds);
 		const calls = [find(), ...Array.from({ length: index - 1 }, (_, i) => call(i + 1, "bash")),
 			{ ...read(index), at: time, started_at: at(seconds), ended_at: time }];
-		expect(live(calls).report.candidate_ranking.file_level.broad.adopted_lists).toBe(expected);
+		expect(offline(calls).candidate_ranking.file_level.broad.adopted_lists).toBe(expected);
 	});
 
 	it("按展示顺序统计排名，同一文件读两次不算两个候选", () => {
 		const paths = Array.from({ length: 6 }, (_, i) => `src/${i + 1}.ts`);
 		const selected = file("src/4.ts");
-		const ranking = live([find(0, paths), read(1, selected), read(2, file("src/2.ts")), read(3, selected),
-			call(4, "edit", { targets: [selected] })]).report.candidate_ranking.file_level;
+		const ranking = offline([find(0, paths), read(1, selected), read(2, file("src/2.ts")), read(3, selected),
+			call(4, "edit", { targets: [selected] })]).candidate_ranking.file_level;
 		expect(ranking.immediate.mrr.value).toBe(0.25);
 		expect(ranking.immediate.hit_at_k.map(item => item.converted_lists)).toEqual([0, 0, 1, 1]);
 		expect(ranking.pre_refinement.retention_at_k[1]).toMatchObject({ adopted_events: 4, retained_events: 1 });
@@ -108,11 +115,13 @@ describe("搜索、读取与编辑的归因", () => {
 	});
 
 	it("grep 区分直接命中、关联找回和空搜索，只按已展示的列表计算采用率", () => {
-		const { grep: stats, search_effectiveness } = live([grep(0, [region(1, 3)]), read(),
-			grep(2, [region(5, 7)], "related"), call(3, "edit", { targets: [file()] }), grep(4, []), find(5)]).report;
+		const calls = [grep(0, [region(1, 3)]), read(),
+			grep(2, [region(5, 7)], "related"), call(3, "edit", { targets: [file()] }), grep(4, []), find(5)];
+		const { grep: stats, search_effectiveness } = live(calls).report;
 		expect(stats).toMatchObject({ direct_match: { numerator: 1 }, related_recovery: { value: 0.5 }, empty_result: { numerator: 1 } });
 		expect(stats.ranking.by_algorithm[GREP_RANKING_ALGORITHM]).toMatchObject({ calls: 3, immediate: { lists: 2, adopted_lists: 2 }, productive: { adopted_lists: 1 } });
-		expect(search_effectiveness).toMatchObject({ calls: 4, scanned_files: 3, calls_with_scanned_file_count: 3, downstream_inspections: 1, downstream_mutations: 1 });
+		expect(search_effectiveness).toMatchObject({ calls: 4, scanned_files: 3, downstream_inspections: 1, downstream_mutations: 1 });
+		expect(offline(calls).search_effectiveness).toMatchObject({ ...search_effectiveness, calls_with_scanned_file_count: 3 });
 	});
 
 	it("多目录搜索记录范围修复，同批编辑分别保留成功与失败", () => {
@@ -129,7 +138,7 @@ describe("搜索、读取与编辑的归因", () => {
 
 it("grep 第十名被读取时计算对应的 MRR 和 nDCG@10", () => {
 	const regions = Array.from({ length: 10 }, (_, i) => region(1, 3, `src/${i + 1}.ts`));
-	const { immediate } = live([grep(0, regions), read(1, file("src/10.ts"))]).report.candidate_ranking.file_level;
+	const { immediate } = offline([grep(0, regions), read(1, file("src/10.ts"))]).candidate_ranking.file_level;
 	expect(immediate.mrr.value).toBeCloseTo(0.1);
 	expect(immediate.ndcg_at_k[3].value).toBeCloseTo(1 / Math.log2(11));
 });

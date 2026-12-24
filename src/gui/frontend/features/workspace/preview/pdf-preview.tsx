@@ -15,7 +15,7 @@ import "./pdf-preview.css";
 const assets = new URL("pdf/", document.baseURI).href;
 GlobalWorkerOptions.workerSrc = `${assets}pdf.worker.mjs`;
 
-type DocumentState = { kind: "loading" } | { kind: "error"; message: string }
+type DocumentState = { kind: "loading" } | { kind: "password" } | { kind: "error"; message: string }
 	| { kind: "ready"; document: PDFDocumentProxy; width: number; height: number };
 
 interface PdfPosition { page: number; zoom: number | "width" | "page" }
@@ -40,7 +40,7 @@ function PdfDocument({ url, size, position }: { url: string; size: number; posit
 		});
 		task.onProgress = ({ loaded }: { loaded: number }) => { if (active) setLoaded(loaded); };
 		task.onPassword = () => {
-			if (active) setState({ kind: "error", message: "此 PDF 需要密码，请先解密后预览。" });
+			if (active) setState({ kind: "password" });
 			active = false;
 			void task.destroy();
 		};
@@ -57,6 +57,7 @@ function PdfDocument({ url, size, position }: { url: string; size: number; posit
 		});
 		return () => { active = false; void task.destroy(); };
 	}, [url, attempt]);
+	if (state.kind === "password") return <p className="file-hint" role="alert">此 PDF 需要密码，请先解密后预览。</p>;
 	if (state.kind === "error") return <div className="file-hint"><p role="alert">{state.message}</p>
 		<Button variant="outline" size="sm" onClick={() => setAttempt(attempt + 1)}>重试 PDF</Button></div>;
 	if (state.kind === "loading") return <p className="file-hint" role="status">正在加载 PDF… {fileSize(loaded)} / {fileSize(size)}</p>;

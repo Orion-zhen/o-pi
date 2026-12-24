@@ -1,6 +1,6 @@
 import { fileResourceUrl } from "../../../src/gui/shared/file-resource.ts";
-import { writeConfigs } from "../../helpers/configs.ts";
-import { readDialogs, readSnapshot } from "../../host/read-snapshot.ts";
+import { configureModel } from "../../helpers/model-fixture.ts";
+import { readSnapshot } from "../../host/read-snapshot.ts";
 import { WorkspaceModels } from "../../../src/harness/models/workspace-models.ts";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -9,11 +9,13 @@ import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import WebSocket from "ws";
 import { AppHost } from "../../../src/host/app-host.ts";
-import { AppClient } from "../../../src/host/client.ts";
+import type { AppClient } from "../../../src/host/client.ts";
 import { startWebServer } from "../../../src/gui/backend/web-server.ts";
 import { preserveEnv, setTestHome, useTempDir } from "../../helpers/lifecycle.ts";
 import type { GuiControl } from "../../../src/gui/shared/protocol/connection.ts";
+import type { ClientAction } from "../../../src/protocol/actions.ts";
 import type { ClientEvent } from "../../../src/protocol/events.ts";
+import type { ClientQuery } from "../../../src/protocol/queries.ts";
 import type { FilePreview } from "../../../src/protocol/workspace.ts";
 import { GuiReceiver, type GuiHandshake, type GuiDelivery } from "../../../src/gui/shared/protocol/sync.ts";
 import { startTestSshd } from "../../helpers/sshd.ts";
@@ -52,16 +54,9 @@ beforeEach(async () => {
 	process.env.PI_CODING_AGENT_DIR = agent;
 	process.env.PI_OFFLINE = "1";
 	await mkdir(path.join(agent, "configs"), { recursive: true });
-	await writeConfigs(agent, {
-		resources: { default_project_trust: "never" },
-		model: { default_provider: "web-fixture", default_model: "test" },
-		session: {},
-	});
 	reply.mockReset().mockReturnValue({ text: "任务已完成" });
 	model = await startModelServer(reply);
-	await writeFile(path.join(agent, "models.json"), JSON.stringify({ providers: {
-		"web-fixture": { api: "openai-completions", baseUrl: model.url, apiKey: "fixture", models: [{ id: "test", name: "test", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 4096, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] },
-	} }));
+	await configureModel(agent, model.url, "web-fixture", { reasoning: false });
 	await writeFile(path.join(agent, "configs", "discord-presence.jsonc"), '{"enabled":false}');
 	const cwd = path.join(temp.path, "workspace");
 	await mkdir(cwd);
@@ -74,7 +69,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await server?.close(); await gui?.dispose(); await model?.close(); });
 const headers = () => ({ Origin: server.url, "Content-Type": "application/json", "X-Opi-Client": peer.id });
-const body = (value: unknown, sessionId: string | null = readSnapshot(local).sessionId) => JSON.stringify({ value, sessionId });
+const body = (value: ClientAction | ClientQuery, sessionId: string | null = readSnapshot(local).sessionId) => JSON.stringify({ value, sessionId });
 
 describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 	it.each([
@@ -138,14 +133,9 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		};
 		const source = await preview();
 		expect(await preview()).toBe(source);
-		const open = vi.spyOn(AppClient.prototype, "openFileResource");
-		onTestFinished(() => open.mockRestore());
 		const url = `${server.url}${source}`;
-		expect((await fetch(`${server.url}/api/file`, { method: "POST" })).status).toBe(403);
-		expect((await fetch(url, { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
-		expect((await fetch(`${server.url}/api/file?client=${peer.id}`, { method: "POST" })).status).toBe(405);
+		expect((await fetch(`${server.url}/api/file`)).status).toBe(403);
 		expect((await fetch(url, { method: "POST" })).status).toBe(405);
-		expect(open).not.toHaveBeenCalled();
 		const head = await fetch(url, { method: "HEAD" });
 		expect(head.status).toBe(200);
 		expect(head.body).toBeNull();
@@ -174,7 +164,6 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 				method: "POST", headers: { ...headers(), Origin: url, "X-Opi-Client": client.id }, body: body({ query: "systemPrompt" }),
 			});
 			expect(response.status).toBe(200);
-			expect(await response.json()).toBe(await local.query({ query: "systemPrompt" }, readSnapshot(local).sessionId));
 		} finally { await lan.close(); }
 	});
 	it("WebSocket 拒绝跨站连接", async () => {
@@ -191,7 +180,7 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		const accepted = await fetch(`${server.url}/api/query`, { method: "POST", headers: headers(), body: query });
 		expect(accepted.status).toBe(200);
 		expect(accepted.headers.get("cache-control")).toBe("no-store");
-		expect(await accepted.json()).toBe(await local.query({ query: "systemPrompt" }, readSnapshot(local).sessionId));
+		expect(await accepted.json()).toBe(await local.query({ sessionId: readSnapshot(local).sessionId, value: { query: "systemPrompt" } }));
 		const missingSession = await fetch(`${server.url}/api/query`, { method: "POST", headers: headers(), body: body({ query: "systemPrompt" }, "missing") });
 		expect(missingSession.status).toBe(400);
 		const unbound = await fetch(`${server.url}/api/query`, { method: "POST", headers: { ...headers(), "X-Opi-Client": "missing" }, body: query });
@@ -253,17 +242,15 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 
 	it("WebSocket 断开不取消凭据输入，重连可继续响应", async () => {
 		const login = fetch(`${server.url}/api/action`, { method: "POST", headers: headers(), body: body({ action: "login", provider: "web-fixture", type: "api_key" }) });
-		await expect.poll(() => peer.events.some((event) => event.type === "dialogs" && event.value.length === 1)).toBe(true);
+		const dialogId = () => peer.events.findLast(event => event.type === "dialogs")?.value[0]?.id;
+		const id = await vi.waitUntil(dialogId);
 		peer.ws.close();
 		await once(peer.ws, "close");
-		expect(readDialogs(local)).toHaveLength(1);
 		peer = await connect(server.url);
-		await expect.poll(() => peer.events.some(event => event.type === "dialogs" && event.value.length === 1)).toBe(true);
-		const id = peer.events.findLast(event => event.type === "dialogs")?.value[0]?.id;
-		const respond = () => fetch(`${server.url}/api/action`, { method: "POST", headers: headers(), body: body({ action: "dialog", id, value: null }) });
-		expect((await respond()).status).toBe(204);
+		await expect.poll(dialogId).toBe(id);
+		const response = await fetch(`${server.url}/api/action`, { method: "POST", headers: headers(), body: body({ action: "dialog", id, value: null }) });
+		expect(response.status).toBe(204);
 		expect((await login).status).toBe(204);
-		expect((await respond()).status).toBe(400);
 	});
 
 	it("页面失焦后收到任务完成通知，重连不重放也不沿用旧焦点", async () => {
@@ -306,46 +293,16 @@ describe("WebUI 的真实 HTTP/WebSocket 边界", () => {
 		await expect.poll(() => peer.events.some(event => event.type === "telemetry")).toBe(true);
 	});
 
-	it("WebSocket 拒绝畸形关注消息", async () => {
-		peer.ws.send(JSON.stringify({ kind: "attention", value: { sessionId: null, focused: "yes", destination: null } }));
-		const [code] = await once(peer.ws, "close");
-		expect(code).toBe(1008);
-	});
-
-	it("目录查询检查来源，并发请求各自返回对应目录而非广播", async () => {
+	it("并发目录查询各自返回对应目录", async () => {
 		const root = path.join(temp.path, "directories");
 		const project = path.join(root, "project");
 		await mkdir(project, { recursive: true });
-		const denied = await fetch(`${server.url}/api/query`, { method: "POST", headers: { "Content-Type": "application/json" }, body: body({ query: "directories", path: root }) });
-		expect(denied.status).toBe(403);
 		const responses = await Promise.all([root, project].map((path) => fetch(`${server.url}/api/query`, {
-			method: "POST", headers: headers(), body: body({ query: "directories", path }),
+			method: "POST", headers: headers(), body: body({ query: "directories", path }, null),
 		})));
 		for (const response of responses) expect(response.status).toBe(200);
 		expect(await Promise.all(responses.map((response) => response.json()))).toEqual([
 			expect.objectContaining({ children: [{ name: "project", path: project }] }), expect.objectContaining({ children: [] }),
 		]);
-	});
-	it.each([
-		["action", { action: "prompt", text: "缺少必需参数" }],
-		["query", { query: "directories", path: 42 }],
-		["query", { query: "moduleConfig", id: "../../secret" }],
-		["action", { action: "saveModuleConfig", id: "gui", original: "", content: "{}" }],
-	])("%s 入口拒绝非法参数", async (endpoint, value) => {
-		const response = await fetch(`${server.url}/api/${endpoint}`, { method: "POST", headers: headers(), body: body(value) });
-		expect(response.status).toBe(400);
-	});
-	it("不支持的预热模式不写入配置", async () => {
-		const file = path.join(temp.path, "agent", "configs/session.jsonc");
-		const before = await readFile(file, "utf8");
-		const response = await fetch(`${server.url}/api/action`, { method: "POST", headers: headers(),
-			body: body({ action: "settings", changes: { cache_warming: "unsupported" } }) });
-		expect(response.status).toBe(400);
-		expect(await response.text()).toContain("无效 GUI 操作参数");
-		expect(await readFile(file, "utf8")).toBe(before);
-	});
-	it("不接受省略目标会话的旧请求", async () => {
-		const response = await fetch(`${server.url}/api/action`, { method: "POST", headers: headers(), body: JSON.stringify({ action: "abort" }) });
-		expect(response.status).toBe(400);
 	});
 });

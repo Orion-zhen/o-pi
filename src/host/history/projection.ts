@@ -8,7 +8,6 @@ import { NestedMutationPath, nestedCallsWithWrites, restoreNestedMutations } fro
 function entryMessages(entry: SessionEntry, payloads: AttachmentStore, nestedCalls: NestedCallsView | undefined): ChatMessage[] {
 	return sessionEntryToContextMessages(entry).map(message => {
 		const projected = payloads.message(message);
-		if (message.role === "toolResult") payloads.releaseResult(message.toolCallId);
 		return projected.role === "toolResult" && nestedCalls ? { ...projected, nestedCalls } : projected;
 	});
 }
@@ -33,7 +32,8 @@ export class TranscriptHistory {
 		const leafId = manager.getLeafId();
 		const previous = this.value;
 		const appended = manager.getEntryCount() !== previous.entries.length;
-		if (!appended && this.leafId === leafId) return previous;
+		const sameLeaf = this.leafId === leafId;
+		if (!appended && sameLeaf) return previous;
 
 		let entries = previous.entries;
 		if (appended) {
@@ -41,10 +41,9 @@ export class TranscriptHistory {
 			entries = this.projectEntries(source, id => manager.getLabel(id));
 			this.onAppend?.(source);
 		}
-		const ids = manager.buildContextEntries().map(entry => entry.id);
-		const unchanged = ids.length === previous.contextEntryIds.length && ids.every((id, index) => id === previous.contextEntryIds[index]);
+		const contextEntryIds = sameLeaf ? previous.contextEntryIds : manager.buildContextEntries().map(entry => entry.id);
 		this.leafId = leafId;
-		this.value = { entries, contextEntryIds: unchanged ? previous.contextEntryIds : ids };
+		this.value = { entries, contextEntryIds };
 		return this.value;
 	}
 
@@ -55,7 +54,7 @@ export class TranscriptHistory {
 			const label = getLabel(entry.id);
 			const cached = previous[index];
 			if (cached) return cached.label === label ? cached : { ...cached, label };
-			return { id: entry.id, parentId: entry.parentId, type: entry.type, timestamp: entry.timestamp, label,
+			return { id: entry.id, parentId: entry.parentId, timestamp: entry.timestamp, label,
 				messages: entryMessages(entry, this.payloads, nested.get(entry.id)),
 				...(entry.type === "context_edit" && { contextEdit: { targetId: entry.targetId, omitted: entry.replacement === null } }),
 			};

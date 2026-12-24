@@ -63,7 +63,7 @@ describe("工具选择与分支状态", () => {
 		const { session, controller } = await start();
 		expect(controller.snapshot().tools.find((tool) => tool.name === "powershell")).toMatchObject({ available: true, enabled: false });
 		controller.set("powershell", true);
-		await session.prompt("查询工具");
+		await session.prompt("查询工具", "followUp");
 		expect(requestedTools()).toContain("powershell");
 	});
 
@@ -74,14 +74,14 @@ describe("工具选择与分支状态", () => {
 		const { session, controller } = await start();
 		const beforeRequest = session.sessionManager.getLeafId();
 		if (!beforeRequest) throw new Error("缺少会话起始节点");
-		await session.prompt("使用默认工具");
+		await session.prompt("使用默认工具", "followUp");
 		expect(requestedTools()).toContain("bash");
 		expect(requestedTools()).not.toContain("powershell");
 		controller.set("bash", false);
 		const powershell = findPowerShell();
 		if (powershell) controller.set("powershell", true);
-		await session.recovery.navigateTree(beforeRequest, { summarize: false });
-		await session.prompt("使用手动选择的工具");
+		await session.recovery.navigateTree(beforeRequest, { kind: "none" });
+		await session.prompt("使用手动选择的工具", "followUp");
 		if (powershell) expect(requestedTools()).toContain("powershell");
 		expect(requestedTools()).not.toContain("bash");
 	});
@@ -94,23 +94,23 @@ describe("工具选择与分支状态", () => {
 
 		const name = "mcp__fixture__probe";
 		let host = await start();
-		await host.session.prompt("使用直接工具");
+		await host.session.prompt("使用直接工具", "followUp");
 		expect(requestedTools()).toContain(name);
 		const file = host.session.sessionManager.getSessionFile();
 		await writeMcpFixture(cwd, { scriptOnly: true });
 		host = await start(file);
 		await expect.poll(() => host.controller.snapshot().tools.find(tool => tool.name === name)).toMatchObject({ exposure: "codemode" });
-		await host.session.prompt("使用恢复的工具选择");
+		await host.session.prompt("使用恢复的工具选择", "followUp");
 		expect(requestedTools()).not.toContain(name);
 	});
 
 	it("首次请求后重载保留会话选择", async () => {
 		const { session, controller, reload } = await start();
 		controller.set("bash", false);
-		await session.prompt("使用手动选择");
+		await session.prompt("使用手动选择", "followUp");
 		expect(requestedTools()).toEqual(["read", "write"]);
 		await reload(new AbortController().signal);
-		await session.prompt("重载后继续");
+		await session.prompt("重载后继续", "followUp");
 		expect(requestedTools()).toEqual(["read", "write"]);
 	});
 
@@ -118,21 +118,21 @@ describe("工具选择与分支状态", () => {
 		const { session, controller, reload } = await start();
 		controller.set("bash", false);
 		await reload(new AbortController().signal);
-		await session.prompt("沿用当前选择");
+		await session.prompt("沿用当前选择", "followUp");
 		expect(requestedTools()).toEqual(["read", "write"]);
 	});
 
 	it("恢复空工具分支时不启用未选工具，但允许手动选择", async () => {
 		let host = await start();
 		for (const name of selected(host.controller)) host.controller.set(name, false);
-		await host.session.prompt("不用工具");
+		await host.session.prompt("不用工具", "followUp");
 		expect(requestedTools()).toEqual([]);
 		const file = host.session.sessionManager.getSessionFile();
 		host = await start(file);
-		await host.session.prompt("继续不用工具");
+		await host.session.prompt("继续不用工具", "followUp");
 		expect(requestedTools()).toEqual([]);
 		host.controller.set("grep", true);
-		await host.session.prompt("使用新工具");
+		await host.session.prompt("使用新工具", "followUp");
 		expect(requestedTools()).toEqual(["grep"]);
 	});
 
@@ -142,15 +142,15 @@ describe("工具选择与分支状态", () => {
 		host.controller.set("codemode", true);
 		await host.controller.persist();
 		host.controller.set("codemode", false);
-		await host.session.prompt("保存分支选择");
+		await host.session.prompt("保存分支选择", "followUp");
 		expect(requestedTools()).toEqual(["read", "write"]);
 		const systems = host.session.messages.filter(message => message.role === "system");
 		const file = host.session.sessionManager.getSessionFile();
 		host = await start();
-		await host.session.prompt("使用全局默认值");
+		await host.session.prompt("使用全局默认值", "followUp");
 		expect(requestedTools()).toEqual(["codemode"]);
 		host = await start(file);
-		await host.session.prompt("继续旧会话");
+		await host.session.prompt("继续旧会话", "followUp");
 		expect(requestedTools()).toEqual(["read", "write"]);
 		expect(host.session.messages.filter(message => message.role === "system")).toEqual(systems);
 	});
@@ -159,35 +159,35 @@ describe("工具选择与分支状态", () => {
 		const { session, controller } = await start();
 		const prompt = () => getCurrentSystemPrompt(session.messages.filter(message => message.role === "system"));
 		controller.set("codemode", true);
-		await session.prompt("脚本调用");
+		await session.prompt("脚本调用", "followUp");
 		expect(requestedTools()).toEqual(["codemode"]);
 		expect(prompt()).toContain("read(args:");
 		controller.set("read", false);
-		await session.prompt("更新脚本目录");
+		await session.prompt("更新脚本目录", "followUp");
 		const updated = prompt();
 		expect(updated).not.toContain("read(args:");
 		expect(updated).toContain("write(args:");
 		controller.set("codemode", false);
-		await session.prompt("恢复直接调用");
+		await session.prompt("恢复直接调用", "followUp");
 		expect(requestedTools()).toEqual(["bash", "write"]);
 	});
 
 	it("重开忽略未发送的选择，切回旧分支恢复该分支的工具", async () => {
 		let host = await start();
 		host.controller.set("codemode", true);
-		await host.session.prompt("脚本分支");
+		await host.session.prompt("脚本分支", "followUp");
 		const leaf = host.session.sessionManager.getLeafId();
 		const file = host.session.sessionManager.getSessionFile();
 		if (!leaf) throw new Error("缺少分支");
 		host.controller.set("codemode", false);
 		host = await start(file);
-		await host.session.prompt("恢复脚本分支");
+		await host.session.prompt("恢复脚本分支", "followUp");
 		expect(requestedTools()).toEqual(["codemode"]);
 		host.controller.set("codemode", false);
-		await host.session.prompt("直接调用分支");
+		await host.session.prompt("直接调用分支", "followUp");
 		expect(requestedTools()).toEqual(["read", "bash", "write"]);
-		await host.session.recovery.navigateTree(leaf, { summarize: false });
-		await host.session.prompt("回到脚本分支");
+		await host.session.recovery.navigateTree(leaf, { kind: "none" });
+		await host.session.prompt("回到脚本分支", "followUp");
 		expect(requestedTools()).toEqual(["codemode"]);
 	});
 });

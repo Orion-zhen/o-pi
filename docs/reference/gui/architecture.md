@@ -4,7 +4,7 @@
 
 ## 连接
 
-[`connectGuiClient`](../../../src/gui/backend/channel.ts) 接收宿主事件，将流式正文合入会话快照。首次连接或重连时发送完整状态，随后发送快照补丁、列表变更和顺序变化。[前端连接层](../../../src/gui/frontend/connection/)处理 Web 握手并还原状态，界面订阅者直接使用还原后的数据。
+[`connectGuiClient`](../../../src/gui/backend/channel.ts) 接收宿主事件。纯流式更新只比较正文，不复制或遍历整份快照。Web 和 Android 共用 `connectGuiPage` 分派确认、焦点和观察消息。首次连接或重连时发送完整状态，随后发送快照补丁、列表变更和顺序变化。[前端连接层](../../../src/gui/frontend/connection/)处理 Web 握手并还原状态，界面订阅者直接使用还原后的数据。
 
 绘制帧带序号，最多同时有 4 帧等待确认。达到上限后，后端合并状态，收到确认再继续推送。系统通知走独立通道。工作区文件预览使用宿主签发的令牌，详见[资源传输](workspace.md#资源传输)。
 
@@ -34,7 +34,9 @@
 ## 会话与请求
 
 - [`use-gui.ts`](../../../src/gui/frontend/app/use-gui.ts) 按会话、导航、编辑器、面板、配置、连接和认证组织接口。`use-editor.ts` 管理草稿交互与文件引用，`use-session-commands.ts` 通过 `send` 提交会话操作并保留返回值。全局历史和工作区导航不附带当前会话 ID。
-- [`use-host-state.ts`](../../../src/gui/frontend/app/use-host-state.ts) 在事件入口维护当前会话、快照、草稿、对话框和报告。离线时可浏览历史，只有就绪会话挂载输入区。`SessionViews` 按会话保存草稿、附件与阅读位置。替换空会话时，宿主通过 `draftFrom` 指示前端继承草稿。
+- [`use-host-state.ts`](../../../src/gui/frontend/app/use-host-state.ts) 在事件入口维护会话、快照、对话框和报告。`SessionViews` 按会话保存草稿、附件与阅读位置。替换空会话时，宿主通过 `draftFrom` 指示前端继承草稿。删除会话时，先用路径补全会话 ID，再统一清理活动、已读记录和通知。
+- [`Sidebar`](../../../src/gui/frontend/app/sidebar.tsx) 管理历史刷新、搜索和文件区布局。关闭移动端抽屉保留这些状态，切换工作区重置搜索和布局。`useConversation` 管理消息定位、阅读位置和已读判断。离线时可浏览历史，只有就绪会话挂载输入区。
+- [`useInspector`](../../../src/gui/frontend/app/use-inspector.ts) 根据会话、文件预览和子会话决定右栏内容与报告订阅。临时打开文件或子会话时，保留上次选择的会话标签。
 - 入队消息的 ID 用来区分内容相同的消息，不写入历史。会话折叠状态按键通过 `useSyncExternalStore` 订阅，订阅时写入默认值，渲染时只读。历史工具组首次展开时挂载，定位消息时先展开所属工具组。
 - [流式 Markdown](../../../src/gui/frontend/ui/content/streaming-markdown.ts) 复用已结束的顶层块，保留新增内容在全文中的位置。正文改写或出现链接、脚注定义时重新解析全文。
 - [`use-operation.ts`](../../../src/gui/frontend/connection/use-operation.ts) 维护单次操作状态并阻止重复提交。卸载后不再调用结果回调，后台任务继续。成功回调自身抛出的错误交给[全局诊断](diagnostics.md)。
@@ -48,9 +50,9 @@
 
 网页工具草稿通过 schema 校验后，对合并值执行[运行时校验](../../../src/harness/tools/web/config-validation.ts)。前端将配置错误转为中文提示，不把规范化后的域名写回草稿。搜索引擎控件独立检查分组，其他字段出错时也不会展示残缺的列表。分组无效时，表单只在分组处提示一次，仍可重置。
 
-编辑器提交 `clean`、`invalid` 或带保存函数的 `ready` 状态。协调器据此显示页面标记、判断能否保存，并按文件顺序调用最新的保存函数。某项失败时保留该草稿，继续提交其余项。关闭后停止发起新写入。
+编辑器提交 `clean`、`invalid` 或带保存函数的 `ready` 状态。协调器按挂载顺序登记编辑器，只在脏页标记或保存条件变化时更新界面。保存时依次调用最新的保存函数。某项失败时保留该草稿，继续提交其余项。关闭后停止发起新写入。
 
-MCP 编辑器保留源码。字段校验通过且可序列化的修改才能保存，重复键会阻止序列化。外部重置通过新建 CodeMirror `EditorState` 应用，同时清除撤销历史。
+MCP 编辑器保留源码。字段校验通过且可序列化的修改才能保存，重复键会阻止序列化。保存成功后，以已校验的原文和配置值作为新基准。外部重置通过新建 CodeMirror `EditorState` 应用，同时清除撤销历史。
 
 ## 依赖与文件规则
 

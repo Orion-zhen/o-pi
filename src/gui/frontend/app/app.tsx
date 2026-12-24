@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Toolbar } from "radix-ui";
-import { AnimatePresence } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
+import { settle } from "@/ui/motion/transitions.ts";
 import { LoaderCircle } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { StatusDot } from "@/ui/icon-shapes.ts";
-import { Crossfade, Reveal } from "@/ui/motion/animated.tsx";
+import { Crossfade, Fade, Reveal } from "@/ui/motion/animated.tsx";
+import { Inspector } from "./inspector.tsx";
 import { TranscriptViewport } from "@/features/chat/transcript/transcript-viewport.tsx";
 import { useSummaryLabel } from "@/features/sessions/use-summary-label.ts";
+import { connectionLabels } from "@/connection/connection.ts";
 import { useConversation, conversationStatus } from "./use-conversation.ts";
 import { SessionConversation, ConversationPlaceholder } from "./conversation-content.tsx";
 import { RegionBoundary } from "@/diagnostics/region-boundary.tsx";
@@ -19,7 +22,6 @@ import {
 	RefreshCw,
 } from "lucide-react";
 import { AuthBanner } from "@/features/auth/auth-banner.tsx";
-import { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
 import { Dialog } from "./dialog.tsx";
 import { Panel } from "./panels.tsx";
 import { SettingsDialog } from "./settings/dialog.tsx";
@@ -31,11 +33,13 @@ import { SessionHeading } from "@/features/sessions/session-heading.tsx";
 import { locationProtocol } from "../../../harness/workspace/remote/connections/target.ts";
 import { navigateRegion } from "./region-navigation.ts";
 import { useGui } from "./use-gui.ts";
+import { useSidebarSwipe } from "./use-sidebar-swipe.ts";
+import { useAndroid } from "./use-android.ts";
 import { useStartupMotion } from "./welcome/use-startup-motion.ts";
 import { StartupEntranceContext, type StartupRegion } from "@/ui/motion/startup-entrance.tsx";
 import { isTouchInput } from "@/ui/input-mode.ts";
 import { IconButton, ToolbarIconButton } from "@/ui/icon-button.tsx";
-import { ResizeHandle } from "@/ui/resize-handle.tsx";
+import { ResizeHandle, measurePane } from "@/ui/resize-handle.tsx";
 import { Button } from "@/ui/button.tsx";
 import { Sheet, SheetTrigger } from "@/ui/sheet.tsx";
 import { TooltipProvider } from "@/ui/tooltip.tsx";
@@ -43,92 +47,58 @@ import { ImagePreviewProvider } from "@/ui/media/image-preview.tsx";
 
 export function App() {
 	const gui = useGui();
-	const { session, navigation, editor, panels, connection, config, auth } = gui;
+	const { session, navigation, editor, panels, inspector, connection, config, auth } = gui;
 	const { status } = connection;
-	const { panel, sessionPanelOpen } = panels;
-	const inspector = !sessionPanelOpen ? "closed" : panels.tab === "child" ? "child" : "open";
-	const [location, setLocation] = useState<{ sessionId: string; entryId: string }>();
-	const content = useConversation(gui, location);
-	const { snapshot: history, located, entryId: target } = content;
+	const { panel } = panels;
+	const { open: sessionPanelOpen, overlay } = inspector;
+	const { columns, collapsed, drawer, setDrawer, toggle, close, measure } = gui.workspaceLayout;
+	const docked = columns === "wide";
+	const { content, sessionId, transcript, locate, clearLocation, obscured } = useConversation(gui);
 	const ready = content.state === "ready" ? content : null;
 	const snapshot = ready?.snapshot;
 	const offline = content.state === "offline" ? content.snapshot : null;
 	const dialog = session?.dialogs[0];
-	const dialogCount = session?.dialogs.length ?? 0;
-	const [mobileOpen, setMobileOpen] = useState(false);
-	const [collapsed, setCollapsed] = useState(false);
-	const toggleSidebar = useCallback(() => setCollapsed((value) => !value), []);
-	const closeSidebar = useCallback(() => setMobileOpen(false), []);
-	const transcript = useTranscriptScroll(history?.sessionId, content.view);
-	useEffect(() => setLocation(undefined), [session?.target.id ?? null]);
-	const sessionId = history?.sessionId;
-	const locate = useCallback((entryId: string) => { if (sessionId) setLocation({ sessionId, entryId }); }, [sessionId]);
-	const preview = located?.preview;
-	const completedAt = navigation.activity.find((item) => item.sessionId === sessionId)?.completedAt ?? 0;
-	useEffect(() => {
-		if (!sessionId || snapshot?.running || preview || dialogCount) return;
-		const check = () => {
-			if (document.visibilityState === "visible" && document.hasFocus() && transcript.atLatest()) gui.markRead(sessionId, completedAt);
-		};
-		const frame = requestAnimationFrame(check);
-		const controller = new AbortController();
-		const { signal } = controller;
-		transcript.scroll.current?.addEventListener("scroll", check, { signal });
-		window.addEventListener("focus", check, { signal });
-		document.addEventListener("visibilitychange", check, { signal });
-		return () => { cancelAnimationFrame(frame); controller.abort(); };
-	}, [sessionId, snapshot?.running, preview, dialogCount, completedAt, gui.markRead, transcript.showLatest]);
-	useLayoutEffect(() => { transcript.restorePosition(); if (target) transcript.toEntry(target); }, [location, sessionId]);
+	const canInspect = navigation.canSubmit || !!offline;
+	const swipe = useSidebarSwipe(columns === "single", setDrawer, canInspect || overlay ? inspector.setOpen : undefined);
+	useAndroid(gui, close);
 	const panelContent = useRef<HTMLDivElement>(null);
 	const main = useRef<HTMLElement>(null);
-	const app = useRef<HTMLDivElement>(null);
-	const workspace = useRef<HTMLDivElement>(null);
 	const showWelcome = ready !== null && !ready.located.preview && ready.located.contextCount === 0;
-	const startup = useStartupMotion(showWelcome, Boolean(history));
+	const startup = useStartupMotion(showWelcome, !!content.snapshot);
 	const [entrances] = useState(() => new Set<StartupRegion>());
-	const restoreFocus = () => (panelContent.current ?? (isTouchInput() ? null : editor.input.current) ?? main.current)?.focus();
-	useEffect(() => {
-		const desktop = window.matchMedia("(min-width: 768px)");
-		const closeMobileSidebar = (event: MediaQueryListEvent) => {
-			if (event.matches) setMobileOpen(false);
-		};
-		desktop.addEventListener("change", closeMobileSidebar);
-		return () => desktop.removeEventListener("change", closeMobileSidebar);
-	}, []);
-	if (status === "restarted") return <main className="session-placeholder">
-		<h1>请刷新页面</h1><p>Web 服务已重启。</p><Button onClick={() => window.location.reload()}>刷新页面</Button>
+	const restoreFocus = () => (panelContent.current ?? (isTouchInput() ? null : editor.input.current) ?? main.current)?.focus({ preventScroll: true });
+	const restorePanelFocus = () => {
+		const menu = main.current?.querySelector<HTMLElement>(".mobile-menu");
+		if (menu) menu.focus({ preventScroll: true });
+		else restoreFocus();
+	};
+	if (status === "restarted" || connection.failure) return <main className="session-placeholder">
+		<h1>{connectionLabels[status]}</h1><p>{connection.failure ?? "Web 服务已重启。"}</p>
+		{status === "restarted" ? <Button onClick={() => window.location.reload()}>刷新页面</Button>
+			: <Button onClick={connection.reconnect} disabled={status === "connecting"}>重新连接</Button>}
 	</main>;
 	const protocol = locationProtocol(navigation.cwd)?.name.toUpperCase();
 	const statusInfo = conversationStatus(gui, content, protocol);
 	return (
 		<NotificationErrorContext value={gui.notifications.reportError}><TooltipProvider>
 			<ImagePreviewProvider sessionId={session?.target.id ?? null} fallbackFocus={main}><StartupEntranceContext value={entrances}>
-			<Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-				<div className="app" onKeyDown={navigateRegion} data-collapsed={collapsed} ref={app} style={navigation.layout.style}>
-					<RegionBoundary scope="sidebar"><Sidebar
-						gui={navigation}
+			<Sheet open={drawer} drag={swipe.left} onOpenChange={setDrawer}>
+				<div className="app" {...swipe.handlers} onKeyDown={navigateRegion} data-columns={columns} ref={measure} style={navigation.layout.style}>
+					{columns && <RegionBoundary scope="sidebar"><Sidebar
+						{...navigation}
 						collapsed={collapsed}
-						toggle={toggleSidebar}
-						close={closeSidebar}
-					/></RegionBoundary>
-					<ResizeHandle label="调整左侧栏宽度" className="sidebar-resize" value={navigation.layout.values.left} change={(value, persist) => navigation.layout.set("left", value, persist)} measure={() => {
-						const sidebar = app.current?.querySelector<HTMLElement>(".sidebar");
-						const available = app.current?.clientWidth ?? 0;
-						const right = sessionPanelOpen ? workspace.current?.querySelector<HTMLElement>(".session-sidebar") : null;
-						const beside = window.matchMedia("(min-width: 64.001em)").matches;
-						const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-						const min = Math.min(8 * rem, available * 0.25);
-						const mainMin = Math.min(20 * rem, (workspace.current?.clientWidth ?? available) * 0.45);
-						return { value: sidebar?.getBoundingClientRect().width ?? 0, min, max: Math.max(min, available - mainMin - (beside ? right?.getBoundingClientRect().width ?? 0 : 0) - 16) };
-					}} />
-					<div className="chat-workspace" ref={workspace} data-inspector={inspector}>
-					<main className="main-panel" data-focus-region ref={main} tabIndex={-1} {...startup.interaction}>
+						toggle={toggle} close={close} drawer={columns === "single"} inert={overlay}
+					/></RegionBoundary>}
+					{columns && columns !== "single" && !collapsed && <ResizeHandle label="调整左侧栏宽度" className="sidebar-resize" inert={overlay}
+						value={navigation.layout.values.left} change={(value, persist) => navigation.layout.set("left", value, persist)}
+						measure={handle => measurePane(handle, "left")} />}
+					<AnimatePresence>{overlay && columns === "split" && <Fade className="inspector-shade" aria-hidden onClick={inspector.dismissOverlay} />}</AnimatePresence>
+					<motion.div className="chat-workspace" layout="position" layoutDependency={columns} transition={settle}>
+					<main className="main-panel" data-focus-region ref={main} tabIndex={-1} {...startup.interaction} inert={overlay} aria-hidden={overlay}>
 						<RegionBoundary scope="toolbar"><header className="topbar" data-focus-fallback>
-							<SheetTrigger asChild>
-								<IconButton className="mobile-menu" label="菜单">
-									<PanelLeft />
-								</IconButton>
-							</SheetTrigger>
+							<AnimatePresence initial={false}>{columns === "single" && <Fade className="flex">
+								<SheetTrigger asChild><IconButton className="mobile-menu" label="菜单"><PanelLeft /></IconButton></SheetTrigger>
+							</Fade>}</AnimatePresence>
 							{content.state !== "placeholder" ? (
 								<SessionHeading key={content.target.id} name={content.snapshot.name} titleGeneration={snapshot?.titleGeneration ?? null} send={content.send} />
 							) : (
@@ -136,24 +106,24 @@ export function App() {
 							)}
 							<ConnectionStatus {...statusInfo} />
 							<Toolbar.Root aria-label="会话工具" className="flex items-center gap-[inherit]">
-								{!connection.connected && <ToolbarIconButton label="重新连接" onClick={connection.reconnect}><RefreshCw /></ToolbarIconButton>}
+								{!connection.connected && !connection.reconnecting && <ToolbarIconButton label="重新连接" onClick={connection.reconnect}><RefreshCw /></ToolbarIconButton>}
 								{connection.connected && snapshot?.remoteDisconnected && <ToolbarIconButton label={`重新连接 ${protocol}`} disabled={!snapshot.canChangeSession}
 									onClick={() => void navigation.globalSend({ action: "workspace", path: snapshot.cwd }).catch(navigation.setError)}><RefreshCw /></ToolbarIconButton>}
 								{session ? <SessionActions key={`actions:${session.target.id}`} workspace={navigation} session={session} canSubmit={navigation.canSubmit}
 									canCopySession={gui.canCopySession} openSystem={() => panels.openReport(session.query, "system")} setPanel={panels.setPanel} notifications={gui.notifications} />
 									: <ToolbarIconButton label="会话操作" disabled><Ellipsis /></ToolbarIconButton>}
 								<ToolbarIconButton
-									label={sessionPanelOpen ? "收起会话信息" : "展开会话信息"}
+									className="inspector-toggle" label={sessionPanelOpen ? "收起会话信息" : "展开会话信息"}
 									aria-expanded={sessionPanelOpen}
-									disabled={!navigation.canSubmit && !offline}
+									disabled={!canInspect}
 									onClick={() => {
-										panels.setSessionPanelOpen(!sessionPanelOpen);
+										inspector.setOpen(!sessionPanelOpen);
 										if (sessionPanelOpen) restoreFocus();
 									}}
 								><PanelRight /></ToolbarIconButton>
 							</Toolbar.Root>
 						</header></RegionBoundary>
-						<div className="conversation-canvas">
+						<div className="conversation-canvas" inert={connection.reconnecting}>
 						<AnimatePresence initial={false}>
 						<Feedback message={config.document?.state === "error" ? `界面配置无法加载：${config.document.message}` : ""} tone="error" variant="banner">
 							<Button variant="ghost" size="sm" onClick={() => panels.setPanel({ kind: "settings" })}>打开设置</Button>
@@ -161,11 +131,11 @@ export function App() {
 						{auth.auth && session && <Reveal key="auth"><AuthBanner auth={auth.auth} url={auth.authUrl} deviceCode={auth.deviceCode} send={session.send} error={auth.error} onError={auth.setError} /></Reveal>}
 						</AnimatePresence>
 						<div className="transcript-shell">
-						<TranscriptViewport transcript={transcript} sessionId={sessionId ?? null} onLatest={() => { if (!preview) setLocation(undefined); }}>
+						<TranscriptViewport transcript={transcript} sessionId={sessionId ?? null} onLatest={() => { if (!content.located?.preview) clearLocation(); }}>
 							<RegionBoundary scope="messages">
 								{content.state === "placeholder" ? <ConversationPlaceholder content={content} setError={navigation.setError} />
-									: <SessionConversation key={content.snapshot.sessionId} session={content} navigation={navigation} editor={editor} config={config} panels={panels} showWelcome={showWelcome} startup={startup}
-										clearLocation={() => setLocation(undefined)} transcript={transcript} />}
+									: <SessionConversation key={content.snapshot.sessionId} session={content} navigation={navigation} editor={editor} config={config} panels={panels} inspector={inspector} showWelcome={showWelcome} startup={startup}
+										clearLocation={clearLocation} transcript={transcript} />}
 							</RegionBoundary>
 						</TranscriptViewport>
 						<div className="conversation-resize-track" aria-label="对话宽度调整" onPointerMove={(event) => {
@@ -189,27 +159,24 @@ export function App() {
 							session={ready} contextCount={ready.located.contextCount} preferences={config.document?.state === "ready" ? config.document.value : undefined} onSubmit={transcript.followLatest} referenceVersion={editor.referenceVersion} /></RegionBoundary>}
 						</div>
 						<Notifications items={gui.notifications.items} dismiss={gui.notifications.dismiss}
-							suspended={Boolean(panel) || Boolean(dialog) || mobileOpen} />
+							suspended={obscured} />
 					</main>
-					<ResizeHandle label="调整右侧栏宽度" className="info-resize" value={navigation.layout.values.right} change={(value, persist) => navigation.layout.set("right", value, persist)} measure={() => {
-						const sidebar = workspace.current?.querySelector<HTMLElement>(".session-sidebar");
-						const available = workspace.current?.clientWidth ?? 0;
-						const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-						const min = Math.min(12 * rem, available * 0.4);
-						return { value: sidebar?.getBoundingClientRect().width ?? 0, min, max: Math.max(min, available - Math.min(20 * rem, available * 0.45) - 8), scale: -1 };
-					}} />
-					<aside className="session-sidebar" data-focus-region aria-label="会话信息" inert={!sessionPanelOpen} aria-hidden={!sessionPanelOpen}>
-						{session && <RegionBoundary scope="session-sidebar" key={sessionId}><SessionInspector session={session} panels={panels} workspace={navigation} locate={locate} /></RegionBoundary>}
-					</aside>
-					</div>
+					{docked && sessionPanelOpen && <ResizeHandle label="调整右侧栏宽度" className="info-resize"
+						value={navigation.layout.values.right} change={(value, persist) => navigation.layout.set("right", value, persist)}
+						measure={handle => measurePane(handle, "right")} />}
+					{columns && <Inspector inspector={inspector} docked={docked} drag={swipe.right}>
+						{session && <RegionBoundary scope="session-sidebar" key={sessionId}><SessionInspector session={session} inspector={inspector} workspace={navigation} locate={locate} /></RegionBoundary>}
+					</Inspector>}
+					</motion.div>
 				</div>
 			</Sheet>
 			<AnimatePresence mode="wait">
 			{panel?.kind === "settings" ? <RegionBoundary scope="settings" inline={false} key="settings" onFailure={panels.closePanel}>
-				<SettingsDialog ref={panelContent} close={panels.closePanel} session={session} guiConfig={config.document} dispatch={navigation.globalSend} globalQuery={navigation.globalQuery} navigating={connection.navigating} connected={connection.connected} refreshGuiConfig={config.refresh} restoreFocus={restoreFocus} />
+				<SettingsDialog ref={panelContent} close={panels.closePanel} session={session} guiConfig={config.document} dispatch={navigation.globalSend} globalQuery={navigation.globalQuery} workspaceQuery={navigation.workspaceQuery}
+					navigating={connection.navigating} connected={connection.connected} refreshGuiConfig={config.refresh} restoreFocus={restorePanelFocus} />
 			</RegionBoundary> : panel && session?.state === "ready" && (
 				<RegionBoundary scope="panel" inline={false} key={`${session.target.id}:${panel.kind}`} onFailure={panels.closePanel}><Panel
-					ref={panelContent} restoreFocus={restoreFocus} close={panels.closePanel}
+					ref={panelContent} restoreFocus={restorePanelFocus} close={panels.closePanel}
 					panel={panel} snapshot={session.snapshot} send={session.send} query={session.query} onUsage={panels.updateUsage} canSubmit={navigation.canSubmit}
 				/></RegionBoundary>
 			)}

@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import type { ModelInfo, SessionSnapshot } from "../../../../protocol/session-snapshot.ts";
 import type { ModuleConfigField } from "./module-schema.ts";
-import { manualToolNames, toolEntries } from "../../../../harness/tools/defaults/entries.ts";
+import { manualToolNames } from "../../../../harness/tools/defaults/entries.ts";
 import { isEditableTool } from "../../../../harness/tools/defaults/types.ts";
 import { Switch } from "@/ui/switch.tsx";
 import { Input } from "@/ui/input.tsx";
@@ -12,7 +12,7 @@ import type { ConfigField } from "./module-fields.ts";
 import { SettingsChoice, SettingsRow, SettingsSelect } from "@/forms/settings-controls.tsx";
 import { SettingsListField } from "@/forms/list-field.tsx";
 import { SettingsNumber } from "@/forms/number.tsx";
-import { isRecord } from "../../../../harness/platform/record.ts";
+import { isRecord, isStringArray } from "../../../../harness/platform/record.ts";
 
 function fieldUnit({ path, unit }: ConfigField) {
 	if (path.endsWith("_seconds")) return "秒";
@@ -34,18 +34,15 @@ export function ConfigRow({ field, schema, valueAt, models, currentModel, tools 
 		<SettingsRow label={label} layout={layout} disabled={disabled} {...(reset && { reset: { value, ...reset } })}
 			{...(schema.type === "boolean" && { htmlFor: id })}>{control}</SettingsRow>;
 
-	if (field.type === "defaultTools") {
-		const entries = toolEntries(value);
-		if (!entries) throw new Error("缺少默认工具列表");
-		const available = tools.filter(tool => !tool.mcp && isEditableTool(tool));
-		return row(<SettingsToolField {...props} tools={available} value={manualToolNames(entries)} />, "wide");
-	}
 	if (schema.type === "boolean" && typeof value === "boolean")
 		return row(<Switch id={id} aria-label={label} checked={value} disabled={disabled} onCheckedChange={change} />);
 	if ((schema.type === "integer" || schema.type === "number") && typeof value === "number")
 		return row(<SettingsNumber {...props} value={value} unit={fieldUnit(field)} limits={schema} step={schema.type === "integer" ? 1 : "any"} />);
-	if (schema.type === "array" && Array.isArray(value) && value.every((item: unknown) => typeof item === "string"))
-		return row(<SettingsListField {...props} value={value} />, "wide");
+	if (schema.type === "array" && isStringArray(value)) {
+		if (field.type !== "defaultTools") return row(<SettingsListField {...props} value={value} />, "wide");
+		const available = tools.filter(tool => !tool.mcp && isEditableTool(tool));
+		return row(<SettingsToolField {...props} tools={available} value={manualToolNames(value)} />, "wide");
+	}
 	const validString = typeof value === "string" || value === null && schema.nullable;
 	if (schema.type !== "string" || !validString)
 		throw new Error(`设置字段缺少有效的展示值: ${field.path}`);

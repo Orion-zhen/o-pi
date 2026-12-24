@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { createTestSession } from "../../../../helpers/session-manager.ts";
-import type { CustomMessageEntry, SessionEntry } from "../../../../../src/harness/session/history/types.ts";
+import type { CustomMessageEntry } from "../../../../../src/harness/session/history/types.ts";
 import { SKILL_CONTEXT_MESSAGE, type SkillLoadDetails } from "../../../../../src/harness/context/skills/types.ts";
 import { AttachmentStore } from "../../../../../src/host/history/attachment-store.ts";
 import { TranscriptHistory } from "../../../../../src/host/history/projection.ts";
@@ -11,15 +11,14 @@ import { renderWithTooltip } from "../../../helpers/render.ts";
 
 const body = "先检查任务范围。";
 const header = '<invoked_skill root="skill://development"/>';
-const skill: CustomMessageEntry<SkillLoadDetails> = {
-	type: "custom_message", id: "skill-entry", parentId: null, timestamp: "2026-09-20T00:00:00.000Z",
-	customType: SKILL_CONTEXT_MESSAGE, display: true, content: `${header}\n\n${body}`,
-	details: { name: "development", root: "skill://development", scope: "user", loadedBy: "manual", contentHash: "hash", deduplicated: false, chars: body.length },
+const skill = {
+	customType: SKILL_CONTEXT_MESSAGE, content: `${header}\n\n${body}`,
+	details: { name: "development", root: "skill://development", scope: "user", loadedBy: "manual", contentHash: "hash", deduplicated: false, chars: body.length } satisfies SkillLoadDetails,
 };
 
-function render(entry: SessionEntry) {
+function render({ customType, content, details }: Pick<CustomMessageEntry, "customType" | "content" | "details">) {
 	const manager = createTestSession();
-	manager.copyEntries(manager.getHeader(), [entry]);
+	const entry = manager.appendCustomMessageEntry(customType, content, true, details);
 	const history = new TranscriptHistory(new AttachmentStore()).project(manager);
 	return renderWithTooltip(createElement(SessionTree, {
 		entries: history.entries, leafId: entry.id, send: async () => {}, locate() {},

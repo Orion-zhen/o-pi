@@ -26,7 +26,7 @@ export class InteractiveModels {
 	private edited: string[] | undefined;
 	private defaults: string[] = [];
 	private catalogRefresh: Promise<void> | undefined;
-	private loginController: AbortController | undefined;
+	private activeLogin: { type: AuthType; controller: AbortController } | undefined;
 
 	constructor(
 		private runtime: WorkspaceRuntime,
@@ -42,7 +42,7 @@ export class InteractiveModels {
 	// 项目配置与全局配置可以不同，只有用户手动编辑才暂停展开通配符。
 	get ids() { return this.edited ?? this.configured; }
 	get pending() { return this.edited; }
-	get loggingIn() { return this.loginController !== undefined; }
+	get loginType() { return this.activeLogin?.type; }
 	hasDefaultChanges() { return !sameScope(this.ids, this.defaults); }
 
 	updateScope({ scope, defaultScope }: ReturnType<WorkspaceRuntime["resolveScopes"]>) {
@@ -94,11 +94,12 @@ export class InteractiveModels {
 		if (!aborted && errors.size && session.settingsManager.notices.models) session.bindings.notify(`模型列表刷新失败: ${[...errors.keys()].join(", ")}`, "warning");
 	}
 
-	cancelLogin() { this.loginController?.abort(); }
+	cancelLogin() { this.activeLogin?.controller.abort(); }
 
 	async login(provider: string, type: AuthType) {
-		if (this.loggingIn) throw new Error("已有登录流程正在进行。");
-		const controller = this.loginController = new AbortController();
+		if (this.activeLogin) throw new Error("已有登录流程正在进行。");
+		const controller = new AbortController();
+		this.activeLogin = { type, controller };
 		const { signal } = controller;
 		const { session } = this.runtime;
 		this.changed();
@@ -127,7 +128,7 @@ export class InteractiveModels {
 		} catch (error) {
 			if (!signal.aborted || error !== signal.reason) throw error;
 		} finally {
-			this.loginController = undefined;
+			this.activeLogin = undefined;
 			this.auth.notify(null);
 			this.changed();
 		}

@@ -19,7 +19,6 @@ function SettingsView({ children }: { children: ReactNode }) {
 	const state = useSettingsCoordinator();
 	return <TooltipProvider><SettingsStateContext value={state}>
 		{children}
-		<output aria-label="未保存页面">{[...state.dirtyPages].sort().join(",")}</output>
 		<SettingsActions {...state} count={state.dirtyPages.size} disabled={false} />
 	</SettingsStateContext></TooltipProvider>;
 }

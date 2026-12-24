@@ -28,16 +28,19 @@ export async function sharedAssets(root, staging, platform) {
 	const wasm = new Set(["web-tree-sitter/web-tree-sitter.wasm", ...Object.values(TREE_SITTER_LANGUAGES).map(({ grammar }) => grammar)]);
 	for (const spec of wasm) files.push([require.resolve(spec), `wasm/${spec}`]);
 	files.push([require.resolve("@silvia-odwyer/photon-node/photon_rs_bg.wasm"), "wasm/photon_rs_bg.wasm"]);
-	const pdf = path.dirname(require.resolve("pdfjs-dist/package.json"));
-	for (const dir of ["cmaps", "standard_fonts", "wasm"]) files.push(...await directory(path.join(pdf, dir), `pdf/${dir}`));
-	files.push([path.join(pdf, "legacy/build/pdf.worker.min.mjs"), "pdf/pdf.worker.mjs"]);
-	files.push([await resolveCanvas(platform, path.join(staging, "native-packages")), "native/canvas.node"]);
+	// Android 的文本引擎不携带依赖原生 Canvas 的 PDF 资源。
+	if (platform.os !== "android") {
+		const pdf = path.dirname(require.resolve("pdfjs-dist/package.json"));
+		for (const dir of ["cmaps", "standard_fonts", "wasm"]) files.push(...await directory(path.join(pdf, dir), `pdf/${dir}`));
+		files.push([path.join(pdf, "legacy/build/pdf.worker.min.mjs"), "pdf/pdf.worker.mjs"]);
+		files.push([await resolveCanvas(platform, path.join(staging, "native-packages")), "native/canvas.node"]);
+	}
 	return under("resources", files);
 }
 
 export async function localAssets(root, platform) {
 	const files = await directory(path.join(root, "docs"), "docs");
-	if (platform.os !== "win32") files.push([path.join(root, "assets/sudo-askpass.sh"), "assets/sudo-askpass.sh"]);
+	if (platform.os !== "win32" && platform.os !== "android") files.push([path.join(root, "assets/sudo-askpass.sh"), "assets/sudo-askpass.sh"]);
 	for (const name of ["README.md", "agent/models.example.jsonc"]) files.push([path.join(root, name), name]);
 	files.push([require.resolve("quickjs-wasi/quickjs.wasm"), "wasm/quickjs.wasm"]);
 	return under("resources", files);
@@ -71,7 +74,7 @@ export async function withWorkers(assets, runtime) {
 async function filesFor(target, { root, shared, local, gui }) {
 	if (target === "remote-worker") return shared;
 	const files = [...shared, ...local];
-	if (target === "tui") return files;
+	if (target === "tui" || target === "android") return files;
 
 	const { frontend, reader } = await gui;
 	files.push(...reader);

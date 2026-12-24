@@ -1,7 +1,6 @@
 import type { MessageUpdateEvent, MessageEndEvent } from "../../session/events.ts";
 import type { CommandNotifications } from "../../session/tools/context.ts";
-import type { WorkspaceSite } from "../../workspace/site.ts";
-import { DiscordPresenceService, type PresenceStartContext } from "./service.ts";
+import type { DiscordPresenceService } from "./service.ts";
 
 const COMMAND_COMPLETIONS = ["on", "off", "status", "reload"] as const;
 
@@ -34,14 +33,7 @@ export function presenceMessageEnd(service: DiscordPresenceService, event: Messa
 	service.onMessageAbort(String(event.message.timestamp));
 }
 
-interface PresenceSession {
-	cwd: string;
-	model: PresenceStartContext["model"];
-	isIdle: boolean;
-	sessionName: string | undefined;
-}
-
-export function presenceCommand(current: DiscordPresenceService, session: PresenceSession, site: WorkspaceSite) {
+export function presenceCommand(current: DiscordPresenceService) {
 	return {
 		name: "presence",
 		description: "Control Discord rich presence.",
@@ -59,9 +51,9 @@ export function presenceCommand(current: DiscordPresenceService, session: Presen
 			const command = args.trim().toLowerCase();
 			switch (command) {
 				case "": case "status": break;
-				case "on": await current.enable(startContext(session, site)); break;
+				case "on": await current.enable(); break;
 				case "off": await current.disable(); break;
-				case "reload": await current.reload(startContext(session, site)); break;
+				case "reload": await current.reload(); break;
 				default: {
 					const profile = parseProfile(command);
 					if (profile === undefined) {
@@ -73,16 +65,6 @@ export function presenceCommand(current: DiscordPresenceService, session: Presen
 			}
 			notifyStatus(ctx, current);
 		},
-	};
-}
-
-export function startContext(ctx: PresenceSession, site: WorkspaceSite): PresenceStartContext {
-	const cwd = site.cwd(ctx);
-	return {
-		project: site.paths.basename(cwd) || cwd, configProject: site.configProject(ctx),
-		model: ctx.model,
-		sessionName: ctx.sessionName,
-		idle: ctx.isIdle,
 	};
 }
 

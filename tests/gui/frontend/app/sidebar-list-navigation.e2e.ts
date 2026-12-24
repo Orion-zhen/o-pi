@@ -29,7 +29,7 @@ test("会话树按显示顺序上下导航，跳到虚拟列表末尾后仍能�
 	const snapshot = sessionSnapshot();
 	for (let i = 0; i < 120; i++) {
 		const id = `entry-${i}`;
-		snapshot.entries.push({ type: "message", id, parentId: snapshot.leafId, timestamp: new Date(i).toISOString(), label: undefined,
+		snapshot.entries.push({ id, parentId: snapshot.leafId, timestamp: new Date(i).toISOString(), label: undefined,
 			messages: [{ role: "user", content: `消息 ${i}`, timestamp: i }] });
 		snapshot.leafId = id;
 	}

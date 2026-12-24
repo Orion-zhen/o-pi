@@ -14,7 +14,7 @@ it("标签保存中禁止重复提交，失败保留编辑内容，重试成功�
 	const second = Promise.withResolvers<void>();
 	const send = vi.fn<Send>().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
 	const message = { role: "user", content: "检查项目", timestamp: 1 } as const;
-	await render(<TooltipProvider><EntryActions entry={{ id: "entry", parentId: null, type: "message", timestamp: new Date(message.timestamp).toISOString(), label: "待检查", messages: [message] }} message={message} send={send} /></TooltipProvider>);
+	await render(<TooltipProvider><EntryActions entry={{ id: "entry", parentId: null, timestamp: new Date(message.timestamp).toISOString(), label: "待检查", messages: [message] }} message={message} send={send} /></TooltipProvider>);
 	await click(button("编辑标签"));
 	const form = document.querySelector("form");
 	if (!form) throw new Error("缺少标签表单");

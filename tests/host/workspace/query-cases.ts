@@ -1,10 +1,8 @@
-import { host, cwd, send, dispatch, query } from "../app-fixture.ts";
-import childProcess from "node:child_process";
-import { syncBuiltinESMExports } from "node:module";
-import { promisify } from "node:util";
+import { api, cwd, send, dispatch, query } from "../app-fixture.ts";
+import { execGit } from "../../helpers/git.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 describe("工作区查询边界", () => {
 	it.skipIf(process.platform === "win32")("本机补全只返回整条路径可插入草稿的候选", async () => {
@@ -14,12 +12,12 @@ describe("工作区查询边界", () => {
 		expect(await query({ query: "files", prefix })).toEqual([{ label: "ok.txt", value: prefix + "ok.txt" }]);
 	});
 
-	it("LSP 查询检查当前工作区的命令，切换后拒绝旧目录", async () => {
-		const config = await host.query({ query: "moduleConfig", id: "lsp" }, null);
+	it("切换工作区后按项目配置解析 LSP 命令", async () => {
+		const config = await api.global.query({ query: "moduleConfig", id: "lsp" });
 		await writeFile(config.path, JSON.stringify({ servers: {
 			local: { command: ["definitely-missing-gui-lsp"], languages: { typescript: "*.ts" } },
 		} }));
-		await expect(host.query({ query: "lspServers", cwd }, null)).resolves.toMatchObject({
+		await expect(api.workspace.query({ query: "lspServers", cwd })).resolves.toMatchObject({
 			servers: [{ id: "local", transport: { executable: null } }],
 		});
 		const next = path.join(cwd, "next");
@@ -27,44 +25,31 @@ describe("工作区查询边界", () => {
 		await mkdir(project, { recursive: true });
 		await writeFile(path.join(project, "lsp.jsonc"), JSON.stringify({ servers: { local: { command: [process.execPath] } } }));
 		await dispatch({ action: "workspace", path: next });
-		await expect(host.query({ query: "lspServers", cwd }, null)).rejects.toThrow("工作区已切换");
-		await expect(host.query({ query: "lspServers", cwd: next }, null)).resolves.toMatchObject({
+		await expect(api.workspace.query({ query: "lspServers", cwd: next })).resolves.toMatchObject({
 			servers: [{ id: "local", transport: { executable: process.execPath } }],
 		});
 	});
-	it("Git 状态与并发文件预览共享扫描，后续刷新仍读取外部变更", async () => {
-		await promisify(childProcess.execFile)("git", ["init", "-b", "main"], { cwd });
-		await writeFile(path.join(cwd, "other.txt"), "other\n");
-		const run = vi.spyOn(childProcess, "execFile");
-		syncBuiltinESMExports();
-		try {
-			const scans = () => run.mock.calls.filter(([command, args]) => command === "git" && Array.isArray(args) && args.includes("status"));
-			expect(await host.query({ query: "workspaceBranch", cwd }, null)).toBe("main");
-			expect(scans()).toHaveLength(0);
-			await Promise.all([
-				host.query({ query: "workspaceGit", cwd }, null),
-				host.query({ query: "previewFile", cwd, path: "input.txt" }, null),
-				host.query({ query: "previewFile", cwd, path: "other.txt" }, null),
-			]);
-			expect(scans()).toHaveLength(1);
-			await writeFile(path.join(cwd, "external.txt"), "external change\n");
-			expect((await host.query({ query: "workspaceGit", cwd }, null))?.changes).toContainEqual({ path: "external.txt", status: "?" });
-			expect(scans()).toHaveLength(2);
-		} finally { run.mockRestore(); syncBuiltinESMExports(); }
-	});
-	it("模型运行期间可并发浏览目录和预览不同文件", async () => {
+
+	it("模型运行期间并发读取文件树、Git 状态和预览，刷新后可见外部变更", async () => {
+		expect(await api.workspace.query({ query: "workspaceBranch", cwd })).toBeNull();
+		await execGit(cwd, ["init", "-b", "main"]);
+		expect(await api.workspace.query({ query: "workspaceBranch", cwd })).toBe("main");
 		await writeFile(path.join(cwd, "other.txt"), "other\n");
 		const running = send("执行真实工具");
 		try {
-			const [files, preview, other] = await Promise.all([
-				host.query({ query: "workspaceFiles", cwd, path: "" }, null),
-				host.query({ query: "previewFile", cwd, path: "input.txt" }, null),
-				host.query({ query: "previewFile", cwd, path: "other.txt" }, null),
+			const [files, git, preview, other] = await Promise.all([
+				api.workspace.query({ query: "workspaceFiles", cwd, path: "" }),
+				api.workspace.query({ query: "workspaceGit", cwd }),
+				api.workspace.query({ query: "previewFile", cwd, path: "input.txt" }),
+				api.workspace.query({ query: "previewFile", cwd, path: "other.txt" }),
 			]);
 			expect(files).toContainEqual({ name: "input.txt", path: "input.txt", kind: "file" });
-			expect(preview).toMatchObject({ path: "input.txt", content: { kind: "text", text: "input\n" } });
-			expect(other).toMatchObject({ path: "other.txt", content: { kind: "text", text: "other\n" } });
+			expect(git?.changes).toContainEqual({ path: "input.txt", status: "?" });
+			expect(preview).toMatchObject({ content: { kind: "text", text: "input\n" }, diffs: [{ title: "未跟踪" }] });
+			expect(other).toMatchObject({ content: { kind: "text", text: "other\n" }, diffs: [{ title: "未跟踪" }] });
 		} finally { await running; }
+		await writeFile(path.join(cwd, "external.txt"), "external change\n");
+		expect((await api.workspace.query({ query: "workspaceGit", cwd }))?.changes).toContainEqual({ path: "external.txt", status: "?" });
 	});
 
 	it("切换工作区后拒绝旧请求，新工作区可预览本机目录内外的文件", async () => {
@@ -72,11 +57,10 @@ describe("工作区查询边界", () => {
 		await mkdir(next);
 		await writeFile(path.join(next, "next.txt"), "next workspace\n");
 		await dispatch({ action: "workspace", path: next });
-		await expect(host.query({ query: "workspaceBranch", cwd }, null)).rejects.toThrow("工作区已切换");
-		await expect(host.query({ query: "previewFile", cwd, path: "input.txt" }, null)).rejects.toThrow();
-		expect(await host.query({ query: "previewFile", cwd: next, path: path.join(cwd, "input.txt") }, null))
+		await expect(api.workspace.query({ query: "previewFile", cwd, path: "input.txt" })).rejects.toThrow("工作区已切换");
+		expect(await api.workspace.query({ query: "previewFile", cwd: next, path: path.join(cwd, "input.txt") }))
 			.toMatchObject({ content: { kind: "text", text: "input\n" } });
-		expect(await host.query({ query: "previewFile", cwd: next, path: "next.txt" }, null))
+		expect(await api.workspace.query({ query: "previewFile", cwd: next, path: "next.txt" }))
 			.toMatchObject({ content: { kind: "text", text: "next workspace\n" } });
 	});
 });

@@ -79,6 +79,7 @@ test("大列表限制挂载数量，搜索、改名、键盘跨视口导航和�
 	await page.keyboard.press("Enter");
 	await expect(page.locator(".file-preview-body")).toContainText("file 999");
 	if (phone) {
+		await page.getByRole("button", { name: "收起会话信息", exact: true }).click();
 		await page.getByRole("button", { name: "菜单", exact: true }).click();
 		await navigation.getByRole("button", { name: "文件", exact: true }).click();
 	}

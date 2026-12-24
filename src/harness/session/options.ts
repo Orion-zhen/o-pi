@@ -2,6 +2,7 @@ import type { TitlePresentation } from "./auto-title/session.ts";
 import type { WorkspaceModels } from "../models/workspace-models.ts";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
+import type { INLINE_IMAGE_TYPES } from "../platform/media/image/types.ts";
 import type { SessionManager } from "./history/manager.ts";
 import type { CacheWarmer } from "../models/requests/cache-warmer.ts";
 import type { WorkspaceSettings } from "./settings/workspace.ts";
@@ -16,7 +17,6 @@ import type { InitialSelection } from "../models/selection/session.ts";
 import type { TelemetryService } from "../observability/telemetry/service.ts";
 import type { AgentInstructions } from "../context/resources/agent-profile.ts";
 import type { WorkspaceResources } from "../context/resources/catalog.ts";
-import type { SessionStartEvent } from "./events.ts";
 
 export type SessionHost = {
 	kind: "interactive";
@@ -43,17 +43,13 @@ export interface SessionConfig {
 	telemetry: TelemetryService;
 	mcp: import("./tools/mcp.ts").McpPresentation;
 	resources: WorkspaceResources;
-	loadResources(): void;
 	agent: Agent;
 	settingsManager: WorkspaceSettings;
 	modelRuntime: WorkspaceModels;
 	cacheWarmer: CacheWarmer;
 	sessionManager: SessionManager;
-	initialActiveToolNames: string[];
-	sessionStartEvent: SessionStartEvent;
 }
 
-export interface PromptOptions {
-	images?: ImageContent[];
-	streamingBehavior?: "steer" | "followUp";
-}
+export type PromptImage = ImageContent & { mimeType: typeof INLINE_IMAGE_TYPES[number] };
+
+export type PromptMode = "steer" | "followUp";

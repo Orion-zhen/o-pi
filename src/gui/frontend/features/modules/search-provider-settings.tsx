@@ -24,6 +24,12 @@ const providerWebsites: Readonly<Record<string, string | undefined>> = {
 	anysearch: "https://anysearch.com",
 };
 
+type RenderDetails = (prefix: string) => ReactNode;
+
+function ProviderDetails({ prefix, renderDetails }: { prefix: string; renderDetails: RenderDetails }) {
+	return <div className="search-provider-details">{renderDetails(prefix)}</div>;
+}
+
 export function SearchProviderSettings({ choices, valueAt, defaultAt, change, changeGroups, disabled, renderDetails }: {
 	choices: readonly ModuleConfigChoice[] | undefined;
 	valueAt: (path: string) => unknown;
@@ -31,7 +37,7 @@ export function SearchProviderSettings({ choices, valueAt, defaultAt, change, ch
 	change: (path: string, value: unknown) => void;
 	changeGroups: (changes: Record<string, unknown>) => void;
 	disabled: boolean;
-	renderDetails: (prefix: string) => ReactNode;
+	renderDetails: RenderDetails;
 }) {
 	const [expanded, setExpanded] = useState<string>();
 	const [path, auxiliaryPath] = searchGroupPaths;
@@ -76,7 +82,7 @@ export function SearchProviderSettings({ choices, valueAt, defaultAt, change, ch
 									<SettingsExpandButton open={open} label={label} />
 								</div>
 							</div>
-							<CollapsibleContent lazy><div className="search-provider-details">{renderDetails(prefix)}</div></CollapsibleContent>
+							<CollapsibleContent lazy><ProviderDetails prefix={prefix} renderDetails={renderDetails} /></CollapsibleContent>
 						</Collapsible>
 					</ListItem>;
 				})}

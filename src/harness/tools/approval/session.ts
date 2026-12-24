@@ -111,11 +111,12 @@ export function createApprovalGate(pi: ApprovalPort & EntryWriter,
 		const prepared = await prepare();
 		if ("error" in prepared) return { block: true, reason: prepared.error };
 
-		const outcome = await authorize(prepared.request, config, store, async (request, decision, options, opts) => {
+		const { request } = prepared;
+		const outcome = await authorize(request, config, store, async (decision, options) => {
 			const signal = pause && ctx.signal ? AbortSignal.any([ctx.signal, pause]) : pause ?? ctx.signal;
 			signal?.throwIfAborted();
 			const prompt = { request, decision, options, id: event.toolCallId, review: config.ai_review,
-				...(site.label && { label: site.label }), ...(opts?.timeout !== undefined && { timeout: opts.timeout }) };
+				...(site.label && { label: site.label }), ...(config.ui.timeout_seconds > 0 && { timeout: config.ui.timeout_seconds * 1000 }) };
 			try {
 				return child ? await presentation.parentApproval(prompt, signal)
 					: await showGatePrompt(pi, ctx, presentation.approval, prompt, event.parentToolCallId ?? event.toolCallId, signal, prepared.sudoToolCallId);

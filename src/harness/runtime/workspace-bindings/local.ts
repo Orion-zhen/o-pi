@@ -14,9 +14,11 @@ import { captureGitRevision } from "../../observability/telemetry/revision.ts";
 
 export function localSession({ sharedLsp, profile }: { sharedLsp: boolean; profile?: AgentInstructions | undefined }): HarnessWorkspace {
 	const openTools = () => bindWorkspaceTools(localFileRoutes(lspManager), localLspCommands, localShell);
-	const closeTools = async (reason: string) => { if (reason === "reload" || reason === "quit" && !sharedLsp) await localLspCommands.reload(); };
 	return {
-		openTools, closeTools, site: hostSite, prompt: localSessionPrompt(profile), agentWorkspace: localAgentWorkspace,
+		openTools, site: hostSite, prompt: localSessionPrompt(profile), agentWorkspace: localAgentWorkspace,
+		async closeTools(reason) {
+			if (reason === "reload" || !sharedLsp) await localLspCommands.reload();
+		},
 		discoverProjectResources(cwd, resources) {
 			for (const path of discoverAncestorPiSkillPaths(cwd)) resources.extend("skills", path, "project");
 			for (const path of projectPromptPaths(cwd)) resources.extend("prompts", path, "project");

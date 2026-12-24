@@ -1,4 +1,4 @@
-import type { ClientAction } from "../../protocol/actions.ts";
+import type { BoundAction } from "../../protocol/actions.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import { isEditableTool } from "../../harness/tools/defaults/types.ts";
 import { toolStatus } from "../../client/tool-status.ts";
@@ -14,10 +14,24 @@ export type Menu =
 	| { kind: "settings"; category?: "mcp" }
 	| { kind: "thinking" } | { kind: "scoped-models"; focus?: string };
 
+// 宿主每次投影都重新生成目录和命令数组。只比较当前菜单用到的字段。
+export function menuData(panel: Menu, snapshot: SessionSnapshot) {
+	const { model, models, scopedModels, defaultModel, thinking, tools, providers } = snapshot;
+	switch (panel.kind) {
+		case "model": return [model, models, scopedModels, defaultModel];
+		case "scoped-models": return [model, models, scopedModels, defaultModel, snapshot.modelScopeChanged];
+		case "thinking": return [model, thinking, defaultModel.thinking];
+		case "tools": return [tools, snapshot.toolDefaultsChanged];
+		case "settings": return panel.category === "mcp" ? [tools] : [tools, snapshot.modelTools, snapshot.settings, model, thinking, providers, scopedModels];
+		case "auth": return providers;
+		case "help": return snapshot.commands;
+	}
+}
+
 export function menuContent(
 	panel: Menu, snapshot: SessionSnapshot, { send, insert }: Workbench, submenu: (panel: Menu) => void,
 ): MenuContent {
-	const toggle = (label: string, checked: boolean, operation: ClientAction): Choice =>
+	const toggle = (label: string, checked: boolean, operation: BoundAction): Choice =>
 		({ kind: "toggle", label, checked, run: () => send(operation) });
 	const link = (label: string, menu: Menu, value: string, detail: string): Choice =>
 		({ kind: "action", label, value, detail, run: () => submenu(menu) });
@@ -40,13 +54,13 @@ export function menuContent(
 		case "settings": {
 			const mcp = new Map<string, boolean>();
 			for (const { mcpServer, available } of snapshot.tools) {
-				if (mcpServer) mcp.set(mcpServer.name, available || mcp.get(mcpServer.name) === true);
+				if (mcpServer) mcp.set(mcpServer.name, available);
 			}
 			if (panel.category === "mcp") return {
 				kind: "menu", title: "MCP 服务", search: "筛选服务",
 				choices: [...mcp].map(([name, checked]) => toggle(name, checked, { action: "mcpServers", names: [name], enabled: !checked })),
 			};
-			const setting = (label: string, checked: boolean, changes: Extract<ClientAction, { action: "settings" }>["changes"],
+			const setting = (label: string, checked: boolean, changes: Extract<BoundAction, { action: "settings" }>["changes"],
 				detail: string, value = checked ? "开启" : "关闭"): Choice =>
 				({ ...toggle(label, checked, { action: "settings", changes }), value, detail });
 			const queue = (label: string, key: "steering_mode" | "follow_up_mode", detail: string) => {

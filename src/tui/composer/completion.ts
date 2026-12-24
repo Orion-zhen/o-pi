@@ -1,6 +1,7 @@
 import { fuzzyFilter, type AutocompleteItem, type AutocompleteProvider, type AutocompleteSuggestions } from "@earendil-works/pi-tui";
 import type { Workbench } from "../workbench/workbench.ts";
-import { fileReference, trailingFileReference } from "../../client/file-reference.ts";
+import { completeFileReference, parseFileReference } from "../../client/file-reference.ts";
+import { isNativeError } from "../../harness/workspace/filesystem/kernel/native-error.ts";
 import type { SessionSnapshot } from "../../protocol/session-snapshot.ts";
 import { commands, completeLocal } from "../commands/catalog.ts";
 
@@ -24,30 +25,30 @@ export class Completion implements AutocompleteProvider {
 		if (!snapshot) return null;
 		const prefix = text.slice(space + 1);
 		const items = completeLocal(snapshot, text.slice(1, space), prefix)
-			?? await this.ui.client.query({ query: "complete", text }, snapshot.sessionId);
+			?? await this.ui.query({ query: "complete", text });
 		return items.some(item => item.value === prefix) ? null : { prefix, items };
 	}
 
 	async getSuggestions(lines: string[], row: number, column: number, { signal, force }: { signal: AbortSignal; force?: boolean }) {
 		const snapshot = this.ui.snapshot;
 		const text = lines.join("\n");
-		const reference = trailingFileReference.exec(lines[row]?.slice(0, column) ?? "")?.[0];
+		const reference = parseFileReference(lines[row]?.slice(0, column) ?? "");
 		let suggestions: AutocompleteSuggestions | null;
 		try {
 			if (reference && snapshot) {
-				const path = reference.replace(/^@["']?/, "");
-				const files = await this.ui.client.query({ query: "files", prefix: path }, snapshot.sessionId);
-				const items = files.map(({ label, value }) => ({ label, value: fileReference(value, value.endsWith("/")) }));
-				suggestions = { prefix: reference, items };
+				const files = await this.ui.query({ query: "files", prefix: reference.prefix });
+				const items = files.map(({ label, value }) => ({ label, value: completeFileReference(value) }));
+				suggestions = { prefix: reference.raw, items };
 			} else if (lines.length === 1 && text.startsWith("/") && column === text.length) {
 				suggestions = await this.command(text, snapshot);
 			} else return null;
 		} catch (error) {
-			// 输入中的目录可能暂时不存在，只在主动请求补全时提示。
-			if ((!reference || force) && !signal.aborted && this.ui.snapshot?.sessionId === snapshot?.sessionId) this.ui.error(error);
+			if (signal.aborted) return null;
+			if (reference && !force && (isNativeError(error, "not-found") || isNativeError(error, "not-directory"))) return null;
+			this.ui.error(error);
 			return null;
 		}
-		if (!suggestions?.items.length || signal.aborted || this.ui.snapshot?.sessionId !== snapshot?.sessionId) return null;
+		if (!suggestions?.items.length || signal.aborted) return null;
 		this.suggested = { text, row, column };
 		return suggestions;
 	}

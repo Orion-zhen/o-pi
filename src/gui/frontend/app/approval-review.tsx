@@ -26,7 +26,7 @@ export function ApprovalStatus({ review, deadline, respond, pending }: ResponseC
 	return <div className="relative" aria-live="polite"><AnimatePresence initial={false} mode="popLayout">
 		{(review || deadline) && <Fade key={review?.kind ?? "deadline"} className="approval-status">
 			{review && <div className="approval-review-copy">
-				<Bot role="img" aria-label="AI 意见" className="size-[1.15em] shrink-0" />
+				<Bot role="img" aria-label="AI 意见" className="size-(--icon-medium) shrink-0" />
 				{review.kind === "ready" ? <ReviewReason reason={review.reason} />
 					: review.kind === "running" ? <span className="animate-pulse">正在生成审批意见</span>
 					: review.retryable ? <>

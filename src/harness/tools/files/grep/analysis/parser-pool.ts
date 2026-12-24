@@ -1,7 +1,7 @@
 import { availableParallelism } from "node:os";
 import { analyzeCodeFile } from "../../../../workspace/code-index/parser.ts";
 import type { SyntaxFileIndex } from "../../../../workspace/code-index/types.ts";
-import { WorkerTaskPool } from "../../../../platform/workers/worker-task-pool.ts";
+import { WorkerTaskAbortedError, WorkerTaskPool } from "../../../../platform/workers/worker-task-pool.ts";
 
 // 每个 worker 都持有独立的 Tree-sitter 运行时和语法模块。
 const GREP_CONCURRENCY = Math.max(1, Math.min(8, Math.floor(availableParallelism() / 2)));
@@ -43,20 +43,15 @@ export class GrepParser {
 	private disposed = false;
 
 	async analyzeFiles(files: readonly GrepParseFile[], signal: AbortSignal): Promise<SyntaxFileIndex[]> {
-		if (this.disposed || signal.aborted) throw new AbortGrepParse();
+		if (this.disposed || signal.aborted) throw new WorkerTaskAbortedError();
 		if (!shouldOffloadGrepParsing(files, this.pool !== undefined)) return analyzeLocally(files, signal);
-		try {
-			const pool = this.pool ??= new WorkerTaskPool(new URL("./parser-worker.ts", import.meta.url), GREP_CONCURRENCY);
-			const batches: Promise<SyntaxFileIndex[]>[] = [];
-			for (let start = 0; start < files.length; start += GREP_PARSER_BATCH_SIZE) {
-				const batch = files.slice(start, start + GREP_PARSER_BATCH_SIZE);
-				batches.push(pool.run(batch.map(({ path, text }) => ({ path, text })), signal));
-			}
-			return (await Promise.all(batches)).flat();
-		} catch (error) {
-			if (this.disposed || signal.aborted) throw new AbortGrepParse();
-			throw error;
+		const pool = this.pool ??= new WorkerTaskPool(new URL("./parser-worker.ts", import.meta.url), GREP_CONCURRENCY);
+		const batches: Promise<SyntaxFileIndex[]>[] = [];
+		for (let start = 0; start < files.length; start += GREP_PARSER_BATCH_SIZE) {
+			const batch = files.slice(start, start + GREP_PARSER_BATCH_SIZE);
+			batches.push(pool.run(batch.map(({ path, text }) => ({ path, text })), signal));
 		}
+		return (await Promise.all(batches)).flat();
 	}
 
 	dispose(): void {
@@ -67,12 +62,10 @@ export class GrepParser {
 	}
 }
 
-export class AbortGrepParse extends Error {}
-
 async function analyzeLocally(files: readonly GrepParseFile[], signal: AbortSignal): Promise<SyntaxFileIndex[]> {
 	const result: SyntaxFileIndex[] = [];
 	for (const file of files) {
-		if (signal.aborted) throw new AbortGrepParse();
+		if (signal.aborted) throw new WorkerTaskAbortedError();
 		result.push(await analyzeCodeFile(file.path, file.text, signal));
 	}
 	return result;

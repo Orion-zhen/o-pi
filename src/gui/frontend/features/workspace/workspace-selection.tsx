@@ -3,11 +3,11 @@ import { resize } from "motion";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronsRightLeftOffset, FolderOpen, Search } from "lucide-react";
 import type { GlobalQuery, Query } from "../../../../protocol/queries.ts";
-import type { DesktopBridge } from "../../../shared/protocol/desktop.ts";
 import type { WorkspaceInfo } from "../../../../protocol/session-snapshot.ts";
 import type { RemoteProtocol } from "../../../../harness/workspace/remote/connections/registry.ts";
 import { isRemoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 import type { GlobalSend } from "@/connection/connection.ts";
+import type { DirectoryPicker } from "@/connection/directory.ts";
 import { useOperation } from "@/connection/use-operation.ts";
 import type { SessionReadState } from "@/features/sessions/use-session-activity.ts";
 import { Button } from "@/ui/button.tsx";
@@ -25,6 +25,8 @@ import "./workspace-picker.css";
 
 export interface WorkspaceSelectionView {
 	cwd: string;
+	workspaceRoot: string;
+	directoryPicker: DirectoryPicker | undefined;
 	activity: SessionReadState[];
 	workspaces: WorkspaceInfo[];
 	remoteProtocols: RemoteProtocol[];
@@ -57,7 +59,7 @@ export function WorkspaceSelection({ gui, mode, onModeChange, purpose, select, c
 }) {
 	const search = useRef<HTMLInputElement>(null);
 	const open = mode === "list";
-	const selection = useOperation(async (choice: string | Pick<DesktopBridge, "chooseDirectory">) => {
+	const selection = useOperation(async (choice: string | DirectoryPicker) => {
 		const directory = typeof choice === "string" ? choice : await choice.chooseDirectory();
 		if (directory === null) return false;
 		await select(directory);
@@ -68,11 +70,14 @@ export function WorkspaceSelection({ gui, mode, onModeChange, purpose, select, c
 	return <>
 		<Popover open={open} onOpenChange={value => onModeChange(value ? "list" : "closed")}>
 			{children(disabled)}
-			<PopoverContent className="workspace-options overflow-clip p-0" inert={!open} onOpenAutoFocus={event => { event.preventDefault(); if (purpose === "restore") search.current?.focus(); }} onCloseAutoFocus={onCloseAutoFocus}>
+			<PopoverContent className="workspace-options overflow-clip p-0" inert={!open} onCloseAutoFocus={onCloseAutoFocus}
+				onOpenAutoFocus={event => {
+					if (purpose === "restore") { event.preventDefault(); search.current?.focus(); }
+				}}>
 				<MenuSize>
 					<WorkspaceMenu gui={gui} restore={purpose === "restore"} search={search} disabled={disabled} pending={selection.pending}
 						select={selection.run} remove={removal.run} reset={selection.reset}
-						browse={() => window.opi ? selection.run(window.opi) : onModeChange("browser")} />
+						browse={() => gui.directoryPicker ? selection.run(gui.directoryPicker) : onModeChange("browser")} />
 					<Feedback compact message={selection.error || removal.error} tone="error" />
 				</MenuSize>
 			</PopoverContent>
@@ -96,19 +101,19 @@ function WorkspaceMenu({ gui, restore, search, disabled, pending, select, remove
 	return <div className="workspace-menu-pages"><motion.div className="workspace-menu-list" inert={!!protocol} aria-hidden={!!protocol} initial={false}
 		animate={protocol ? panelSlide.before : panelSlide.center}
 		transition={protocol ? dismiss : fade.transition}>
-		<ToggleGroup type="single" size="sm" value={page} aria-label="工作区位置" disabled={disabled}
+		<ToggleGroup animated type="single" size="sm" value={page} aria-label="工作区位置" disabled={disabled}
 			onValueChange={value => { if (value === "local" || value === "remote") { setPage(value); setFilter(""); reset(); } }}>
 			<ToggleGroupItem value="local">本机</ToggleGroupItem><ToggleGroupItem value="remote">远程</ToggleGroupItem>
 		</ToggleGroup>
 		<TransitionPanel activeIndex={page === "local" ? 0 : 1}>
 			<SearchInput ref={search} icon={Search} aria-label="筛选工作区" placeholder="筛选工作区" value={filter} onValueChange={setFilter} />
-			<WorkspaceOptionsList cwd={gui.cwd} workspaces={gui.workspaces} activity={gui.activity}
+			<WorkspaceOptionsList cwd={gui.cwd} workspaces={gui.workspaces} activity={gui.activity} rootLabel={gui.directoryPicker?.rootLabel}
 				filter={filter} remote={page === "remote"} restore={restore} disabled={disabled} select={select} remove={remove} />
 			{page === "local" ? <Button variant="outline" disabled={disabled} onClick={browse}><FolderOpen />打开文件夹</Button>
 				: firstProtocol && <Button ref={addButton} variant="outline" disabled={disabled}
 					onClick={() => { reset(); setProtocol(firstProtocol); }}><ChevronsRightLeftOffset />连接远程工作区</Button>}
 		</TransitionPanel>
-	</motion.div><AnimatePresence initial={false} mode="popLayout">{protocol &&
+	</motion.div><AnimatePresence initial={false}>{protocol &&
 		<Fade key="connect" className="grid gap-3" initial={panelSlide.after} animate={panelSlide.center} exit={{ ...panelSlide.after, transition: dismiss }}>
 			<RemoteWorkspaceForm protocol={protocol} protocols={gui.remoteProtocols} disabled={disabled} pending={pending}
 				change={value => { reset(); setProtocol(value); }} connect={select} back={() => {

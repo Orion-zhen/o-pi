@@ -1,10 +1,10 @@
-import type { MessageEndEvent, SessionStartEvent, ToolExecutionEndEvent, ToolExecutionStartEvent, ToolResultEvent, TurnStartEvent } from "../../session/events.ts";
+import type { MessageEndEvent, SessionStartReason, ToolCallEvent, ToolExecutionEndEvent, ToolExecutionStartEvent } from "../../session/events.ts";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { randomUUID } from "node:crypto";
 import { isRecord } from "../../platform/record.ts";
 import { lineCount, mergeFacts, safeProject } from "./projection.ts";
 import { TelemetryRun, type PendingCall, type Projectors, type ReadRevision } from "./run.ts";
-import type { CallRecord, Fields, RepairObservation, TelemetryRecord } from "./types.ts";
+import type { RepairObservation, TelemetryRecord } from "./types.ts";
 
 export interface TelemetrySessionContext {
 	cwd: string;
@@ -47,11 +47,10 @@ export class TelemetryService {
 		};
 	}
 
-	onSessionStart(event: SessionStartEvent, context: TelemetrySessionContext): void {
-		void this.#run?.close();
+	onSessionStart(reason: SessionStartReason, context: TelemetrySessionContext): void {
 		const run = new TelemetryRun({
 			type: "run", run_id: randomUUID(), at: new Date().toISOString(),
-			session_id: context.sessionId, reason: event.reason, cwd: context.cwd,
+			session_id: context.sessionId, reason, cwd: context.cwd,
 		}, this.readRevision, () => {
 			if (this.#run !== run) return;
 			this.onChange?.();
@@ -61,11 +60,11 @@ export class TelemetryService {
 		this.onChange?.();
 	}
 
-	onTurnStart(event: TurnStartEvent, context: TelemetryTurnContext): void {
+	onTurnStart(turnIndex: number, context: TelemetryTurnContext): void {
 		const run = this.#run;
 		if (!run?.collecting) return;
 		run.turn = {
-			turn_index: event.turnIndex, thinking: context.thinking,
+			turn_index: turnIndex, thinking: context.thinking,
 			...(context.model && { selected_model: context.model }),
 		};
 	}
@@ -115,13 +114,14 @@ export class TelemetryService {
 		};
 	}
 
-	onToolResult(event: ToolResultEvent): void {
+	onToolResult(event: ToolCallEvent, details: unknown, isError: boolean): void {
 		const run = this.#run;
 		if (!run?.collecting) return;
 		const call = run.pendingCall(event.toolCallId, event.toolName);
 		const { input, result } = call.projectors ?? {};
 		if (input) call.inputFacts = safeProject("input", () => input(event.input));
-		if (result && hasProjectableDetails(event)) call.resultFacts = safeProject("result", () => result(event.details));
+		if (!result || details === undefined || isError && isRecord(details) && !Object.keys(details).length) return;
+		call.resultFacts = safeProject("result", () => result(details));
 	}
 
 	onToolExecutionEnd(event: TelemetryExecutionEndEvent): void {
@@ -138,13 +138,13 @@ export class TelemetryService {
 		}
 		const facts = mergeFacts(call.inputFacts, call.resultFacts);
 		const ended = new Date().toISOString();
-		const status = classify(event.isError, facts.fields);
 		const errorCode = facts.fields?.error_code;
 		const output = outputFacts(event.result);
 		run.append({
 			type: "call", run_id: run.header.run_id, at: ended, ended_at: ended, ...call.metadata,
 			...(event.durationMs === undefined ? {} : { duration_ms: event.durationMs }),
-			status, ...(status === "error" && { error: typeof errorCode === "string" ? { code: errorCode } : {} }),
+			status: event.isError ? "error" : "success",
+			...(event.isError && { error: typeof errorCode === "string" ? { code: errorCode } : {} }),
 			output_chars: output.chars, output_lines: output.lines,
 			...((output.truncated || facts.fields?.truncated === true) && { truncated: true }),
 			...(call.repair && { repair: call.repair }), ...facts,
@@ -153,17 +153,6 @@ export class TelemetryService {
 	}
 
 	async onSessionShutdown(): Promise<void> { await this.#run?.close(); }
-}
-
-function hasProjectableDetails(event: ToolResultEvent): boolean {
-	if (event.details === undefined) return false;
-	return !(event.isError && isRecord(event.details) && Object.keys(event.details).length === 0);
-}
-
-function classify(isError: boolean, fields: Fields | undefined): CallRecord["status"] {
-	const status = fields?.status;
-	return isError || status === "error" || status === "failed" || status === "timed_out" || typeof fields?.error_code === "string"
-		? "error" : "success";
 }
 
 function outputFacts(result: AgentToolResult<unknown>) {

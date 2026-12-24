@@ -34,7 +34,7 @@ async function start(disabled = false) {
 		return { ...result, text: contentText(result.content) };
 	};
 	return { agent, write, notify, disclosures,
-		manual: () => session.prompt({ kind: "skill", name: "demo", task: "" }),
+		manual: () => session.prompt({ kind: "skill", name: "demo", task: "" }, "followUp"),
 		status: () => skillStatusCommand.handler("", { sessionManager, ui: { notify } }),
 	};
 }

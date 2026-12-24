@@ -15,20 +15,19 @@ export interface WorkspaceGit {
 	changes: GitChange[];
 	ignored: string[];
 }
-export type FileMedia = { mime: string; size: number; version: string } & ({ kind: "image" } | { kind: "pdf" });
-export interface WorkspacePreview {
+type FileMedia = { mime: string; size: number } & ({ kind: "image" } | { kind: "pdf" });
+export interface Preview<MediaRef> {
 	path: string;
 	content:
 		| { kind: "text"; text: string }
-		| FileMedia
+		| (FileMedia & MediaRef)
 		| { kind: "unavailable"; reason: string }
 		| { kind: "deleted" };
 	diffs: { title: string; text: string }[];
 	diffError?: string;
 }
-export interface FilePreview extends Omit<WorkspacePreview, "content"> {
-	content: Exclude<WorkspacePreview["content"], FileMedia> | (FileMedia & { clientId: string; token: string });
-}
+export interface FileResourceRef { clientId: string; token: string }
+export type FilePreview = Preview<FileResourceRef>;
 
 export function canReferenceFile(path: string): boolean {
 	return !/[\r\n]/.test(path) && !(path.includes('"') && path.includes("'"));

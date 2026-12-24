@@ -9,7 +9,7 @@ function byteRange(value: string, size: number): [number, number] | undefined {
 	if (!match || (!match[1] && !match[2])) return;
 	const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
 	const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
-	if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= size) return;
+	if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end) return;
 	return [start, end];
 }
 

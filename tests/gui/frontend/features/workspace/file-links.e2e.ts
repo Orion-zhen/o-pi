@@ -42,7 +42,18 @@ test("聊天 Markdown 展示工作区内外的本机图片，悬停看路径、�
 	await image.hover();
 	await expect(page.getByRole("tooltip", { name: "./diagram.svg", exact: true })).toBeVisible();
 	await image.click();
-	await expect(page.getByRole("dialog", { name: "图片预览" })).toBeVisible();
+	const dialog = page.getByRole("dialog", { name: "图片预览" });
+	const zoom = dialog.getByRole("textbox", { name: "图片缩放比例" });
+	await expect(zoom).toBeEnabled();
+	const original = await zoom.inputValue();
+	await zoom.fill("233");
+	await zoom.press("Escape");
+	await expect(zoom).toHaveValue(original);
+	await dialog.getByLabel("图片正文").focus();
+	await dialog.getByRole("button", { name: "放大图片" }).hover();
+	await expect(page.getByRole("tooltip", { name: "放大图片" })).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(dialog).toBeHidden();
 });
 
 test("聊天文件链接打开右侧文件预览，刷新后仍可用且网页链接不受影响", async ({ gui: { page } }) => {
@@ -66,7 +77,7 @@ test("聊天文件链接打开右侧文件预览，刷新后仍可用且网页�
 		expect(page.url()).toBe(url);
 		expect(page.context().pages()).toHaveLength(1);
 		if (label === "相对路径") await sidebar.getByRole("tab", { name: "会话统计", exact: true }).click();
-		else await page.getByRole("button", { name: "收起会话信息", exact: true }).click();
+		await page.getByRole("button", { name: "收起会话信息", exact: true }).click();
 	}
 	await reply.getByRole("link", { name: "不存在", exact: true }).click();
 	await expect(sidebar.getByRole("alert")).toContainText("ENOENT");

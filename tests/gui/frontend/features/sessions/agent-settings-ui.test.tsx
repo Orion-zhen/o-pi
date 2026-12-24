@@ -22,21 +22,23 @@ async function renderAgent(original?: string | null) {
 	return { send, query, rerender };
 }
 
-it("表单草稿阻止打开源码，改回原值取消修改，保存使用会话设置操作", async () => {
-	const { send, query } = await renderAgent();
+it("表单草稿阻止打开源码，改回原值后跟随最新会话设置，再修改时按新值保存", async () => {
+	const { send, query, rerender } = await renderAgent();
 	await click(toggle());
 	expect(named("session.jsonc")?.disabled).toBe(true);
 	await click(toggle());
+	await rerender({ ...settings, images: { ...settings.images, auto_resize: false } });
+	expect(toggle()?.getAttribute("aria-checked")).toBe("false");
 	expectSaveEnabled(false);
 	expect(named("session.jsonc")?.disabled).toBe(false);
 	await click(toggle());
 	await click("保存");
-	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "settings", changes: { "images.auto_resize": false } });
+	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "settings", changes: { "images.auto_resize": true } });
 	expect(query).not.toHaveBeenCalled();
 });
 
 it("消息队列和缓存保温显示 schema 标题，修改、放弃和保存沿用表单草稿", async () => {
-	const { send, query } = await renderAgent();
+	const { send } = await renderAgent();
 	const { steering_mode, follow_up_mode, cache_warming } = sessionSchema.properties;
 	const choices = (title: string) => [...document.querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${title}"] [role="radio"]`)];
 	for (const { title } of [steering_mode, follow_up_mode]) {
@@ -53,16 +55,6 @@ it("消息队列和缓存保温显示 schema 标题，修改、放弃和保存�
 	await click(choices(steering_mode.title).find((choice) => choice.closest("label")?.textContent === "一次发送全部"));
 	await click("保存");
 	expect(send).toHaveBeenCalledExactlyOnceWith({ action: "settings", changes: { steering_mode: "all", cache_warming: "off" } });
-	expect(query).not.toHaveBeenCalled();
-});
-
-it("表单改回原值后跟随最新会话设置，不留下旧草稿", async () => {
-	const { rerender } = await renderAgent();
-	await click(toggle());
-	await click(toggle());
-	await rerender({ ...settings, images: { ...settings.images, auto_resize: false } });
-	expect(toggle()?.getAttribute("aria-checked")).toBe("false");
-	expectSaveEnabled(false);
 });
 
 it("无修改的源码退出后重新读取文件，不复用旧缓存", async () => {

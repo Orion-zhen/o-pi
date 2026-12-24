@@ -4,7 +4,6 @@ export type ToolExposure = "direct" | "model-only" | "codemode" | "deferred" | "
 
 export interface ToolMetadata {
 	promptGuidelines?: string[];
-	annotations?: import("../mcp/catalog/definition.ts").McpDefinition["annotations"];
 	exposure?: ToolExposure;
 }
 

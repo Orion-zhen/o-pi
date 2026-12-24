@@ -25,12 +25,10 @@ export interface McpToolDetails {
 	fullOutputPath?: string;
 }
 
-type ToolAnnotations = Partial<Record<typeof ANNOTATION_HINTS[number], boolean>>;
 export interface McpDefinition<T extends TSchema = TSchema> extends AgentTool<T, McpToolDetails> {
 	exposure: McpExposure;
 	scriptOnly?: true;
 	namespace?: DiscoveryNamespace;
-	annotations?: ToolAnnotations;
 	outputSchema: TSchema;
 }
 
@@ -65,17 +63,6 @@ async function convertMcpResult(
 	};
 }
 
-const ANNOTATION_HINTS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const;
-
-function toToolAnnotations(tool: McpTool): ToolAnnotations | undefined {
-	const annotations: ToolAnnotations = {};
-	for (const hint of ANNOTATION_HINTS) {
-		const value = tool.annotations?.[hint];
-		if (typeof value === "boolean") annotations[hint] = value;
-	}
-	return Object.keys(annotations).length > 0 ? annotations : undefined;
-}
-
 export function createMcpToolDefinition(options: {
 	server: string;
 	tool: McpTool;
@@ -87,7 +74,6 @@ export function createMcpToolDefinition(options: {
 }): McpDefinition {
 	const { server, tool } = options;
 	const title = tool.title ?? tool.annotations?.title;
-	const annotations = toToolAnnotations(tool);
 	const scriptOnly = !isMcpInputSchemaDeclarable(tool.inputSchema);
 	const label = `${server}/${tool.name}`;
 	return {
@@ -99,7 +85,6 @@ export function createMcpToolDefinition(options: {
 		exposure: scriptOnly && options.exposure === "direct" ? "codemode" : toToolExposure(options.exposure),
 		...(scriptOnly && { scriptOnly: true }),
 		namespace: options.namespace,
-		...(annotations ? { annotations } : {}),
 		async execute(_toolCallId, params, signal, onUpdate) {
 			const client = options.getClient();
 			const result = await client.callTool(tool.name, (params ?? {}) as Record<string, unknown>, {

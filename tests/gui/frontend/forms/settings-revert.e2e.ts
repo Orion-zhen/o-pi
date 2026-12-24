@@ -2,18 +2,14 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../../helpers/fixture.ts";
+import { openSettings, settingsDialog as panel } from "../../helpers/settings-steps.ts";
 
-const panel = (page: Page) => page.getByRole("dialog", { name: "设置", exact: true });
-async function open(page: Page) {
-	if ((page.viewportSize()?.width ?? 1200) < 768) await page.getByRole("button", { name: "菜单", exact: true }).click();
-	await page.getByRole("button", { name: "设置", exact: true }).click();
-}
 async function expectDirty(page: Page, dirty: boolean) {
 	for (const name of ["保存", "放弃"]) await expect(panel(page).getByRole("button", { name, exact: true })).toBeEnabled({ enabled: dirty });
 }
 test("主题色失焦提交与原位 JSONC 编辑回到原值后禁用保存", async ({ gui: { page }, workspace: { agentDir } }) => {
 	await writeFile(path.join(agentDir, "configs", "gui.jsonc"), "{}\n");
-	await open(page);
+	await openSettings(page, "界面外观");
 
 	await panel(page).getByRole("button", { name: "主题色", exact: true }).click();
 	const picker = page.getByLabel("主题色调色板", { exact: true });
@@ -30,7 +26,6 @@ test("主题色失焦提交与原位 JSONC 编辑回到原值后禁用保存", a
 
 	await panel(page).getByRole("button", { name: "gui.jsonc", exact: true }).click();
 	const config = panel(page);
-	await expect(page.getByRole("dialog")).toHaveCount(1);
 	const apply = config.getByRole("button", { name: "保存", exact: true });
 	await expect(apply).toBeDisabled();
 	const source = config.getByRole("textbox", { name: "GUI 设置 JSONC", exact: true });

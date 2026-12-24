@@ -1,13 +1,14 @@
 import { realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { resolveWorkspacePath } from "../harness/workspace/filesystem/kernel/workspace-path.ts";
-import { directoryExists } from "../harness/workspace/filesystem/platform/node/native-filesystem.ts";
 import { homedir } from "node:os";
 import path from "node:path";
+import { resolveWorkspacePath } from "../harness/workspace/filesystem/kernel/workspace-path.ts";
+import { directoryExists } from "../harness/workspace/filesystem/platform/node/native-filesystem.ts";
+import type { Request, Value, WorkspaceInfo } from "../harness/workspace/remote/protocol.ts";
 import { hostSite } from "../harness/workspace/site.ts";
+import { hasRemoteSessionResources } from "../harness/workspace/trust/remote.ts";
 import { isFullyQualifiedPath } from "../harness/platform/storage/paths.ts";
 import { captureGitRevision } from "../harness/observability/telemetry/revision.ts";
-import { resolvePythonVirtualEnvironment } from "../harness/tools/shell/runtime/environment.ts";
 import { worktreeGit } from "../harness/workspace/git-worktree.ts";
 import { findLspExecutable } from "../harness/workspace/lsp/executable.ts";
 import { projectPromptTemplates } from "../harness/context/templates/discovery.ts";
@@ -17,12 +18,10 @@ import { projectSkillHeaders, readProjectSkill } from "../harness/context/skills
 import { readProjectToolDefaults, saveProjectToolDefaults } from "../harness/tools/defaults/project.ts";
 import { workspaceMcp } from "./mcp.ts";
 import { workspaceFiles } from "./file-service.ts";
-import { shellEnvironmentVariables, modelShellEnvironment } from "./environment.ts";
 import { createWorkerShell } from "./command.ts";
-import type { BoundWorkspace } from "./stdio.ts";
+import type { Reply } from "./reply.ts";
 import { listDirectory, regularFileStat, readVersionedFile } from "./files.ts";
 import { sendProjectConfig } from "./project-config.ts";
-import { hasRemoteTrustResources } from "./trust.ts";
 
 function resolveWorkspaceDirectories(input: string) {
 	const homeDirectory = process.platform === "win32" ? homedir() : process.env.HOME;
@@ -36,14 +35,14 @@ function resolveWorkspaceDirectories(input: string) {
 	return { root, homeDirectory };
 }
 
-export function openWorkspace(input: string): BoundWorkspace {
+export function openWorkspace(input: string) {
 	const { root, homeDirectory } = resolveWorkspaceDirectories(input);
 	const shell = createWorkerShell(root);
 	const workspacePath = (name: string) => resolveWorkspacePath(root, name, path, realpath);
 	const files = workspaceFiles(root);
 	const mcp = workspaceMcp(root);
 
-	const handle: BoundWorkspace["handle"] = async (request, signal, reply) => {
+	async function handle(request: Request, signal: AbortSignal, reply: Reply): Promise<Value | void> {
 		const { output, json, record } = reply;
 		async function records(entries: AsyncIterable<unknown>) {
 			for await (const entry of entries) {
@@ -56,16 +55,12 @@ export function openWorkspace(input: string): BoundWorkspace {
 			case "project-config": return sendProjectConfig(root, request[1], reply);
 			case "mcp": return mcp(request[1], signal, reply);
 			case "project-tool-defaults": return json((await readProjectToolDefaults(root)) ?? null);
-			case "save-project-tool-defaults": {
-				const tools = request[1];
-				if (!Array.isArray(tools) || !tools.every(name => typeof name === "string")) throw new Error("Invalid tool selection");
-				return json(await saveProjectToolDefaults(root, tools, signal));
-			}
+			case "save-project-tool-defaults": return json(await saveProjectToolDefaults(root, request[1], signal));
 			case "prompt-files": return records(workspacePromptFiles(root, request[1]));
 			case "skill-headers": return records(projectSkillHeaders(root));
 			case "prompt-templates": return records(projectPromptTemplates(root, request[1]));
 			case "agent-cwd": return resolveAgentCwd(root, request[1]);
-			case "trust-resources": return hasRemoteTrustResources(root);
+			case "trust-resources": return hasRemoteSessionResources(root, "worker");
 			case "skill-content": return output(await readProjectSkill(request[1]));
 			case "which": return findLspExecutable(request[1], root);
 			case "git-revision": return captureGitRevision(root);
@@ -75,32 +70,23 @@ export function openWorkspace(input: string): BoundWorkspace {
 				return code;
 			}
 			case "bash": return shell.manual(request[1], request[2], signal, output);
-			case "model-shell": {
-				const call = request[1];
-				if (call?.shell !== "bash" && call?.shell !== "powershell") throw new Error("Unknown model shell");
-				return shell.model(call, signal, reply);
-			}
+			case "model-shell": return shell.model(request[1], signal, reply);
+			case "shell-environment": return shell.prepare(request[1], reply);
+			case "environment": return json(shell.readEnvironment(request[1]));
 			case "workspace-is-directory": return directoryExists(root, signal);
 			case "list": return records(listDirectory(request[1]));
 			case "realpath": return realpathSync.native(request[1]);
 			case "preview-stat": return regularFileStat(await workspacePath(request[1]));
 			case "preview-read": {
 				const [, name, version, offset, length] = request;
-				await readVersionedFile(await workspacePath(name), version, offset, length, output, signal);
-				return;
+				return output(await readVersionedFile(await workspacePath(name), version, offset, length, signal));
 			}
-			case "environment": return json(Object.fromEntries(request[1].filter(name => Object.hasOwn(process.env, name)).map(name => [name, process.env[name]])));
-			case "shell-environment": {
-				const [, names, cwd, venvPaths, settings, shell] = request;
-				const virtualEnv = await resolvePythonVirtualEnvironment(cwd, venvPaths);
-				const env = modelShellEnvironment(shell, { ...settings, ...(virtualEnv && { virtualEnv }) });
-				await json(shellEnvironmentVariables(env, names));
-				return virtualEnv;
-			}
-			default: throw new Error("Unknown worker request");
 		}
-	};
+		request satisfies never;
+		throw new Error("Unknown worker request");
+	}
 
 	const { platform, temporaryDirectory, canonicalTemporaryDirectory, hasPowerShell } = hostSite;
-	return { info: { platform, homeDirectory, root, temporaryDirectory, canonicalTemporaryDirectory, hasPowerShell }, handle, dispose: files.dispose };
+	const info: WorkspaceInfo = { platform, homeDirectory, root, temporaryDirectory, canonicalTemporaryDirectory, hasPowerShell };
+	return { info, handle, dispose: files.dispose };
 }

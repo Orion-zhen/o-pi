@@ -1,7 +1,7 @@
 import { createCanvas } from "@napi-rs/canvas";
 import { test, expect } from "../../../../helpers/fixture.ts";
 
-test("上传和拖入附件后可预览原文、切换折行、复制和移除，正文保持不变", async ({ gui: { page } }) => {
+test("上传和拖入附件后可预览原文、切换折行、复制和移除，正文保持不变", async ({ gui: { page } }, info) => {
 	const editor = page.getByRole("textbox", { name: "消息", exact: true });
 	const draft = "检查 @input.txt";
 	const content = ["# 附件说明", "", "```typescript", 'const message = "你好";', "```", "@missing.txt", "<script>原文</script>", `长行：${"attachment-preview/".repeat(24)}`, ""].join("\n");
@@ -19,6 +19,9 @@ test("上传和拖入附件后可预览原文、切换折行、复制和移除�
 	const dialog = page.getByRole("dialog", { name: "README.md", exact: true });
 	const source = dialog.getByRole("region", { name: "附件原文", exact: true });
 	await expect(dialog.locator("pre")).toHaveText(content);
+	if (info.project.name === "phone") {
+		await expect.poll(() => dialog.evaluate(element => element instanceof HTMLElement && element.offsetWidth === innerWidth && element.offsetHeight === innerHeight)).toBe(true);
+	}
 	await expect(dialog.locator("script, h1, mjx-container")).toHaveCount(0);
 	await expect(dialog.locator(".token").first()).toBeVisible();
 	const wrap = dialog.getByRole("button", { name: "自动折行", exact: true });

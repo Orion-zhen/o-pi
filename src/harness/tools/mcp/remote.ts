@@ -56,6 +56,7 @@ class ProjectMcpTransport implements McpTransport {
 		}
 	}
 	setProtocolVersion(version: string) {
+		if (!this.sendsHeaders) return;
 		void this.remote.request(["mcp", ["version", this.id, version]]).catch(error => this.emitError(error));
 	}
 	async close() { this.lifetime.abort(); await this.finished; }
@@ -79,7 +80,7 @@ export function remoteMcp(remote: RemoteSession, projectFile: string) {
 					errors.push(`${projectFile}: server "${name}" conflicts with "${existing.name}"`);
 					continue;
 				}
-				servers.set(namespace, { name, scope: "project", kind: "remote", transport, config: presentation });
+				servers.set(namespace, { name, scope: "project", kind: "remote", root: project.root, transport, config: presentation });
 			}
 			return { servers: [...servers.values()], errors };
 		},

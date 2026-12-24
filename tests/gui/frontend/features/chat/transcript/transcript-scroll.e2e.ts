@@ -9,7 +9,7 @@ test("从会话树定位到中断的工具时展开过程并聚焦对应消息",
 	const { messages } = source({ messages: [user, assistant([text("先检查入口"), call]), result,
 		assistant([{ ...call, id: "read-2", arguments: { path: "config.ts" } }], "aborted")] });
 	const entries = messages.map((message, index): HistoryEntry => ({
-		type: "message", id: `entry-${index}`, parentId: index ? `entry-${index - 1}` : null, label: undefined,
+		id: `entry-${index}`, parentId: index ? `entry-${index - 1}` : null, label: undefined,
 		timestamp: new Date(index).toISOString(), messages: [message],
 	}));
 	const channel = await replayTranscript(page, { ...sessionSnapshot(), entries, leafId: "entry-3", contextEntryIds: entries.map(entry => entry.id) });
@@ -33,7 +33,7 @@ test("停止并发工具后立即重新展开过程，工具组收起且仍能�
 		const last = reader.getByRole("button", { name: /^读取.*config\.ts/ });
 		await expect(last).toBeVisible();
 		const stopped: HistoryEntry = {
-			type: "message", id: "stop", parentId: snapshot.leafId, label: undefined,
+			id: "stop", parentId: snapshot.leafId, label: undefined,
 			timestamp: new Date(message.timestamp).toISOString(), messages: [{ ...message, stopReason: "aborted" }],
 		};
 		channel.accept({ type: "snapshot", value: { ...sessionSnapshot(), entries: [...snapshot.entries, stopped],
@@ -97,7 +97,7 @@ test("追加新轮次时保持置底，展开过程后暂停跟随", async ({ pa
 			{ role: "user", content: "追加一轮", timestamp: turns * 2 + 3 },
 		] satisfies ChatMessage[]) entries.push({
 			id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
-			type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined,
+			timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined,
 		});
 		const streamingMessage = { ...assistant([
 			{ type: "thinking", thinking: "检查滚动状态" }, { type: "text", text: "追加的新轮次" },
@@ -106,9 +106,9 @@ test("追加新轮次时保持置底，展开过程后暂停跟随", async ({ pa
 			contextEntryIds: entries.map((entry) => entry.id), streamingMessage } });
 		await expect(reader.locator(".reply-answer").last()).toContainText("追加的新轮次");
 		await expect.poll(distance).toBeLessThan(3);
-		const process = reader.locator(".assistant-reply").last().locator(".reply-process");
-		await process.locator(":scope > .disclosure-trigger").click();
-		await expect(process).toHaveAttribute("data-state", "open");
+		const process = reader.getByRole("button", { name: /^思考与工具/ }).last();
+		await process.click();
+		await expect(process).toHaveAttribute("aria-expanded", "true");
 		await page.waitForTimeout(350);
 		const top = await reader.evaluate((element) => element.scrollTop);
 		channel.accept({ type: "stream", sessionId: snapshot.sessionId, appendOnly: false,
@@ -123,18 +123,20 @@ test("追加新轮次时保持置底，展开过程后暂停跟随", async ({ pa
 });
 
 test("命令输出和视口变化仍保持置底", async ({ page }) => {
-	const snapshot = scrollSnapshot(20);
+	const entries = scrollSnapshot(20).entries.slice(0, -1);
+	const snapshot = { ...sessionSnapshot(), entries, leafId: entries.at(-1)?.id ?? null, contextEntryIds: entries.map(entry => entry.id) };
 	const channel = await replayTranscript(page, snapshot);
 	try {
 		const reader = page.locator(".transcript");
 		const distance = () => reader.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
-		await expect(reader.locator(".reply-answer").last()).toContainText("新内容");
+		await expect(reader.locator(".reply-answer").last()).toContainText("回复-19");
 		await reader.evaluate((element) => { element.scrollTop = 0; });
 		await page.getByRole("button", { name: "回到最新", exact: true }).click();
 		await expect.poll(distance).toBeLessThan(3);
 		for (const lines of [5, 50]) {
-			channel.accept({ type: "snapshot", value: { ...snapshot, bashCommand: "echo 命令输出", bashOutput: "命令输出\n".repeat(lines) } });
-			await expect(reader.locator(".message.bashExecution")).toContainText("命令输出");
+			const bashOutput = Array.from({ length: lines }, (_, index) => `${index + 1}\n`).join("");
+			channel.accept({ type: "snapshot", value: { ...snapshot, running: true, canChangeSession: false, bashCommand: "seq 50", bashOutput } });
+			await expect(reader.getByLabel("输出", { exact: true })).toHaveText(bashOutput);
 			await expect.poll(distance).toBeLessThan(3);
 		}
 		const viewport = page.viewportSize();
@@ -149,7 +151,8 @@ test("收起会话信息后用键盘进入历史消息操作，往返滚动保�
 	try {
 		const reader = page.locator(".transcript");
 		const first = reader.getByRole("article", { name: "消息 1", exact: true });
-		await page.getByRole("button", { name: "收起会话信息" }).click();
+		const close = page.getByRole("button", { name: "收起会话信息" });
+		if (await close.isVisible()) await close.click();
 		await expect(reader.getByRole("button", { name: "编辑标签" }).last()).toBeInViewport();
 		await page.getByRole("button", { name: "展开会话信息" }).press("Tab");
 		await page.keyboard.press("Home");
@@ -167,12 +170,14 @@ test("收起会话信息后用键盘进入历史消息操作，往返滚动保�
 
 test("预览历史分支时新回复会折叠通知，返回当前会话才显示回复", async ({ page }) => {
 	const snapshot = scrollSnapshot(3);
-	snapshot.entries.unshift({ id: "side", parentId: null, type: "message", timestamp: new Date(0).toISOString(), label: undefined,
+	snapshot.entries.unshift({ id: "side", parentId: null, timestamp: new Date(0).toISOString(), label: undefined,
 		messages: [{ role: "user", content: "旁支消息", timestamp: 0 }] });
 	const channel = await replayTranscript(page, { ...snapshot, streamingMessage: null });
 	try {
 		const reader = page.locator(".transcript");
 		channel.accept({ type: "notices", value: [{ id: "notice", type: "info", text: "回复前的通知", anchor: snapshot.contextEntryIds.length }] });
+		const open = page.getByRole("button", { name: "展开会话信息" });
+		if (await open.isVisible()) await open.click();
 		await page.getByRole("button", { name: "定位消息 side" }).click();
 		await expect(reader.getByText("旁支消息")).toBeVisible();
 		const notice = reader.getByRole("button", { name: /^通知/ });

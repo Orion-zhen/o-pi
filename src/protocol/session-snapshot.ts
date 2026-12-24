@@ -1,3 +1,4 @@
+import type { ContextUsage } from "../harness/context/budget.ts";
 import type { UsageTotals } from "../harness/observability/stats/types.ts";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
@@ -16,7 +17,7 @@ export interface ModelInfo {
 	id: string;
 	name: string;
 	label?: string;
-	rank?: number;
+	rank: number;
 	contextWindow: number;
 	thinking: {
 		levels: ModelThinkingLevel[];
@@ -41,12 +42,10 @@ export interface SessionActivity {
 	completedAt: number;
 	modified: string;
 }
-export interface LiveTool {
-	toolCallId: string;
-	output: ToolOutputView | undefined;
-	nestedCalls?: NestedCallsView;
-	completion?: { isError: boolean; durationMs?: number };
-}
+export type LiveTool = { toolCallId: string; nestedCalls?: NestedCallsView } & (
+	| { isError?: never; output: ToolOutputView | undefined; durationMs?: never }
+	| { isError: boolean; output: ToolOutputView; durationMs?: number }
+);
 
 export interface CommandInfo {
 	name: string;
@@ -84,7 +83,7 @@ export interface SessionSnapshot {
 	modelServicesRevision: number;
 	defaultModel: { provider: string | null; id: string | null; thinking: ModelThinkingLevel };
 	thinking: ThinkingLevel;
-	context: { tokens: number | null; contextWindow: number; percent: number | null } | null;
+	context: ContextUsage | null;
 	stats: UsageTotals & { latestHitRate?: number };
 	queue: SessionInput["queue"];
 	settings: SessionPreferences;

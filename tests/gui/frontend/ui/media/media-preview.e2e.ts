@@ -2,7 +2,7 @@ import { copyFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomFillSync } from "node:crypto";
 import { createCanvas } from "@napi-rs/canvas";
-import type { Page } from "@playwright/test";
+import { openFile } from "./preview-steps.ts";
 import { test, expect } from "../../../helpers/fixture.ts";
 
 function manyPages(count: number): Buffer {
@@ -17,16 +17,6 @@ function manyPages(count: number): Buffer {
 	const xref = output.length;
 	output += `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
 	return Buffer.from(output);
-}
-
-async function openFile(page: Page, name: string, phone: boolean) {
-	const navigation = page.locator(phone ? ".mobile-sidebar" : ".sidebar");
-	if (phone) {
-		await page.getByRole("button", { name: "菜单", exact: true }).click();
-		await navigation.locator(".workbench-pane-tabs").getByRole("button", { name: "文件", exact: true }).click();
-	}
-	await navigation.getByRole("button", { name: "刷新文件", exact: true }).click();
-	await navigation.getByRole("treeitem", { name, exact: true }).click();
 }
 
 test.describe("媒体预览", () => {
@@ -243,12 +233,15 @@ test.describe("媒体预览", () => {
 		await expect(page.getByRole("alert")).toHaveCount(0);
 	});
 
-	test("加密和损坏的 PDF 显示读取错误", async ({ gui: { page }, workspace: { cwd } }, info) => {
+	test("加密 PDF 提示先解密，损坏的 PDF 可重试", async ({ gui: { page }, workspace: { cwd } }, info) => {
 		await copyFile("tests/harness/tools/files/fixtures/read/password.pdf", path.join(cwd, "password.pdf"));
 		await writeFile(path.join(cwd, "broken.pdf"), "%PDF-1.7\nnot a document\n");
 		await openFile(page, "password.pdf", info.project.name === "phone");
+		const retry = page.getByRole("button", { name: "重试 PDF", exact: true });
 		await expect(page.getByRole("alert")).toContainText("需要密码");
+		await expect(retry).toHaveCount(0);
 		await openFile(page, "broken.pdf", info.project.name === "phone");
 		await expect(page.getByRole("alert")).toContainText("PDF 读取失败");
+		await expect(retry).toBeEnabled();
 	});
 });

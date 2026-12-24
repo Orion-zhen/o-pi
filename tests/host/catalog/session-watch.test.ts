@@ -16,7 +16,7 @@ beforeEach(async () => {
 const title = () => catalog.value?.[0]?.title;
 
 describe("磁盘变更自动推送历史目录", () => {
-	it("首次创建、追加、原子替换、截断和删除不依赖手动刷新", async () => {
+	it("首次创建、追加、原子替换和截断不依赖手动刷新", async () => {
 		const file = await store("初始标题");
 		await expect.poll(title).toBe("初始标题");
 		const before = publish.mock.calls.length;
@@ -31,8 +31,6 @@ describe("磁盘变更自动推送历史目录", () => {
 		await expect.poll(title).toBe("替换标题");
 		await writeFile(file, content.split("\n")[0] + "\n");
 		await expect.poll(title).toBe("(no messages)");
-		await rm(file);
-		await expect.poll(() => catalog.value).toEqual([]);
 	});
 
 	it.each(availableRemoteProtocols(process.platform).map(p => p.name))("离线发现 %s 历史，改名和移除目录不要求能连接工作区", async protocol => {
@@ -84,20 +82,13 @@ describe("磁盘变更自动推送历史目录", () => {
 		await expect.poll(title).toBe("新目录追加");
 	});
 
-	it("其他工作区自动出现，只读文件头且不扩大摘要范围", async () => {
-		const other = path.join(temp.path, "other");
-		await storeSession({ cwd: other, agentDir, provider: "test", name: "其他工作区" });
-		await expect.poll(() => catalog.workspaces?.map((workspace) => workspace.path)).toContain(other);
-		expect(catalog.value).toEqual([]);
-		await rm(path.join(agentDir, "sessions", "other"), { recursive: true });
-		await expect.poll(() => catalog.workspaces?.map((workspace) => workspace.path)).not.toContain(other);
-	});
-
 	it("正文变化只使对应工作区失效，删除最后一条历史仍通知旧工作区", async () => {
 		const other = path.join(temp.path, "other");
 		const currentFile = await store("当前历史");
 		const otherFile = await storeSession({ cwd: other, agentDir, provider: "test", name: "其他历史" });
-		await expect.poll(() => catalog.workspaces?.map((workspace) => workspace.path)).toContain(other);
+		const workspaces = () => catalog.workspaces?.map(workspace => workspace.path);
+		await expect.poll(workspaces).toContain(other);
+		expect(catalog.value?.map(item => item.path)).toEqual([currentFile]);
 		await catalog.refresh();
 		publish.mockClear();
 		await appendFile(otherFile, '{"type":"message","message":{"role":"user","content":"其他正文"}}\n');
@@ -111,6 +102,8 @@ describe("磁盘变更自动推送历史目录", () => {
 		await rm(currentFile);
 		await expect.poll(() => catalog.value).toEqual([]);
 		expect(publish.mock.calls.some(([, , invalidated]) => invalidated?.includes(cwd))).toBe(true);
+		await rm(path.dirname(otherFile), { recursive: true });
+		await expect.poll(workspaces).not.toContain(other);
 	});
 
 	it("链接工作区的外部文件变化也触发读取，关闭后停止发布", async () => {

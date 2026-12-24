@@ -45,13 +45,12 @@ export function useSessionActivity(items: SessionActivity[], reportError: (messa
 		catch (error) { reportError(`已读记录保存失败: ${String(error)}`); }
 	}, [reportError]);
 	const markRead = useCallback((sessionId: string, completedAt: number) => {
-		if (!completedAt || (seenRef.current[sessionId] ?? 0) >= completedAt) return;
+		if ((seenRef.current[sessionId] ?? 0) >= completedAt) return;
 		saveSeen({ ...seenRef.current, [sessionId]: completedAt });
 		window.opi?.markRead(sessionId, completedAt);
 	}, [saveSeen]);
 	const activity = useMemo(() => items.map((item): SessionReadState => ({ ...item, unread: item.completedAt > (seen[item.sessionId] ?? 0) })), [items, seen]);
-	const forget = useCallback((ids: string[]) => {
-		const removed = new Set(ids);
+	const forget = useCallback((removed: ReadonlySet<string>) => {
 		saveSeen(Object.fromEntries(Object.entries(seenRef.current).filter(([id]) => !removed.has(id))));
 	}, [saveSeen]);
 	return { activity, markRead, forget };

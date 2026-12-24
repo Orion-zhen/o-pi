@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { createCanvas } from "@napi-rs/canvas";
 import type { ClientAction } from "../../../../src/protocol/actions.ts";
 import { modelFixture, sessionSnapshot } from "../../../helpers/snapshot-fixture.ts";
 import { replayTranscript } from "../../helpers/transcript-live-fixture.ts";
@@ -35,6 +36,30 @@ test("错误通知去重并向下堆叠，查看完整错误时仍可编辑消�
 		await expect(toast.getByRole("button")).toHaveCount(1);
 		await toast.getByRole("button", { name: "关闭通知" }).click();
 		await expect(toast).toHaveCount(0);
+	} finally { channel.close(); }
+});
+
+test("通知出现后，Android 返回键仍能关闭图片预览而不离开工作区", async ({ page }) => {
+	const current = snapshot();
+	const channel = await replayTranscript(page, current);
+	try {
+		await page.route("**/api/query", route => route.request().postDataJSON().value.query === "image"
+			? route.fulfill({ json: createCanvas(100, 100).toBuffer("image/png").toString("base64") }) : route.fallback());
+		channel.accept({ type: "snapshot", value: { ...current, leafId: "image", contextEntryIds: ["image"], entries: [{
+			id: "image", parentId: null, timestamp: new Date().toISOString(), label: undefined,
+			messages: [{ role: "user", timestamp: 1, content: [{ type: "image", imageId: "img", mimeType: "image/png" }] }],
+		}] } });
+		const trigger = page.getByRole("button", { name: "查看大图：会话图片" });
+		await trigger.click();
+		const dialog = page.getByRole("dialog", { name: "图片预览" });
+		await dialog.getByLabel("图片正文").focus();
+		channel.accept({ type: "feedback", tone: "error", message: "导出失败" });
+		await expect(page.locator(".toast")).toBeVisible();
+		const leave = await page.evaluate(() => (document.activeElement || document).dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+		expect(leave).toBe(false);
+		await expect(dialog).toBeHidden();
+		await expect(trigger).toBeFocused();
 	} finally { channel.close(); }
 });
 
@@ -172,11 +197,10 @@ for (const colorScheme of ["dark", "light"] as const) test(`聊天通知恢复�
 		await expect(notices.locator("pre.error")).toHaveCSS("white-space", "pre-wrap");
 		const colors = await notices.locator(".notices-header, pre").evaluateAll((elements) => elements.map((element) => getComputedStyle(element).color));
 		expect(new Set(colors).size).toBe(3);
-		await expect(notices.locator(".feedback, .notice-preview")).toHaveCount(0);
 		await expect(notices.getByRole("button", { name: "清除通知", exact: true })).toBeVisible();
 		await trigger.click();
 		await expect(trigger).toHaveAttribute("aria-expanded", "false");
-		await expect(notices.locator("[data-slot='collapsible-content']")).toHaveAttribute("aria-hidden", "true");
+		await expect(notices.locator("pre.error")).toBeHidden();
 		await trigger.click();
 		await expect(trigger).toHaveAttribute("aria-expanded", "true");
 		await expect(notices.locator("pre.error")).toBeVisible();

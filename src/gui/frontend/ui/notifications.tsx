@@ -9,10 +9,10 @@ import { fade, settle, toastDrop, toastImpact } from "./motion/transitions.ts";
 import { Fade } from "./motion/animated.tsx";
 import { IconButton } from "./icon-button.tsx";
 
-const peek = 8;
+const stackOffset = (layer: number) => `${layer * 0.5}rem`;
 
 interface NotificationOptions { session?: { id: string; open(): void } }
-export interface Notification extends NotificationOptions { id: number; message: string; tone: FeedbackTone }
+interface Notification extends NotificationOptions { id: number; message: string; tone: FeedbackTone }
 export const NotificationErrorContext = createContext<(error: unknown) => void>((error) => { throw error; });
 
 export function useNotifications() {
@@ -27,7 +27,7 @@ export function useNotifications() {
 	}, []);
 	const reportError = useCallback((error: unknown) => notify(error instanceof Error ? error.message : String(error), "error"), [notify]);
 	const dismiss = useCallback((id: number) => setItems((items) => items.filter((item) => item.id !== id)), []);
-	const dismissSessions = useCallback((ids: string[]) => setItems((items) => items.filter((item) => !item.session || !ids.includes(item.session.id))), []);
+	const dismissSessions = useCallback((ids: ReadonlySet<string>) => setItems((items) => items.filter((item) => !item.session || !ids.has(item.session.id))), []);
 	return { items, notify, reportError, dismiss, dismissSessions };
 }
 
@@ -39,7 +39,7 @@ export function Notifications({ items, dismiss, suspended }: {
 	const open = hovered || focused;
 	return <Toast.Provider label="通知" swipeDirection="up">
 		<div className="toast-layer"><Toast.Viewport className="toast-viewport" label="通知 ({hotkey})" data-open={open}
-			style={{ paddingBlockEnd: open || suspended ? 0 : Math.min(Math.max(items.length - 1, 0), 2) * peek }}
+			style={{ paddingBlockEnd: open || suspended ? 0 : stackOffset(Math.min(Math.max(items.length - 1, 0), 2)) }}
 			onPointerEnter={(event) => { if (event.pointerType !== "touch") setHovered(true); }} onPointerLeave={() => setHovered(false)}
 			onFocus={() => setFocused(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
 			<AnimatePresence>
@@ -74,7 +74,6 @@ function NotificationToast({ item, depth, stackOpen, dismiss }: {
 	const summary = message.replace(/[\r\n][\s\S]*/, "");
 	const { ref, overflow } = useTextOverflow(summary);
 	const hasDetails = expanded || summary !== message || overflow;
-	const description = <Toast.Description asChild><motion.span layout="position" transition={settle} ref={ref} className="toast-message">{summary}</motion.span></Toast.Description>;
 	return <Toast.Root forceMount asChild open={present} onOpenChange={(open) => { if (!open) dismiss(); }}
 		onEscapeKeyDown={(event) => {
 			if (!expanded) return;
@@ -83,14 +82,17 @@ function NotificationToast({ item, depth, stackOpen, dismiss }: {
 		duration={Infinity}>
 		<Collapsible.Root asChild open={expanded} onOpenChange={setExpanded}>
 		<motion.li layout initial={behind ? false : toastDrop.initial} transition={toastDrop.transition}
-			animate={{ ...toastDrop.animate, opacity: !stackOpen && depth > 2 ? 0 : 1, y: layer * peek, scale: 1 - layer * 0.05 }}
+			animate={{ ...toastDrop.animate, opacity: !stackOpen && depth > 2 ? 0 : 1, y: stackOffset(layer), scale: 1 - layer * 0.05 }}
 			exit={behind || expanded ? fade.exit : toastDrop.exit}
 			style={{ order: -item.id, zIndex: item.id, transformOrigin: "center bottom" }}
 			className="toast" data-behind={behind} inert={!present || behind} aria-hidden={!present || behind}>
-			<motion.div className="toast-surface floating-surface" animate={toastImpact} />
+			{item.session
+				? <motion.button type="button" className="toast-surface floating-surface toast-open" animate={toastImpact}
+					aria-label={`打开会话：${summary}`} onClick={item.session.open} />
+				: <motion.div className="toast-surface floating-surface" animate={toastImpact} />}
 			<div className="toast-body">
 				<motion.span layout="position" transition={settle} className="toast-icon" data-tone={item.tone} aria-hidden="true"><FeedbackIcon tone={item.tone} /></motion.span>
-				{item.session ? <button type="button" className="toast-open" aria-label={`打开会话：${summary}`} onClick={item.session.open}>{description}</button> : description}
+				<Toast.Description asChild><motion.span layout="position" transition={settle} ref={ref} className="toast-message">{summary}</motion.span></Toast.Description>
 				<AnimatePresence initial={false} mode="popLayout">
 					{expanded && <Collapsible.Content asChild forceMount><Fade layout="position" transition={{ ...fade.transition, layout: settle }} className="toast-details">
 						<FeedbackDetails message={item.message} />
@@ -105,8 +107,8 @@ function NotificationToast({ item, depth, stackOpen, dismiss }: {
 					</>}
 					<Toast.Close asChild><IconButton size="icon-xs" label="关闭通知"><X /></IconButton></Toast.Close>
 				</motion.div>
-				{present && item.tone !== "error" && item.tone !== "warning" && <ToastCountdown expanded={expanded} dismiss={dismiss} />}
 			</div>
+			{present && item.tone !== "error" && item.tone !== "warning" && <ToastCountdown expanded={expanded} dismiss={dismiss} />}
 		</motion.li>
 		</Collapsible.Root>
 	</Toast.Root>;

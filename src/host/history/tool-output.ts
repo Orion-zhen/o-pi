@@ -1,10 +1,9 @@
-import { isSkillLoadDetails } from "../../harness/context/skills/types.ts";
 import { isRecord } from "../../harness/platform/record.ts";
 import { stripAnsi } from "../../harness/platform/text/strip-ansi.ts";
 import { compile } from "@earendil-works/pi-schema";
-import type { SubagentCard } from "../../harness/tools/subagent/card.ts";
+import { isSubagentCard, type SubagentCard } from "../../harness/tools/subagent/card.ts";
 import { short } from "../../protocol/schema.ts";
-import { toolDetails, type ToolDetails, type SubagentDetails } from "../../protocol/tool-details.ts";
+import { richToolView, type ToolDetails, type SubagentDetails } from "../../protocol/tool-details.ts";
 import type { ToolResultView, ToolOutput } from "../../protocol/messages.ts";
 
 const queryableId = compile(short).check;
@@ -22,18 +21,10 @@ function subagentSummary(run: SubagentCard): SubagentDetails {
 		status: run.error === "subagent aborted" ? "stopped" : run.error !== undefined ? "failed" : "completed" };
 }
 
-function classify(name: string, details: Record<string, unknown>): ToolDetails {
-	switch (name) {
-		case "skill": if (isSkillLoadDetails(details)) return { view: "skill", details }; break;
-		case "read": if (toolDetails.read(details)) return { view: "read", details }; break;
-		case "edit": case "write": if (toolDetails.diff(details)) return { view: "diff", details }; break;
-		case "grep": if (toolDetails.grep(details)) return { view: "grep", details }; break;
-		case "find": if (toolDetails.find(details)) return { view: "find", details }; break;
-		case "subagent": if (toolDetails.subagent(details)) return { view: "subagent", details: subagentSummary(details) }; break;
-		case "websearch": if (toolDetails.websearch(details)) return { view: "websearch", details }; break;
-		case "webfetch": if (toolDetails.webfetch(details)) return { view: "webfetch", details }; break;
-	}
-	return { view: (name === "websearch" || name === "webfetch") && details.status === "progress" ? "progress" : "raw" };
+function classify(name: string, details: Record<string, unknown>, content: unknown): ToolDetails {
+	if (name === "subagent" && isSubagentCard(details)) return { view: "subagent", details: subagentSummary(details) };
+	if ((name === "websearch" || name === "webfetch") && details.status === "progress") return { view: "progress" };
+	return richToolView(name, details, content) ?? { view: "raw" };
 }
 
 function facts(name: string, result: ToolDetails, details: Record<string, unknown>): string {
@@ -73,10 +64,14 @@ function errorSummary(error: unknown, content: unknown): string {
 /** 扩展和历史记录只在投影边界解析。不能识别的结构保留原始数据，不进入富展示。 */
 export function projectToolOutput(name: string, output: ToolOutput, isError: boolean): ToolResultView {
 	const details = isRecord(output.details) ? output.details : {};
-	const result = classify(name, details);
-	if (result.view === "subagent") return { ...result, content: [], facts: "",
-		error: stripAnsi(result.details.error ?? "").slice(0, 240), aborted: result.details.status === "stopped" };
-	const error = isError && details.status !== "paused" ? errorSummary(details.error, output.content) : "";
-	return { ...output, ...result, facts: facts(name, result, details), error, aborted: details.status === "aborted" };
+	const result = classify(name, details, output.content);
+	if (result.view === "subagent") {
+		const { status, error } = result.details;
+		return { ...result, content: [], facts: "", error: stripAnsi(error ?? "").slice(0, 240),
+			interruption: status === "paused" || status === "stopped" ? status : null };
+	}
+	const interruption = details.status === "paused" ? "paused" : details.status === "aborted" ? "stopped" : null;
+	const error = isError && interruption !== "paused" ? errorSummary(details.error, output.content) : "";
+	return { ...output, ...result, facts: facts(name, result, details), error, interruption };
 }
 

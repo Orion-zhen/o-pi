@@ -9,7 +9,7 @@ function contentText(value: unknown): string {
 		if (value.type === "text" && typeof value.text === "string") return value.text;
 		if (value.type === "image") return "[图片]";
 	}
-	return JSON.stringify(value, null, 2) ?? "";
+	return JSON.stringify(value, null, 2);
 }
 
 export function messageParts(content: MessageContent) {
@@ -23,9 +23,8 @@ function isImage(value: unknown): value is MessageImage {
 	return isRecord(value) && value.type === "image" && typeof value.imageId === "string" && typeof value.mimeType === "string";
 }
 
-export function toolPreview(result: ToolResultView | undefined) {
+export function toolPreview(result: ToolResultView) {
 	const images: MessageImage[] = [];
-	if (!result) return { text: "", images };
 	if (Array.isArray(result.content)) {
 		const parts: unknown[] = [];
 		for (const part of result.content) {
@@ -38,7 +37,7 @@ export function toolPreview(result: ToolResultView | undefined) {
 }
 
 export function toolOutputText(result: ToolResultView): string {
-	if (result.view === "skill") return skillMarkdown(result.content, result.details);
+	if (result.view === "skill") return skillMarkdown(result);
 	if (result.view === "subagent") {
 		const { task, warnings, output, error } = result.details;
 		return [task, ...warnings, output, error].filter(Boolean).join("\n");

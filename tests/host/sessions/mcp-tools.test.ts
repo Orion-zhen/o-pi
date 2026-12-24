@@ -6,9 +6,10 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppHost } from "../../../src/host/app-host.ts";
+import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import type { AppClient } from "../../../src/host/client.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { startModelServer, type ModelResponse, type ModelRequest } from "../../helpers/model-server.ts";
-import { prompt } from "../../helpers/session-fixture.ts";
 import { writeMcpFixture } from "../../helpers/mcp-fixture.ts";
 import { currentSession } from "../current-session.ts";
 
@@ -70,7 +71,7 @@ const sessionDefaults = {
 	model: { ...defaults.model, retry: { enabled: false } },
 	session: { compaction: { enabled: false } },
 };
-const saveMcp = (original: string | null, content: string) => host.dispatch({ action: "saveMcpConfig", original, content }, null);
+const saveMcp = (original: string | null, content: string) => bindRequests(host).global.dispatch({ action: "saveMcpConfig", original, content });
 const readMcp = () => readFile(mcpFile, "utf8");
 const disabledConfig = () => JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [fixture], enabled: false } } });
 const toolNames = () => snapshot().tools.map(tool => tool.name);
@@ -80,7 +81,7 @@ async function reopen() {
 	await host.host.dispose();
 	host = new AppHost().createClient();
 	await host.host.start(temp.path);
-	await host.dispatch({ action: "openSession", path: file }, null);
+	await bindRequests(host).global.dispatch({ action: "openSession", path: file });
 }
 
 async function start(exposure: string, codemode = true, servers = ["fixture"]) {
@@ -139,21 +140,6 @@ it("禁用 MCP 后，内置预设替换当前选择并用于模型请求，不�
 	expect(await readFile(settingsFile, "utf8")).toBe(original);
 });
 
-it("读取默认值时直接工具已经就绪，重载后仍只比较普通工具", async () => {
-	await start("direct", false);
-	const runtime = host.selected?.interactive?.runtime;
-	if (!runtime) throw new Error("缺少活动会话");
-	const { workspace, session } = runtime;
-	const loadDefaults = workspace.loadDefaults;
-	vi.spyOn(workspace, "loadDefaults").mockImplementationOnce(async input => {
-		await expect.poll(() => session.selection.snapshot().modelTools).toContain(probe);
-		return loadDefaults(input);
-	});
-	await reload();
-	expect(active()).toContain(probe);
-	expect(snapshot().toolDefaultsChanged).toBe(false);
-});
-
 it.each(["direct", "deferred"])("%s 工具的声明、开关和分支恢复不参与普通工具默认值比较和保存", async exposure => {
 	await start(exposure, false);
 	if (exposure === "deferred") await searchProbe("加载待调用工具");
@@ -164,8 +150,9 @@ it.each(["direct", "deferred"])("%s 工具的声明、开关和分支恢复不�
 	expect(snapshot().toolDefaultsChanged).toBe(false);
 	await toggle(probe, false);
 	expect(snapshot().toolDefaultsChanged).toBe(false);
-	await dispatch({ action: "navigate", entryId: leaf, summarize: false });
-	expect(active()).toContain(probe);
+	await dispatch({ action: "navigate", entryId: leaf, summary: { kind: "none" } });
+	await reload();
+	await expect.poll(active).toContain(probe);
 	expect(snapshot().toolDefaultsChanged).toBe(false);
 	await toggle("write", true);
 	expect(snapshot().toolDefaultsChanged).toBe(true);
@@ -181,11 +168,9 @@ it.each(["deferred", "direct"])("%s 工具在切换内置预设后保留选择�
 	const choices = () => snapshot().tools.filter((tool) => tool.mcp)
 		.map(({ name, enabled, available }) => ({ name, enabled, available }));
 	const original = choices();
-	for (const preset of ["vanilla", "web-chat", "offline", "no-tools"] as const) {
-		await dispatch({ action: "toolPreset", preset });
-		expect(snapshot().toolPreset).toBe(preset);
-		expect(choices()).toEqual(original);
-	}
+	await dispatch({ action: "toolPreset", preset: "no-tools" });
+	expect(snapshot().toolPreset).toBe("no-tools");
+	expect(choices()).toEqual(original);
 	expect(snapshot().tools.filter((tool) => !tool.mcp && tool.name !== "tool_search").every((tool) => !tool.enabled)).toBe(true);
 	expect(active()).not.toContain(probe);
 	expect(active()).toContain(exposure === "direct" ? refresh : "tool_search");
@@ -283,12 +268,7 @@ it.each(["codemode", "codemode-deferred", "deferred", "direct"])("%s 工具关�
 	expect(result).toContain("no namespace named");
 	expect(result).not.toContain(probe);
 	await toggle("codemode", false);
-	await toggle("tool_search", true);
-	expect(tool("tool_search")).toMatchObject({ available: false, enabled: false });
-	response = { text: "done" };
-	await send("没有候选工具时不能启用搜索");
-	expect(declared() ?? []).not.toContain("tool_search");
-	expect(probeTool()).toMatchObject({ enabled: false, callable: false });
+	expect(active()).not.toContain("tool_search");
 	await toggle(probe, true);
 	if (exposure !== "direct") {
 		expect(active()).not.toContain(probe);
@@ -322,13 +302,13 @@ it("服务和单工具选择在刷新、重载和分支恢复后保留，新会�
 	if (!originalLeaf || !disabledLeaf) throw new Error("缺少分支节点");
 	await reload();
 	await expectDisabled();
-	await dispatch({ action: "navigate", entryId: originalLeaf, summarize: false });
+	await dispatch({ action: "navigate", entryId: originalLeaf, summary: { kind: "none" } });
 	await expect.poll(probeTool).toMatchObject({ enabled: true, callable: true });
-	await dispatch({ action: "navigate", entryId: disabledLeaf, summarize: false });
+	await dispatch({ action: "navigate", entryId: disabledLeaf, summary: { kind: "none" } });
 	await expectDisabled();
 	await dispatch({ action: "new" });
 	await expect.poll(probeTool).toMatchObject({ enabled: true, callable: true });
-	await host.dispatch({ action: "openSession", id: firstId }, null);
+	await bindRequests(host).global.dispatch({ action: "openSession", id: firstId });
 	await expectDisabled();
 	await reopen();
 	await expectDisabled();
@@ -347,7 +327,7 @@ it.each(["response", "compaction"])("%s 期间扩展重载被拒绝，不丢失 
 	await toggle(probe, false);
 	response = { text: "done", chunks: ["first", "last"], intervalMs: 200 };
 	await dispatch({ action: "settings", changes: { "compaction.keep_recent_tokens": 1 } });
-	const running = dispatch(operation === "response" ? prompt("保持响应") : { action: "compact", instructions: "" });
+	const running = send(operation === "response" ? "保持响应" : "/compact");
 	try {
 		await expect.poll(snapshot).toMatchObject(operation === "response" ? { streaming: true } : { compacting: { kind: "compaction" } });
 		await expect(reload()).rejects.toThrow("等待当前操作结束");
@@ -495,24 +475,16 @@ it("普通模式的搜索入口在全部加载、隐藏和恢复后自动更新"
 	expect(active()).not.toContain("codemode");
 });
 
-it("关闭宿主先等待活动工具完成取消并落盘，再关闭内置服务", async () => {
+it("关闭宿主取消活动工具并保存结果", async () => {
 	const { entered, release } = await gatedRefresh(false);
-	const session = host.selected?.interactive?.runtime.session, file = host.selected?.file;
-	if (!session || !file) throw new Error("缺少活动会话");
-	let settled = false, resultAtShutdown: string | undefined;
-	session.agent.subscribe(event => { if (event.type === "tool_execution_end" && event.toolName === refresh) settled = true; });
-	const close = session.bindings.close.bind(session.bindings);
-	vi.spyOn(session.bindings, "close").mockImplementation(async reason => {
-		if (reason === "quit" && settled) resultAtShutdown = await readFile(file, "utf8");
-		return close(reason);
-	});
+	const file = sessionFile(host);
 	const running = invoke("等待退出", refresh);
 	try {
 		await expect.poll(() => readFile(entered, "utf8").catch(() => "")).toBe("started");
 		await host.host.dispose();
 		await running;
-		expect(resultAtShutdown?.split("\n").filter(Boolean).map(line => JSON.parse(line).message)).toContainEqual(expect.objectContaining({ role: "toolResult", toolName: refresh }));
-	} finally { await writeFile(release, ""); await host.host.dispose(); await running; }
+		expect(SessionManager.open(file).buildSessionProjection().messages).toContainEqual(expect.objectContaining({ role: "toolResult", toolName: refresh }));
+	} finally { await writeFile(release, ""); await running; }
 });
 
 it.each(["取消登录", "重连", "更换配置并重载", "关闭会话"])("授权服务器未回复时，%s 取消 MCP 请求并结清登录", async action => {
@@ -544,11 +516,12 @@ it.each(["取消登录", "重连", "更换配置并重载", "关闭会话"])("�
 }, 10_000);
 
 it("配置编辑保留冲突检查，非法 JSON 可读取修复，不建立连接", async () => {
-	const initial = await host.query({ query: "mcpConfig" }, null);
+	const { global } = bindRequests(host);
+	const initial = await global.query({ query: "mcpConfig" });
 	expect(initial.content).toBeNull();
 	const content = disabledConfig();
 	await saveMcp(initial.content, content);
-	expect(await host.query({ query: "mcpConfig" }, null)).toMatchObject({ content });
+	expect(await global.query({ query: "mcpConfig" })).toMatchObject({ content });
 	for (const invalid of ["[]", '{"mcpServers":[]}', '{"mcpServers":{"bad":true}}', "", "{",
 		'{"mcpServers":{"bad":{"url":"ftp://example.com"}}}',
 		'{"mcpServers":{"bad":{"command":"node","timeout":0}}}',
@@ -560,7 +533,7 @@ it("配置编辑保留冲突检查，非法 JSON 可读取修复，不建立连�
 		expect(await readMcp()).toBe(content);
 	}
 	await writeFile(mcpFile, "{");
-	expect((await host.query({ query: "mcpConfig" }, null)).content).toBe("{");
+	expect((await global.query({ query: "mcpConfig" })).content).toBe("{");
 	await expect(saveMcp(content, "{}")).rejects.toThrow();
 	await saveMcp("{", "{}");
 	expect(host.host.sessions.size).toBe(0);

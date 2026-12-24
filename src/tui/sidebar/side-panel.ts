@@ -1,12 +1,13 @@
 import {
-	Input, matchesKey, parseKey, ScrollView, SelectList, Text, truncateToWidth, visibleWidth,
-	type Component, type TuiMouseEvent,
+	Input, matchesKey, parseKey, ScrollView, Text, truncateToWidth, visibleWidth,
+	type Component, type SelectItem, type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
 import type { HostEvent } from "../../protocol/events.ts";
 import { overlayHeight } from "../ui/popup.ts";
 import { closeIcon, fileLabel } from "../ui/theme.ts";
 import type { Workbench } from "../workbench/workbench.ts";
 import { ButtonRow } from "../ui/button-row.ts";
+import { ClickList } from "../ui/choices.ts";
 import { FileList } from "./files.ts";
 import { branchRows } from "./branches.ts";
 import { statsText } from "../ui/reports.ts";
@@ -19,6 +20,9 @@ const tabs = [
 type Tab = typeof tabs[number]["key"];
 const navigationKeys = ["up", "down", "pageUp", "pageDown", "enter", "tab", "shift+tab"];
 
+// pi-tui 原样返回传入的行，但只声明了 SelectItem 类型。
+const panelRow = (item: SelectItem) => item as PanelRow;
+
 export class SidePanel implements Component {
 	readonly capturesViewportInput = true;
 	focused = false;
@@ -30,7 +34,7 @@ export class SidePanel implements Component {
 	private search: Input | undefined;
 	// 文件树和 Git 变更各自记住位置，其他列表只在当前页内保留。
 	private selected: { files?: string; changes?: string; temporary?: string } = {};
-	private cached: { rows: PanelRow[]; page: number; view: SelectList; jump(index: number): void } | undefined;
+	private cached: { page: number; view: ClickList; width: number; jump(index: number): void } | undefined;
 	private inner = 0;
 	private tabWidth = 0;
 	private closeColumn = 0;
@@ -39,15 +43,15 @@ export class SidePanel implements Component {
 	dockedLines: string[] = [];
 
 	constructor(private ui: Workbench) {
-		this.sessions = new SessionList(ui, this.changed);
+		this.sessions = new SessionList(ui, () => this.changed("sessions"));
 	}
 
 	get floating() { return this.ui.terminal.columns < 100; }
 
-	private changed = () => {
-		this.invalidate();
+	private changed(tab: Tab) {
+		if (this.tab === tab) this.invalidate();
 		this.ui.requestRender();
-	};
+	}
 
 	invalidate() {
 		this.cached = undefined;
@@ -56,14 +60,13 @@ export class SidePanel implements Component {
 
 	accept(event: HostEvent) {
 		const { history } = this.ui;
-		const cwd = this.ui.session?.cwd;
 		switch (event.type) {
 			case "selected": {
 				this.resetTab();
 				const next = event.session?.cwd;
 				if (next !== this.files?.cwd) {
 					this.files?.cancel();
-					this.files = next ? new FileList(this.ui, next, this.changed) : undefined;
+					this.files = next ? new FileList(this.ui, next, () => this.changed("files")) : undefined;
 					this.selected = {};
 				}
 				return;
@@ -74,15 +77,15 @@ export class SidePanel implements Component {
 			case "sessions": this.sessions.history = event.value; break;
 			case "activity": this.sessions.activity = event.value; break;
 			case "historyInvalidated":
-				if (this.tab !== "sessions" || !this.query || !cwd || event.workspaces && !event.workspaces.includes(cwd)) return;
-				return this.filter();
+				if (this.tab === "sessions" && this.sessions.filter(this.query, event.workspaces)) this.invalidate();
+				return;
 			default: return;
 		}
 		if (this.tab === "sessions") this.invalidate();
 	}
 
 	refreshFiles() {
-		if (this.tab === "files") this.files?.refresh(this.query);
+		if (this.tab === "files") this.files?.refresh();
 	}
 
 	endSearch() {
@@ -127,6 +130,12 @@ export class SidePanel implements Component {
 		return this.files?.changes ? "changes" : "files";
 	}
 
+	private rows(current: string | undefined): { rows: PanelRow[]; index?: number; empty?: string } {
+		if (this.tab === "tree") return branchRows(this.ui, this.questions, this.query, current);
+		if (this.tab === "files") return this.files?.rows(this.query) ?? { rows: [], empty: this.ui.theme.muted("请先选择会话") };
+		return { rows: this.sessions.rows(this.query) };
+	}
+
 	private get list() {
 		if (this.tab === "stats") return;
 		const page = this.page;
@@ -134,42 +143,42 @@ export class SidePanel implements Component {
 		const { theme } = this.ui;
 		const key = this.listKey;
 		const current = this.selected[key];
-		const files = this.tab === "files" ? this.files?.rows(this.query, current) : undefined;
-		const { rows, index } = this.tab === "files" ? files ?? { rows: [], index: 0 }
-			: this.tab === "tree" ? branchRows(this.ui, this.questions, this.query, current)
-			: this.sessions.rows(this.query, current);
+		const { rows, index, empty } = this.rows(current);
 		const listTheme = theme.listTheme(() => this.inner);
-		const view = new SelectList(rows, rows.length > page ? Math.max(1, page - 1) : page, {
+		const view = new ClickList(rows, rows.length > page ? Math.max(1, page - 1) : page, {
 			...listTheme,
-			noMatch: () => this.tab === "files" ? files?.empty ?? theme.muted("请先选择会话")
-				: this.sessions.status || this.sessions.error ? "" : theme.muted(this.search ? "  无匹配项" : "暂无消息"),
+			noMatch: () => empty ?? (this.sessions.status ? "" : theme.muted(this.search ? "  无匹配项" : "暂无消息")),
 			selectedText: text => this.focused ? listTheme.selectedText(text) : text.replace(/^→ /, "  "),
 		}, {
-			truncatePrimary: ({ item, maxWidth }) => this.tab === "files" ? fileLabel(item.label, maxWidth) : panelLabel(item, maxWidth, theme),
+			truncatePrimary: ({ item, maxWidth }) => this.tab === "files" ? fileLabel(item.label, maxWidth) : panelLabel(panelRow(item), maxWidth, theme),
 		});
-		// SelectList 只在用户移动时通知，程序定位也要保存选中项。空列表保留原位置。
-		view.onSelectionChange = item => { this.selected[key] = item.value; };
-		const jump = (index: number) => {
-			view.setSelectedIndex(index);
-			const item = view.getSelectedItem();
+		const remember = (item: SelectItem | null) => {
 			if (item) this.selected[key] = item.value;
 		};
-		jump(index);
-		view.onSelect = ({ value }) => rows.find(row => row.value === value)?.run();
-		this.cached = { rows, page, view, jump };
+		view.onSelectionChange = remember;
+		view.onSelect = item => panelRow(item).run();
+		// 程序跳转不会触发 onSelectionChange，空列表保留原位置。
+		const jump = (index: number) => {
+			view.setSelectedIndex(index);
+			remember(view.getSelectedItem());
+		};
+		jump(index ?? (current ? rows.findIndex(row => row.value === current) : 0));
+		let width: number | undefined;
+		this.cached = {
+			page, view, jump,
+			get width() {
+				return width ??= rows.reduce((max, row) => Math.max(max, visibleWidth(row.label) + (row.modified ? 18 : 8)), 44);
+			},
+		};
 		return this.cached;
 	}
 
 	get preferredWidth() {
 		const list = this.list;
-		if (list) return list.rows.reduce((width, row) => Math.max(width, visibleWidth(row.label) + (row.modified ? 18 : 8)), 44);
-		const rows = this.report(0)?.split("\n") ?? [];
-		return rows.reduce((width, row) => Math.max(width, visibleWidth(row) + 8), 44);
-	}
-
-	private report(width: number) {
+		if (list) return list.width;
 		const { stats, theme } = this.ui;
-		return stats && statsText(stats, theme, width);
+		if (!stats) return 44;
+		return statsText(stats, theme, 0).split("\n").reduce((max, row) => Math.max(max, visibleWidth(row) + 8), 44);
 	}
 
 	acceptsSearchInput(key: string | undefined) {
@@ -199,9 +208,9 @@ export class SidePanel implements Component {
 				return;
 			}
 			if (key === "@") {
-				const list = this.list;
-				const item = list?.rows.find(row => row.value === list.view.getSelectedItem()?.value);
-				if (item?.reference) return item.reference();
+				const item = this.list?.view.getSelectedItem();
+				const row = item && panelRow(item);
+				if (row?.reference) return row.reference();
 				return this.ui.flash("请选择可引用的文件");
 			}
 		}
@@ -238,6 +247,7 @@ export class SidePanel implements Component {
 
 	handleMouse(event: TuiMouseEvent) {
 		const { type, button, y, x } = event;
+		if (type === "click" && !this.focused) return;
 		const header = Number(this.floating);
 		const row = y - header - 2;
 		if (type === "click" && button === "left" && y === header) {
@@ -283,7 +293,7 @@ export class SidePanel implements Component {
 			add(field(this.search.render(inner)[0] ?? ""));
 		} else add(rule("─".repeat(inner)));
 		const list = this.list?.view;
-		if (!list) this.text.setText(this.report(inner) ?? muted("暂无数据"));
+		if (!list) this.text.setText(this.ui.stats ? statsText(this.ui.stats, this.ui.theme, inner) : muted("暂无数据"));
 		const body = (list ?? this.scroll).render(inner);
 		const page = floating ? Math.min(this.page, body.length) : this.page;
 		if (!list) this.scroll.updateLayout(body.length, page, () => this.ui.requestRender());
@@ -300,9 +310,10 @@ export class SidePanel implements Component {
 			this.shortcuts = { y: lines.length, buttons };
 			add(buttons.text);
 		}
+		const status = this.sessions.status;
 		if (!this.focused) add(key("F6", "聚焦面板"));
-		else if (this.search && this.sessions.error) add(danger("搜索失败 " + this.sessions.error));
-		else if (this.search) add((this.sessions.status || key("Enter", "打开")) + "  " + key("Esc", "退出搜索"));
+		else if (status && "error" in status) add(danger("搜索失败 " + status.error));
+		else if (this.search) add((status?.progress ?? key("Enter", "打开")) + "  " + key("Esc", "退出搜索"));
 		else add(key("← →", "切换") + "  " + (list ? key("/", "搜索") + "  " : "") + key("Esc", "返回"));
 		if (floating) lines.push(panel(frame("╰" + border + "╯")));
 		else this.dockedLines = lines;

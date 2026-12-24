@@ -37,7 +37,8 @@ class TestTerminal extends ProcessTerminal {
 
 const temp = useHostHome("opi-tui-");
 export let cwd: string, agentDir: string;
-export let host: AppHost, terminal: TestTerminal, ui: Workbench;
+export let host: AppHost, terminal: TestTerminal;
+let ui: Workbench;
 export const quit = vi.fn();
 export const reply = vi.fn<() => ModelResponse | Promise<ModelResponse>>();
 export let model: Awaited<ReturnType<typeof startModelServer>>;
@@ -68,8 +69,11 @@ afterEach(async () => {
 	finally { await model.close(); }
 });
 
-export const screen = () => ui.getScreenLines().map(stripTerminalSequences);
-export const shown = (text: string) => expect.poll(() => screen().join("\n"), { timeout: 5000 }).toContain(text);
+export const rawScreen = () => ui.getScreenLines();
+export const screen = () => rawScreen().map(stripTerminalSequences);
+const display = () => screen().join("\n");
+export const shown = (text: string) => expect.poll(display, { timeout: 5000 }).toContain(text);
+export const hidden = (text: string) => expect.poll(display, { timeout: 5000 }).not.toContain(text);
 
 // 以终端格定位，经过 pi-tui 的 SGR 解码和实际命中测试。
 export async function click(text: string) {

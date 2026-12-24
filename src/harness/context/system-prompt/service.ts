@@ -3,8 +3,6 @@ import type { ProjectText } from "../../workspace/resources/text.ts";
 import type { AgentInstructions } from "../resources/agent-profile.ts";
 import type { PreparedPrompt, SystemPromptOptions as PromptOptions } from "./options.ts";
 import { discoverAgents } from "../resources/agents.ts";
-import type { ProjectSkillIndex } from "../skills/types.ts";
-import { collectModelInvocableSkillIndex } from "../skills/loader.ts";
 import { formatInstruction } from "./project-context.ts";
 import { escapeXml, normalizeLineEndings } from "./render.ts";
 
@@ -16,7 +14,6 @@ type PromptContext = { cwd: string; isProjectTrusted(): boolean };
 
 export function workspacePrompt(site: WorkspaceSite, resources: {
 	profile: AgentInstructions | undefined;
-	project?: ProjectSkillIndex | undefined;
 	loadInputs(ctx: PromptContext, includeSystem: boolean): Promise<{ system: string | undefined; append: string | undefined; files: ProjectText[] }>;
 }): PromptWorkspace {
 	const { platform } = site;
@@ -33,10 +30,10 @@ export function workspacePrompt(site: WorkspaceSite, resources: {
 		if (options.selectedTools.length) sections.tool_policy = formatToolPolicy(options.toolGuidelines);
 		if (options.visibleTools.includes("subagent")) sections.subagent_policy = SUBAGENT_POLICY;
 		if (!profile && options.selectedTools.includes("skill")) {
-			const skills = collectModelInvocableSkillIndex(options.skills, ctx, resources.project);
-			if (skills.length) {
+			const skills = formatSkillIndex(options.skills);
+			if (skills) {
 				sections.skill_policy = SKILL_POLICY;
-				sections.skills = formatSkillIndex(skills);
+				sections.skills = skills;
 			}
 		}
 		const extra = inputs?.append?.trim();
@@ -51,8 +48,6 @@ export function workspacePrompt(site: WorkspaceSite, resources: {
 		return { customPrompt, sections };
 	} };
 }
-
-type SkillIndex = Array<{ name: string; description: string }>;
 
 const ROLE = "<role>You are an agent working with the user toward their goals. You ALWAYS respond in user's language.</role>";
 const SUBAGENT_POLICY = formatRules([
@@ -93,8 +88,9 @@ function formatRules(rules: string[]): string {
 	return [...new Set(rules.map(rule => rule.trim()).filter(Boolean))].map(rule => `- ${rule}`).join("\n");
 }
 
-function formatSkillIndex(skills: SkillIndex): string {
-	return skills.map(({ name, description }) => `- ${name}: ${escapeXml(description.replace(/\s+/g, " ").trim())}`).join("\n");
+function formatSkillIndex(skills: PromptOptions["skills"]): string {
+	return skills.values().filter(skill => !skill.disableModelInvocation)
+		.map(({ name, description }) => `- ${name}: ${escapeXml(description.replace(/\s+/g, " ").trim())}`).toArray().join("\n");
 }
 
 function getSystemInfo(platform: NodeJS.Platform): string {

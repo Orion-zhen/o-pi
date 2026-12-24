@@ -33,7 +33,7 @@ it("多个事实和组合对同一单元只产生一次审批", async () => {
 
 it.each(["echo hello", "x=1"])("Bash 默认动作要求审批：%s", async command => {
 	fixture.config.tools.shell.default_action = "ask";
-	expect(decide(await bashRequest(command))).toMatchObject({ kind: "ask", reason: "This tool requires approval by default." });
+	expect(decide(await bashRequest(command))).toMatchObject({ kind: "ask", items: [{ reason: "This tool requires approval by default." }] });
 });
 
 it("单个目标命中多个询问事实时合并原因，不再使用默认拒绝", () => {
@@ -44,7 +44,7 @@ it("单个目标命中多个询问事实时合并原因，不再使用默认拒�
 	policy.facts.audit = { match_all: true, action: "ask", reason: "audit" };
 	policy.facts.internal = { network_scope: "private", action: "ask", reason: "audit" };
 	const reason = "确认内网地址; audit";
-	expect(decide(request)).toEqual({ kind: "ask", reason, items: [{ unit: request.unit, reason }] });
+	expect(decide(request)).toEqual({ kind: "ask", items: [{ unit: request.unit, reason }] });
 });
 
 it("自定义拒绝规则匹配 env 包装的安装命令", async () => {
@@ -100,7 +100,7 @@ it("发布规则禁用 Git、改用 Podman 后只询问 Podman 推送，并继�
 
 it("清理工作区时预演无需审批，实际删除需要审批", async () => {
 	expect(decide(await bashRequest("git -C repo clean -dfn"))).toEqual({ kind: "allow" });
-	expect(decide(await bashRequest("git -C repo clean -fd"))).toMatchObject({ kind: "ask", reason: "确认清理范围" });
+	expect(decide(await bashRequest("git -C repo clean -fd"))).toMatchObject({ kind: "ask", items: [{ reason: "确认清理范围" }] });
 });
 
 it("容器查询例外不放行另一分支上的删除操作", async () => {

@@ -4,9 +4,11 @@ import { availableRemoteProtocols } from "../../../../src/harness/workspace/remo
 import { formatRemoteLocation, remoteLocation } from "../../../../src/harness/workspace/remote/connections/target.ts";
 import { prepareRemoteSessionDir, readRemoteSessionTarget } from "../../../../src/harness/workspace/remote/session-state/directory.ts";
 import { openRemoteWorkspace } from "../../../../src/harness/workspace/remote/workspace.ts";
-import { useTempDir } from "../../../helpers/lifecycle.ts";
+import { useTempDir, useTestConfigs } from "../../../helpers/lifecycle.ts";
+import { remoteTools } from "./tools.ts";
 
 const profile = useTempDir("opi-wsl-profile-");
+useTestConfigs();
 
 it.each(["", "~", "~/项目 A", "repo/link/../app", "/srv/My App:1"])('GUI 传给 worker 的路径保持原样："%s"', root => {
 	const target = { protocol: "wsl", authority: "Ubuntu-24.04", path: root } as const;
@@ -43,9 +45,10 @@ it.runIf(process.platform === "win32" && distro)("通过 wsl.exe 在发行版主
 	const ws = await openRemoteWorkspace({ protocol: "wsl", authority: distro, path: "~" });
 	try {
 		expect(ws.platform).toBe("linux");
-		const { value, bytes } = await ws.worker.collect(["bash", "pwd -P", []], Infinity);
-		expect(value).toBe(0);
-		expect(bytes.toString().trimEnd()).toBe(ws.target.path);
+		await using session = remoteTools(ws, profile.path);
+		const chunks: Buffer[] = [];
+		expect(await session.bash("pwd -P", chunk => chunks.push(chunk))).toBe(0);
+		expect(Buffer.concat(chunks).toString().trimEnd()).toBe(ws.target.path);
 		const dir = await prepareRemoteSessionDir(profile.path, ws.target);
 		const resumed = await openRemoteWorkspace(readRemoteSessionTarget(profile.path, dir));
 		try { expect(resumed.target).toEqual(ws.target); } finally { await resumed.dispose(); }

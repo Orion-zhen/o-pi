@@ -12,15 +12,15 @@ test.beforeEach(async ({ workspace: { agentDir } }) => {
 });
 test.afterEach(async () => { await model?.close(); });
 
-test("流式追加正文和完成高亮不重挂已有代码块", async ({ gui: { page } }) => {
+test("流式追加正文和完成高亮后保持代码块复制按钮的焦点", async ({ gui: { page } }) => {
 	await page.getByRole("textbox", { name: "消息", exact: true }).fill("输出代码及说明");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	const code = page.locator(".reply-answer .code-block").first();
 	await expect(code).toContainText("const answer = 42;");
-	const original = await code.elementHandle();
-	if (!original) throw new Error("缺少代码块");
+	const copy = code.getByRole("button", { name: "复制ts" });
+	await copy.focus();
+	await expect(page.locator('.assistant-reply[data-state="running"]')).toBeVisible();
 	await expect(page.locator('.assistant-reply[data-state="completed"]')).toContainText("正文-29");
-	expect(await original.evaluate((element) => element.isConnected)).toBe(true);
+	await expect(copy).toBeFocused();
 	await expect(code.locator(".token").first()).toBeVisible();
-	await expect(code.getByRole("button", { name: "复制ts" })).toBeVisible();
 });

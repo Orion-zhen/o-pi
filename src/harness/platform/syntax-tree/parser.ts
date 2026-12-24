@@ -5,13 +5,6 @@ import type { SyntaxTreeDocument } from "./types.ts";
 
 const PARSE_DEADLINE_MS = 250;
 
-class SyntaxAnalysisAbortedError extends Error {
-	constructor() {
-		super("Tree-sitter analysis was aborted.");
-		this.name = "SyntaxAnalysisAbortedError";
-	}
-}
-
 export class SyntaxAnalysisTimeoutError extends Error {
 	constructor() {
 		super("Tree-sitter parsing exceeded its deadline.");
@@ -21,32 +14,27 @@ export class SyntaxAnalysisTimeoutError extends Error {
 
 /** 加载和解析失败返回 undefined，取消向上传播。文档拥有独立于解析器的语法树。 */
 export async function parseSyntaxTree(language: TreeSitterLanguage, text: string | ParseCallback, signal?: AbortSignal): Promise<SyntaxTreeDocument | undefined> {
-	if (signal?.aborted === true) throw new SyntaxAnalysisAbortedError();
+	signal?.throwIfAborted();
 	let tree: Tree | null = null;
 	try {
 		const parse = await loadGrammar(TREE_SITTER_LANGUAGES[language].grammar);
-		if (isAborted()) throw new SyntaxAnalysisAbortedError();
+		signal?.throwIfAborted();
 		const deadline = performance.now() + PARSE_DEADLINE_MS;
-		tree = parse(text, { progressCallback: () => isAborted() || performance.now() >= deadline });
-		if (isAborted()) throw new SyntaxAnalysisAbortedError();
+		tree = parse(text, { progressCallback: () => signal?.aborted || performance.now() >= deadline });
+		signal?.throwIfAborted();
 		if (tree === null) return undefined;
 		return {
 			root: tree.rootNode,
 			check() {
-				if (isAborted()) throw new SyntaxAnalysisAbortedError();
+				signal?.throwIfAborted();
 				if (performance.now() >= deadline) throw new SyntaxAnalysisTimeoutError();
 			},
 			dispose,
 		};
-	} catch (error) {
+	} catch {
 		dispose();
-		if (error instanceof SyntaxAnalysisAbortedError) throw error;
-		if (isAborted()) throw new SyntaxAnalysisAbortedError();
+		signal?.throwIfAborted();
 		return undefined;
-	}
-
-	function isAborted(): boolean {
-		return signal?.aborted === true;
 	}
 
 	function dispose(): void {

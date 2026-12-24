@@ -11,7 +11,7 @@ import "./lsp-servers.css";
 
 interface Props { cwd: string | undefined; query: Query<WorkspaceQuery>; connected: boolean; active: boolean }
 export function LspServers({ cwd, ...props }: Props) {
-	return cwd ? <WorkspaceServers key={cwd} {...props} cwd={cwd} />
+	return cwd ? <WorkspaceServers {...props} cwd={cwd} />
 		: <SettingsSection title="LSP 服务器"><p className="settings-empty">未选择工作区</p></SettingsSection>;
 }
 
@@ -30,7 +30,7 @@ function WorkspaceServers({ cwd, query, connected, active }: Omit<Props, "cwd"> 
 			{result.state === "ready" && <>
 				<p className="settings-description">配置来源：<code>{result.value.path}</code></p>
 				{result.value.servers.length === 0 && <p className="settings-empty">未配置 LSP 服务器</p>}
-				<div className="lsp-server-list" aria-busy={loading}>{result.value.servers.map((server) => <ServerRow key={server.id} server={server} />)}</div>
+				<div className="lsp-server-list">{result.value.servers.map((server) => <ServerRow key={server.id} server={server} />)}</div>
 			</>}
 		</>}
 	</SettingsSection>;

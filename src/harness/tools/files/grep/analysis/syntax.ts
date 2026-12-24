@@ -1,5 +1,6 @@
 import type { CodeDocument, QueryCodeUnit, SyntaxFileIndex } from "../../../../workspace/code-index/types.ts";
-import { AbortGrepParse, GrepParser } from "./parser-pool.ts";
+import { WorkerTaskAbortedError } from "../../../../platform/workers/worker-task-pool.ts";
+import { GrepParser } from "./parser-pool.ts";
 
 const AST_CACHE_MAX_ENTRIES = 2_048;
 
@@ -33,7 +34,7 @@ export class GrepSyntax {
 			}
 			for (const analysis of parsed) results.push(analysis);
 		} catch (error) {
-			if (signal.aborted || error instanceof AbortGrepParse) throw error;
+			if (signal.aborted || error instanceof WorkerTaskAbortedError) throw error;
 			// worker 失败只取消结构增强，不在主线程重试。
 			for (const { path } of pending) results.push({ path, status: "error", units: [] });
 		}

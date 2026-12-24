@@ -45,7 +45,7 @@ websearch({ query: string, limit?: number })
 | TinyFish | `TINYFISH_API_KEY` | 首页结果，本地限制条数 |
 | AnySearch | 可选 `ANYSEARCH_API_KEY` | 有密钥时认证，否则匿名访问 |
 
-`api_key` 接受明文、`$NAME` 或 `${NAME}`。需要密钥的引擎在凭据为空或无法解析时跳过。AnySearch 认证响应为 401、402、403 时，最多重试一次匿名请求，共用原超时预算。
+`api_key` 接受明文、`$NAME`、`${NAME}` 或 `!command`。命令成功返回的密钥在进程内缓存。命令失败或输出为空时，下次解析会重新执行。需要密钥的引擎在凭据为空或无法解析时跳过。AnySearch 认证响应为 401、402、403 时，最多重试一次匿名请求，共用原超时预算。
 
 提供方 endpoint 必须是公开 HTTP(S) 地址。搜索不跟随 3xx，也不发送网页 Cookie。Exa MCP 每次请求使用独立会话，初始化与搜索共用截止时间。
 

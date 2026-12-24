@@ -77,7 +77,7 @@ describe("共享会话 自动标题", () => {
 		const current = await start();
 		const names: Array<string | undefined> = [];
 		current.subscribe((event) => { if (event.type === "session_info_changed") names.push(current.sessionName); });
-		await current.prompt("修复登录接口的 500 错误");
+		await current.prompt("修复登录接口的 500 错误", "followUp");
 		await expect.poll(() => titleRequests.length).toBe(1);
 		expect(current.sessionName).toBeUndefined();
 		expect(JSON.stringify(current.messages)).toContain("主任务完成");
@@ -98,7 +98,7 @@ describe("共享会话 自动标题", () => {
 		]);
 		assert(runtime);
 		await runtime.reload(new AbortController().signal);
-		await current.prompt("接着优化查询");
+		await current.prompt("接着优化查询", "followUp");
 		expect(titleRequests).toHaveLength(1);
 	});
 
@@ -107,12 +107,12 @@ describe("共享会话 自动标题", () => {
 		await mkdir(dir, { recursive: true });
 		await writeFile(path.join(dir, "SKILL.md"), "---\nname: review\ndescription: 审查代码\n---\n检查代码逻辑。\n");
 		const current = await start();
-		await current.prompt({ kind: "skill", name: "review", task: "" });
+		await current.prompt({ kind: "skill", name: "review", task: "" }, "followUp");
 		expect(titleRequests).toHaveLength(0);
 		expect(current.messages.some((message) => message.role === "user")).toBe(false);
 		expect(JSON.stringify(current.messages)).toContain("检查代码逻辑。");
 
-		await current.prompt({ kind: "skill", name: "review", task: "修复登录接口的 500 错误" });
+		await current.prompt({ kind: "skill", name: "review", task: "修复登录接口的 500 错误" }, "followUp");
 		await expect.poll(() => current.sessionName).toBe("修复登录错误");
 		expect(titleRequests).toHaveLength(1);
 		expect(titleRequests[0]?.messages.at(-1)).toMatchObject({ role: "user", content: "<transcript>\nUser:\n修复登录接口的 500 错误\n</transcript>" });
@@ -125,7 +125,7 @@ describe("共享会话 自动标题", () => {
 		await config({ model: `title-fixture/${id}` });
 		const current = await start();
 		const thinking = current.thinkingLevel;
-		await current.prompt("处理登录问题");
+		await current.prompt("处理登录问题", "followUp");
 		await expect.poll(() => current.sessionName).toBe("修复登录错误");
 		expect(titleRequests[0]).toMatchObject({ model: id, reasoning_effort: effort });
 		expect(current.model?.id).toBe("plain");
@@ -147,7 +147,7 @@ describe("共享会话 自动标题", () => {
 		};
 		await writeFile(file, JSON.stringify(catalog));
 		const current = await start();
-		await current.prompt("处理登录问题");
+		await current.prompt("处理登录问题", "followUp");
 		await expect.poll(() => current.sessionName).toBe("修复登录错误");
 		expect(titleRequests[0]).toMatchObject({ model: "plain" });
 		expect(titleRequests[0]).not.toHaveProperty("reasoning_effort");
@@ -163,7 +163,7 @@ describe("共享会话 自动标题", () => {
 		if (!model) throw new Error("Missing model");
 		await current.setModel(model);
 		current.setThinkingLevel("high");
-		await current.prompt("处理登录问题");
+		await current.prompt("处理登录问题", "followUp");
 		await expect.poll(() => current.sessionName).toBe("修复登录错误");
 		expect(titleRequests[0]).toMatchObject({ model: "low", reasoning_effort: "low" });
 		expect(current.thinkingLevel).toBe("high");
@@ -173,11 +173,11 @@ describe("共享会话 自动标题", () => {
 		const reply = Promise.withResolvers<ModelResponse>();
 		answerTitle = () => reply.promise;
 		const current = await start();
-		await current.prompt("处理登录问题");
+		await current.prompt("处理登录问题", "followUp");
 		await expect.poll(() => titleRequests.length).toBe(1);
 		current.setSessionName("手动名称");
 		reply.resolve({ text: "过期标题" });
-		await current.prompt("继续工作");
+		await current.prompt("继续工作", "followUp");
 		expect(current.sessionName).toBe("手动名称");
 		expect(titleRequests).toHaveLength(1);
 	});
@@ -186,13 +186,13 @@ describe("共享会话 自动标题", () => {
 		const reply = Promise.withResolvers<ModelResponse>();
 		answerTitle = () => reply.promise;
 		const old = await start();
-		await old.prompt("旧任务");
+		await old.prompt("旧任务", "followUp");
 		await expect.poll(() => titleRequests.length).toBe(1);
 		await runtime?.dispose();
 		const current = await start();
 		reply.resolve({ text: "旧标题" });
 		answerTitle = () => ({ text: "新标题" });
-		await current.prompt("新任务");
+		await current.prompt("新任务", "followUp");
 		await expect.poll(() => current.sessionName).toBe("新标题");
 		expect(old.sessionName).toBeUndefined();
 	});
@@ -206,7 +206,7 @@ describe("共享会话 自动标题", () => {
 		const reply = Promise.withResolvers<ModelResponse>();
 		answerTitle = () => reply.promise;
 		try {
-			await current.prompt("第一次请求");
+			await current.prompt("第一次请求", "followUp");
 			await expect.poll(() => titleRequests.length).toBe(1);
 			timer.abort(new DOMException("Title request timed out", "TimeoutError"));
 			await expect.poll(() => notify.mock.calls).toContainEqual(["Auto-title: Title request timed out", "warning"]);
@@ -217,7 +217,7 @@ describe("共享会话 自动标题", () => {
 			notify.mockRestore();
 			reply.resolve({ text: "过期标题" });
 		}
-		await current.prompt("第二次请求");
+		await current.prompt("第二次请求", "followUp");
 		expect(titleRequests).toHaveLength(1);
 	});
 
@@ -227,14 +227,14 @@ describe("共享会话 自动标题", () => {
 			return { text: "" };
 		};
 		const current = await start();
-		await current.prompt("第一次请求");
+		await current.prompt("第一次请求", "followUp");
 		await expect.poll(() => titleRequests.length).toBe(1);
-		await current.prompt("第二次请求");
+		await current.prompt("第二次请求", "followUp");
 		expect(current.sessionName).toBeUndefined();
 		const file = current.sessionManager.getSessionFile();
 		await runtime?.dispose();
 		const resumed = await start(SessionManager.open(file));
-		await resumed.prompt("恢复后继续");
+		await resumed.prompt("恢复后继续", "followUp");
 		expect(titleRequests).toHaveLength(1);
 	});
 
@@ -242,7 +242,7 @@ describe("共享会话 自动标题", () => {
 		if (kind === "disabled") await config({ enabled: false });
 		const current = await start(undefined, kind === "child" ? "subagent" : "interactive");
 		if (kind === "named") current.setSessionName("已有标题");
-		await current.prompt("处理登录问题");
+		await current.prompt("处理登录问题", "followUp");
 		expect(titleRequests).toHaveLength(0);
 	});
 
@@ -250,12 +250,12 @@ describe("共享会话 自动标题", () => {
 		const reply = Promise.withResolvers<ModelResponse>();
 		answerTitle = () => reply.promise;
 		const current = await start();
-		await current.prompt("旧任务");
+		await current.prompt("旧任务", "followUp");
 		await expect.poll(() => titleRequests.length).toBe(1);
 		assert(runtime);
 		await runtime.reload(new AbortController().signal);
 		reply.resolve({ text: "过期标题" });
-		await current.prompt("继续");
+		await current.prompt("继续", "followUp");
 		expect(current.sessionName).toBeUndefined();
 		expect(titleRequests).toHaveLength(1);
 	});
@@ -265,7 +265,7 @@ describe("共享会话 自动标题", () => {
 		await config({ system_prompt: systemPrompt });
 		answerTitle = () => ({ text: "🧪".repeat(60) + "\n更多内容" });
 		const current = await start();
-		await current.prompt("中".repeat(1999) + "🧪后续".repeat(100));
+		await current.prompt("中".repeat(1999) + "🧪后续".repeat(100), "followUp");
 		await expect.poll(() => current.sessionName).toBe("🧪".repeat(50));
 		expect(titleRequests[0]?.messages.at(-1)?.content).toBe("<transcript>\nUser:\n" + "中".repeat(1999) + "🧪\n</transcript>");
 	});

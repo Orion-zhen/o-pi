@@ -13,6 +13,6 @@ export function ReferenceFileButton({ path, referenceFile, placement, disabled =
 		onClick={() => {
 			if (referenceFile(path)) void animation.start({ x: [0, row ? 4 : -4, 0], y: [0, 3, 0], opacity: [1, 0.55, 1], transition: feedback });
 		}}>
-		<motion.span className="inline-flex" animate={animation}><AtSign className={row ? "size-[1.25em]" : undefined} /></motion.span>
+		<motion.span className="inline-flex" animate={animation}><AtSign /></motion.span>
 	</IconButton>;
 }

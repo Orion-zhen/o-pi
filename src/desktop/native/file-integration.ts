@@ -34,8 +34,7 @@ export async function showFileMenu(window: BrowserWindow, file: string, report: 
 
 export async function startFileDrag(window: BrowserWindow, file: string): Promise<void> {
 	if (!(await stat(file)).isFile()) throw new Error("仅支持拖出普通文件。");
-	const icon = await app.getFileIcon(file, { size: "normal" })
-		.catch(() => path.join(app.getAppPath(), "icons", "linux", "32x32.png"));
+	const icon = await app.getFileIcon(file, { size: "normal" });
 	if (!window.isDestroyed()) window.webContents.startDrag({ file, icon });
 }
 

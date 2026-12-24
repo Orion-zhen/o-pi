@@ -42,7 +42,7 @@ it("会话通过 Codemode 调用同名分类和图片模型，按类型应用协
 		return Response.json(endpoint.endsWith("/decision") ? { answers: { ok: { type: "bool", probability: 1 } } }
 			: { output: [{ type: "image", data: "YQ==", mimeType: "image/png" }] });
 	});
-	await runtime.session.prompt("判断提示词是否适合绘图，适合就画一张日落");
+	await runtime.session.prompt("判断提示词是否适合绘图，适合就画一张日落", "followUp");
 	expect(requests).toEqual([
 		[`${chat.url}/decision`, "Bearer stored", "classifier-tenant"],
 		[`${chat.url}/image`, "Bearer stored", "image-tenant"],

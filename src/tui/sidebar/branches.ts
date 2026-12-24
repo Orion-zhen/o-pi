@@ -16,13 +16,13 @@ function openBranch(ui: Workbench, { entry: { id: entryId, label }, text, user }
 	if (!snapshot || snapshot.remoteDisconnected) return popups.show({ kind: "text", ...content });
 	popups.show({
 		kind: "menu", ...content, choices: [
-			{ kind: "action", label: "切换到此处", run: () => ui.navigate({ action: "navigate", entryId, summarize: false }) },
+			{ kind: "action", label: "切换到此处", run: () => ui.navigate({ action: "navigate", entryId, summary: { kind: "none" } }) },
 			...(user ? [{ kind: "action" as const, label: "创建分支并编辑", run: () => ui.navigate({ action: "fork", entryId }) }] : []),
 			{ kind: "action", label: "总结后切换", run: () => popups.show({
 				kind: "field", title: "总结要求", placeholder: "留空使用默认总结指令",
 				submit: value => {
-					const customInstructions = value.trim();
-					ui.navigate({ action: "navigate", entryId, summarize: true, ...(customInstructions && { customInstructions }) });
+					const text = value.trim();
+					ui.navigate({ action: "navigate", entryId, summary: text ? { kind: "append", text } : { kind: "default" } });
 				},
 			}) },
 			{ kind: "action", label: "编辑标签", run: () => popups.show({
@@ -34,7 +34,7 @@ function openBranch(ui: Workbench, { entry: { id: entryId, label }, text, user }
 }
 
 export function branchRows(ui: Workbench, questions: boolean, query: string | undefined, selected: string | undefined) {
-	if (!ui.history) return { rows: [], index: 0 };
+	if (!ui.history) return { rows: [] };
 	const { entries, leafId } = ui.history;
 	const { accent, muted, rule, teal, warning } = ui.theme;
 	const parents = new Map(entries.map(entry => [entry.id, entry.parentId]));

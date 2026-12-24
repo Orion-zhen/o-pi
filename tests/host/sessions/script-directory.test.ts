@@ -7,6 +7,7 @@ import { readTelemetryDirectory } from "../../../src/harness/observability/telem
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { NESTED_MUTATION_ENTRY } from "../../../src/harness/session/history/nested-mutation.ts";
 import { AppHost } from "../../../src/host/app-host.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { startModelServer } from "../../helpers/model-server.ts";
 import { prompt } from "../../helpers/session-fixture.ts";
 import { dispatchCurrent } from "../current-session.ts";
@@ -73,7 +74,7 @@ it.each(["Allow once", "Deny", "abort", "timeout"])("脚本读取后等待写入
 		]);
 		gui = new AppHost(); client = gui.createClient();
 		await gui.start(cwd);
-		await client.dispatch({ action: "openSession", path: file }, null);
+		await bindRequests(client).global.dispatch({ action: "openSession", path: file });
 		expect(readSnapshot(client).messages.find(m => m.role === "toolResult")).toMatchObject({ toolName: "codemode", nestedCalls: { calls: [
 			{ id: "call-1/1", name: "read", status: "ok" },
 			{ id: "call-1/2", name: "write", status: "ok", output: { preview: { details: { diff: expect.stringContaining("SOURCE_BYTES") } } } },

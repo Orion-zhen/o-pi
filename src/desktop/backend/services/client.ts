@@ -1,26 +1,22 @@
-import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
-import type { AgentProcess, HostServices } from "../../../harness/platform/process/host-services.ts";
-import type { ProcessCommand, ProcessEvent, ServiceCall, ServiceReply, ServiceRequest, SocketOptions } from "./contract.ts";
+import type { HostServices } from "../../../harness/platform/process/host-services.ts";
+import type { ProcessEvent, ServiceCall, ServiceReply, ServiceRequest, SocketOptions } from "./contract.ts";
 
 export type OpenWebSocket = (url: string, options: SocketOptions) => Promise<Electron.MessagePortMain>;
+type ReplyEvent = { data: ServiceReply; ports: Electron.MessagePortMain[] };
+
+export function servicePort({ ports: [port] }: Electron.MessageEvent): Electron.MessagePortMain {
+	if (!port) throw new Error("Desktop service port missing");
+	return port;
+}
 
 export function openServiceChannel(port: Electron.MessagePortMain): { openWebSocket: OpenWebSocket; host: HostServices } {
 	let nextId = 0;
 	let closed = false;
-	const pending = new Map<number, { resolve: (value: string | Electron.MessagePortMain) => void; reject: (error: unknown) => void }>();
-	port.on("message", ({ data, ports }: Electron.MessageEvent) => {
-		const reply = data as ServiceReply;
-		const operation = pending.get(reply.id);
-		if (reply.kind === "error") operation?.reject(new Error(reply.message));
-		else if (reply.kind === "proxy") operation?.resolve(reply.value);
-		else if (ports[0]) operation?.resolve(ports[0]);
-		else operation?.reject(new Error("Desktop service port missing"));
-	});
+	const pending = new Map<number, PromiseWithResolvers<ReplyEvent>>();
+	port.on("message", (event: ReplyEvent) => pending.get(event.data.id)?.resolve(event));
 	port.once("close", () => {
 		closed = true;
 		for (const task of pending.values()) task.reject(new Error("Desktop services closed"));
-		pending.clear();
 	});
 	port.start();
 	function requestService(request: Extract<ServiceRequest, { kind: "proxy" }>, signal?: AbortSignal): Promise<string>;
@@ -29,66 +25,48 @@ export function openServiceChannel(port: Electron.MessagePortMain): { openWebSoc
 		signal?.throwIfAborted();
 		if (closed) throw new Error("Desktop services closed");
 		const id = nextId++;
-		const abort = () => pending.get(id)?.reject(signal?.reason);
+		const task = Promise.withResolvers<ReplyEvent>();
+		const abort = () => task.reject(signal?.reason);
+		pending.set(id, task);
+		signal?.addEventListener("abort", abort, { once: true });
 		try {
-			return await new Promise<string | Electron.MessagePortMain>((resolve, reject) => {
-				pending.set(id, { resolve, reject });
-				signal?.addEventListener("abort", abort, { once: true });
-				port.postMessage({ id, request } satisfies ServiceCall);
-			});
+			port.postMessage({ id, request } satisfies ServiceCall);
+			const event = await task.promise;
+			const reply = event.data;
+			if (reply.kind === "error") throw new Error(reply.message);
+			return reply.kind === "proxy" ? reply.value : servicePort(event);
 		} finally {
 			pending.delete(id);
 			signal?.removeEventListener("abort", abort);
 		}
 	}
-	return { openWebSocket: (url, options) => requestService({ kind: "websocket", url, options }), host: {
-		spawnAgent: (cwd, env) => new RemoteProcess(requestService({ kind: "spawn", cwd, env })),
-		resolveProxy: async (url, signal) => systemProxyUrl(await requestService({ kind: "proxy", url }, signal)),
-	} };
+	const spawnAgent: HostServices["spawnAgent"] = (cwd, env, output) => {
+		const fail = (error: Error) => { output.error(error); output.close(1); };
+		const disconnected = () => fail(new Error("Desktop child process service closed"));
+		const pendingPort = requestService({ kind: "spawn", cwd, env }).then(channel => {
+			channel.once("close", disconnected);
+			channel.on("message", ({ data }: { data: ProcessEvent }) => {
+				if (data.kind !== "exit") return output[data.kind](data.data);
+				channel.off("close", disconnected);
+				output.close(data.code);
+			});
+			channel.start();
+			return channel;
+		}, fail);
+		return signal => { void pendingPort.then(channel => channel?.postMessage(signal)); };
+	};
+	return {
+		openWebSocket: (url, options) => requestService({ kind: "websocket", url, options }),
+		host: { spawnAgent, resolveProxy: async (url, signal) => systemProxyUrl(await requestService({ kind: "proxy", url }, signal)) },
+	};
 }
 
 /** 只使用 PAC 的首选路由，不在失败时擅自直连。 */
 function systemProxyUrl(result: string): string | undefined {
-	const [first = ""] = result.split(";", 1);
-	const route = first.trim();
+	const route = result.replace(/;.*/, "").trim();
 	if (route === "DIRECT") return undefined;
-	const match = /^(PROXY|HTTPS|SOCKS5|SOCKS)\s+(\S+)$/.exec(route);
+	const match = /^(PROXY|HTTPS|SOCKS5)\s+(\S+)$/.exec(route);
 	if (!match) throw new Error(`Unsupported system proxy route: ${route}`);
 	const protocol = match[1] === "PROXY" ? "http" : match[1] === "HTTPS" ? "https" : "socks5";
 	return new URL(`${protocol}://${match[2]}`).href;
-}
-
-class RemoteProcess extends EventEmitter implements AgentProcess {
-	readonly stdout = new PassThrough();
-	readonly stderr = new PassThrough();
-	exitCode: number | null = null;
-	constructor(private readonly port: Promise<Electron.MessagePortMain>) {
-		super();
-		void port.then((channel) => {
-			channel.on("message", ({ data }: Electron.MessageEvent) => {
-				const event = data as ProcessEvent;
-				if (event.kind === "stdout" || event.kind === "stderr") this[event.kind].write(event.data);
-				else if (event.kind === "exit") this.finish(event.code);
-			});
-			channel.once("close", () => {
-				if (this.exitCode === null) {
-					this.emit("error", new Error("Desktop child process service closed"));
-					this.finish(1);
-				}
-			});
-			channel.start();
-		}, (error: unknown) => { this.emit("error", error); this.finish(1); });
-	}
-	kill(signal: NodeJS.Signals = "SIGTERM"): boolean {
-		if (this.exitCode !== null) return false;
-		void this.port.then((port) => port.postMessage({ kind: "kill", signal } satisfies ProcessCommand), () => {});
-		return true;
-	}
-	private finish(code: number): void {
-		if (this.exitCode !== null) return;
-		this.exitCode = code;
-		this.stdout.end();
-		this.stderr.end();
-		this.emit("close", code);
-	}
 }

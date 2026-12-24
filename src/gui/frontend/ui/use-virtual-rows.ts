@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } fr
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 
 /** 小列表保留自然布局，大列表只挂载视口附近的行。 */
-export function useVirtualRows<T extends object>(items: readonly T[], keyOf: (item: T) => string, estimateSize: number, threshold = 100, tabStop = -1) {
+export function useVirtualRows<T extends object>(items: readonly T[], keyOf: (item: T) => string, estimateSize: number, threshold: number, tabStop: number) {
 	const root = useRef<HTMLElement>(null);
 	const count = items.length;
 	const itemAt = useCallback((index: number) => items[index] as T, [items]);

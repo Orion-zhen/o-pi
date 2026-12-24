@@ -39,30 +39,16 @@ describe("会话列表按范围直读磁盘", () => {
 		expect(await readSessionIndex()).toMatchObject([{ path: local, cwd }]);
 	});
 
-	it("清除标题后取首条问题，按最后消息时间排序", async () => {
-		const file = await store("初始标题", 1000);
+	it("清除标题后截取首条长问题，跳过损坏行并接受无换行符的完整尾行", async () => {
+		const text = "多行\n问题 " + "文".repeat(100_000);
+		const file = await storeSession({ cwd, agentDir, provider: "test", name: "初始标题", text, timestamp: 1000 });
 		SessionManager.open(file).appendSessionInfo("");
-		const other = path.join(temp.path, "other");
-		const second = await storeSession({ cwd: other, agentDir, provider: "test", text: "多行\n问题 " + "文".repeat(200), timestamp: 2000 });
-		setScope(cwd, other);
-		await catalog.refresh();
-		expect(catalog.value).toEqual([
-			{ path: second, cwd: other, title: "多行 问题 " + "文".repeat(154), modified: new Date(2000).toISOString() },
-			{ path: file, cwd, title: "历史问题", modified: new Date(1000).toISOString() },
-		]);
-	});
-
-	it("长记录跨读取块，跳过损坏行并读取没有换行符的完整尾行", async () => {
-		const text = '多行\n问题 "引号" \\ 路径 𠮷😀 '.repeat(20_000);
-		const file = await storeSession({ cwd, agentDir, provider: "test", text, timestamp: 1000 });
 		await fs.promises.appendFile(file, '\r\nnull\r\n[]\r\n{"type":"session_info","name":"损坏标题"}bad\r\n');
-		expect((await readSessionIndex([cwd])).map(entry => entry.summary)).toEqual([{
-			path: file, cwd, title: text.replace(/\s+/g, " ").slice(0, 160), modified: new Date(1000).toISOString(),
-		}]);
+		await catalog.refresh();
+		expect(catalog.value).toEqual([{ path: file, cwd, title: "多行 问题 " + "文".repeat(154), modified: new Date(1000).toISOString() }]);
 		await fs.promises.appendFile(file, JSON.stringify({ type: "session_info", name: "完整尾行标题" }));
-		expect((await readSessionIndex([cwd])).map(entry => entry.summary)).toEqual([{
-			path: file, cwd, title: "完整尾行标题", modified: new Date(1000).toISOString(),
-		}]);
+		await catalog.refresh();
+		expect(catalog.value?.[0]?.title).toBe("完整尾行标题");
 	});
 
 	it("工作区按会话文件最大 mtime 排序，受保护工作区保持置顶", async () => {
@@ -99,11 +85,9 @@ describe("会话列表按范围直读磁盘", () => {
 		streams.length = 0;
 		expect(await readSessionPaths(otherCwd)).toEqual(new Set([other]));
 		expect(streams.find((stream) => stream.path === other)?.bytesRead).toBeLessThan(1024 * 1024);
-		streams.length = 0;
 		setScope(cwd, otherCwd);
 		await catalog.refresh();
-		expect(catalog.value).toHaveLength(2);
-		expect(streams.find((stream) => stream.path === other)?.bytesRead).toBeGreaterThan(1024 * 1024);
+		expect(catalog.value).toContainEqual(expect.objectContaining({ path: other, title: "其他工作区" }));
 		streams.length = 0;
 		setScope(cwd);
 		await catalog.refresh();

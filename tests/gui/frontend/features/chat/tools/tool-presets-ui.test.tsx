@@ -32,7 +32,7 @@ it("按 MCP 服务展示统一或混合模式，单列共享资源", async () =>
 		{ ...base, name: "mcp__docs__list", exposure: "direct", mcpServer: { name: "docs", tool: "list", exposure: "direct" } },
 		{ ...base, name: "mcp__files__read", mcpServer: { name: "files", tool: "read", exposure: "codemode" } },
 		{ ...base, name: "list_mcp_resources" },
-	];
+	] as const;
 	await render(<ToolSelection snapshot={{ ...snapshot, tools }} send={vi.fn<Send>()} disabled={false} />);
 	expect([...document.querySelectorAll(".mcp-tool-group-mode")].map((node) => node.textContent)).toEqual(["混合", "脚本与按需发现(codemode)"]);
 	expect(document.querySelector(".mcp-shared-tools")?.textContent).toContain("list_mcp_resources");

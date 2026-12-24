@@ -42,8 +42,7 @@ const entryAnimation = {
 export function useSectionEntrance(side: StartupSide) {
 	const entrance = useContext(StartupEntranceContext);
 	const [animated, setAnimated] = useState(() => takeEntrance(entrance, side));
-	const [narrow] = useState(() => matchMedia("(max-width: 64em)").matches);
-	const transform = side === "right" && narrow ? "translateY(12px)" : `translateX(${side === "left" ? -20 : 20}px)`;
+	const transform = side === "right" ? "translateX(6%)" : "translateX(-6%)";
 	const animation: Pick<HTMLMotionProps<"div">, "initial" | "animate" | "transition"> = {
 		initial: animated ? { opacity: 0, transform } : false,
 		animate: animated ? { opacity: [0, 1], transform: [transform, "none"] } : { opacity: 1, transform: "none" },

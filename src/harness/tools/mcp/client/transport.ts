@@ -21,6 +21,10 @@ export function createDefaultTransport(
 	const { kind, config, name } = entry;
 	if (kind === "http") {
 		const headers = resolveHeadersOrThrow(config.headers, `MCP server "${name}"`);
+		if (headers) {
+			try { new Headers(headers); }
+			catch { throw new Error(`MCP server "${name}" has invalid HTTP headers`); }
+		}
 		return new StreamableHttpTransport({
 			url: config.url,
 			...(headers && { headers }),

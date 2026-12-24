@@ -1,6 +1,7 @@
 import path from "node:path";
 import { getAgentDir, getSessionsDir } from "../../platform/storage/agent-paths.ts";
 import { SessionManager } from "./manager.ts";
+import type { SessionData } from "./jsonl.ts";
 import { readRemoteSessionTarget, remoteSessionRoot, sessionProtocol } from "../../workspace/remote/session-state/directory.ts";
 import { isRemoteSessionCwd } from "../../workspace/remote/session-state/cwd.ts";
 import { availableRemoteProtocols } from "../../workspace/remote/connections/registry.ts";
@@ -39,6 +40,7 @@ export function openHistoryManager(file: string) {
 	return SessionManager.open(file, isRemoteHistoryDir(dir) ? dir : undefined);
 }
 
-export function createWorkspaceManager({ cwd, sdkCwd }: WorkspaceLocation) {
-	return SessionManager.create(sdkCwd, isRemoteLocation(cwd) ? sdkCwd : undefined);
+export function createWorkspaceManager({ cwd, sdkCwd }: WorkspaceLocation, source?: SessionData) {
+	const dir = isRemoteLocation(cwd) ? sdkCwd : undefined;
+	return source ? SessionManager.fromEntries(sdkCwd, source, dir) : SessionManager.create(sdkCwd, dir);
 }

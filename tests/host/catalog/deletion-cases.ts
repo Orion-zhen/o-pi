@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { readSessionPaths } from "../../../src/harness/session/history/catalog.ts";
 import { prepareSessionDeletion } from "../../../src/harness/session/history/maintenance.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { dispatchCurrent } from "../current-session.ts";
 import { singleDialog, expectMissing } from "../fixtures.ts";
 
@@ -101,12 +102,13 @@ describe("会话删除", () => {
 		const file = await store();
 		const other = host.host.createClient();
 		try {
-			const scan = async () => (await other.query({ query: "storage" }, null)).groups
+			const { global } = bindRequests(other);
+			const scan = async () => (await global.query({ query: "storage" }))
 				.find(group => group.id === "sessions")?.entries.find(entry => entry.path === file);
 			const entry = await scan();
 			if (!entry || entry.blocked) throw new Error("缺少可清理的历史");
 			await openSession(file);
-			await expect(other.dispatch({ action: "removeStorage", ids: [entry.id] }, null)).rejects.toThrow();
+			await expect(global.dispatch({ action: "removeStorage", ids: [entry.id] })).rejects.toThrow();
 			expect((await scan())?.blocked).toContain("会话已打开");
 			expect(host.selected?.file).toBe(file);
 			expect(events.some(event => event.type === "sessionsDeleted")).toBe(false);

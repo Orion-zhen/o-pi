@@ -3,6 +3,7 @@ import { copyFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "../../../../helpers/fixture.ts";
 import { startModelServer } from "../../../../../helpers/model-server.ts";
+import { openComposerTools } from "./composer-steps.ts";
 
 let model: Awaited<ReturnType<typeof startModelServer>>;
 const fixture = (name: string) => readFile(new URL(`../../../../../fixtures/heic/${name}.heic`, import.meta.url));
@@ -51,8 +52,9 @@ test.describe("HEIC 附件与命令", () => {
 		await attach();
 		await rejectAttachment("!printf heic-shell", "执行命令");
 		await page.getByRole("button", { name: "执行命令", exact: true }).click();
-		await expect(page.locator(".message.bashExecution").last()).toContainText("heic-shell");
-		await expect(page.locator(".message.bashExecution").last()).not.toContainText("primary only");
+		await expect(page.getByLabel("输出", { exact: true }).last()).toHaveText("heic-shell");
+		await expect(page.getByLabel("命令", { exact: true }).last()).toHaveText("printf heic-shell");
+		await openComposerTools(page);
 		await page.getByRole("button", { name: "输入历史", exact: true }).click();
 		await page.getByRole("menuitem", { name: "!printf heic-shell", exact: true }).click();
 		await expect(editor).toHaveValue("!printf heic-shell");

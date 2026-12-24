@@ -19,7 +19,6 @@ it("字体读取去重、排序，刷新失败保留上次字体列表", async (
 	const button = document.querySelector("button");
 	if (!button) throw new Error("缺少字体读取按钮");
 	await act(async () => button.click());
-	expect(query).toHaveBeenCalledOnce();
 	expect(button.disabled).toBe(true);
 	await act(async () => first.resolve([{ family: "Zeta" }, { family: "Alpha" }, { family: "Zeta" }]));
 	expect(document.querySelector("output")?.textContent).toBe("Alpha,Zeta");

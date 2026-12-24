@@ -1,6 +1,6 @@
 import type { Api, Model, ModelThinkingLevel, Usage } from "@earendil-works/pi-ai";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { ChildEvent } from "./process/protocol.ts";
+import type { ObservedChildEvent } from "./process/protocol.ts";
 import { ModelThinkingLevelSchema } from "@earendil-works/pi-ai/providers/model-schema";
 import { arr, bool, lit, obj, oneOf, opt, str, union, type Static } from "@earendil-works/pi-schema";
 import { CODEX_SPEEDS } from "../../models/codex-speed/types.ts";
@@ -43,7 +43,6 @@ export interface ProcessRunProgress {
 	durationMs: number;
 	model?: string;
 	thinkingLevel?: ModelThinkingLevel;
-	currentTool?: string;
 }
 
 interface ProcessSnapshot extends ProcessRunProgress {
@@ -80,7 +79,7 @@ export interface SubagentToolResult<D extends SubagentDetails = SubagentDetails>
 }
 
 export type SubagentProgressCallback = (snapshot: SubagentToolResult<SubagentProgress>) => void;
-export type ObserveSubagent = (runId: string, checkpointId?: string) => { event(event: ChildEvent): void; close(): void };
+export type ObserveSubagent = (runId: string, checkpointId?: string) => { event(event: ObservedChildEvent): void; close(): void };
 
 export interface ProcessRunInput extends Omit<SubagentSelection, "warnings"> {
 	sessionFile: string;

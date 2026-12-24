@@ -80,48 +80,25 @@ export async function countContentTokens(content: string | Array<TextContent | I
 function loadBpeCounter(method: BpeMethod): Promise<BpeCounter> {
 	const state = bpeStates[method];
 	if (state.counter !== undefined) return Promise.resolve(state.counter);
-	if (state.load !== undefined) return state.load;
-
-	const created = (method === "o200k_base"
+	return state.load ??= (method === "o200k_base"
 		? import("gpt-tokenizer/encoding/o200k_base")
 		: method === "cl100k_base"
 			? import("gpt-tokenizer/encoding/cl100k_base")
 			: import("gpt-tokenizer/encoding/o200k_harmony"))
-		.then((module) => {
-			const counter = requireBpeCounter(module);
-			state.counter = counter;
-			return counter;
-		})
-		.catch((error: unknown) => {
-			state.load = undefined;
-			throw error;
-		});
-	state.load = created;
-	return created;
+		.then(({ countTokens }) => state.counter = countTokens);
 }
 
 function loadBpeCounterSync(method: BpeMethod): BpeCounter {
 	const state = bpeStates[method];
 	if (state.counter !== undefined) return state.counter;
 	// 直接使用字面量 require，让 Bun 将同步懒加载的编码器打进独立产物。
-	const counter = requireBpeCounter(method === "o200k_base"
+	const { countTokens }: { countTokens: BpeCounter } = method === "o200k_base"
 		? require("gpt-tokenizer/encoding/o200k_base")
 		: method === "cl100k_base"
 			? require("gpt-tokenizer/encoding/cl100k_base")
-			: require("gpt-tokenizer/encoding/o200k_harmony"));
-	state.counter = counter;
-	return counter;
-}
-
-function requireBpeCounter(module: unknown): BpeCounter {
-	if (!isBpeModule(module)) {
-		throw new Error("gpt-tokenizer module does not export countTokens");
-	}
-	return module.countTokens;
-}
-
-function isBpeModule(value: unknown): value is { countTokens: BpeCounter } {
-	return typeof value === "object" && value !== null && "countTokens" in value && typeof value.countTokens === "function";
+			: require("gpt-tokenizer/encoding/o200k_harmony");
+	state.counter = countTokens;
+	return countTokens;
 }
 
 function resolveBpeProfile(scope: TokenCounterScope): { method: BpeMethod; lowConfidence: boolean } {

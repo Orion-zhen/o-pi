@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { Input } from "@/ui/input.tsx";
 
 export function SettingsNumber({ label, value, disabled, change, limits, step = "any", unit, sliderStep }: {
-	label: string; value: number | undefined; disabled: boolean; change: (value: number) => void;
+	label: string; value: number; disabled: boolean; change: (value: number) => void;
 	limits: { minimum?: number; maximum?: number }; step?: number | "any"; unit?: string | undefined; sliderStep?: number;
 }) {
 	const { minimum: min, maximum: max } = limits;
-	const saved = value?.toString() ?? "";
+	const saved = value.toString();
 	const [text, setText] = useState(saved);
 	useEffect(() => setText(saved), [saved]);
 	return <div className="settings-number-control">

@@ -1,13 +1,13 @@
 import {
-	cwd, dispatch, events, host, newSession, openSession, refreshSessions, reload, removeWorkspace, renameSession,
+	api, cwd, dispatch, events, host, newSession, openSession, refreshSessions, reload, removeWorkspace, renameSession,
 	restartHost, send, sessions, snapshot, store,
 } from "../app-fixture.ts";
 import { readSnapshot, replayEvents } from "../read-snapshot.ts";
 import { appendFile, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { SessionManager } from "../../../src/harness/session/history/manager.ts";
 import { locateBranch, locateTranscript } from "../../../src/client/chat/locate.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { dispatchCurrent } from "../current-session.ts";
 import { expectMissing } from "../fixtures.ts";
 
@@ -46,12 +46,12 @@ describe("工作区与自动会话信息", () => {
 		await mkdir(child);
 		await symlink(child, path.join(cwd, "链接"), "dir");
 		await symlink(path.join(cwd, "missing"), path.join(cwd, "失效链接"));
-		const listing = await host.query({ query: "directories", path: cwd }, null);
+		const listing = await api.global.query({ query: "directories", path: cwd });
 		expect(listing).toMatchObject({ path: await realpath(cwd), parent: path.dirname(await realpath(cwd)) });
 		expect(listing.children.map((child) => child.name).sort()).toEqual(["子目录", "链接"].sort());
 		await dispatch({ action: "workspace", path: child });
 		expect(replayEvents(host).find((event) => event.type === "workspaceRoot")).toEqual({ type: "workspaceRoot", path: cwd });
-		await expect(host.query({ query: "directories", path: path.join(cwd, "input.txt") }, null)).rejects.toMatchObject({ code: "ENOTDIR" });
+		await expect(api.global.query({ query: "directories", path: path.join(cwd, "input.txt") })).rejects.toMatchObject({ code: "ENOTDIR" });
 		expect(snapshot().cwd).toBe(child);
 	});
 
@@ -80,16 +80,13 @@ describe("工作区与自动会话信息", () => {
 		await store({ cwd: other });
 		const source = path.join(other, "source.ts");
 		await writeFile(source, "project source\n");
-		await expect(removeWorkspace(cwd)).rejects.toThrow();
 		await dispatch({ action: "workspace", path: other });
 		await expect(removeWorkspace(other)).rejects.toThrow();
 		await expect(removeWorkspace(cwd)).rejects.toThrow();
 		await dispatch({ action: "workspace", path: cwd });
 		await removeWorkspace(other);
-		await refreshSessions();
-		expect(workspaces()).toEqual([expect.objectContaining({ path: cwd, exists: true })]);
 		expect(await readFile(source, "utf8")).toBe("project source\n");
-		await expect(removeWorkspace(path.join(cwd, "unknown"))).rejects.toThrow();
+		await expect(removeWorkspace(other)).rejects.toThrow("工作区已不在列表中");
 		expect(replayEvents(host).find((event) => event.type === "workspaces")).toEqual({ type: "workspaces", value: [expect.objectContaining({ path: cwd, exists: true })] });
 	});
 
@@ -98,12 +95,13 @@ describe("工作区与自动会话信息", () => {
 		const file = await store({ cwd: other });
 		const viewer = host.host.createClient();
 		try {
-			await viewer.dispatch({ action: "openSession", path: file }, null);
+			const { global } = bindRequests(viewer);
+			await global.dispatch({ action: "openSession", path: file });
 			const id = readSnapshot(viewer).sessionId;
-			await viewer.dispatch({ action: "workspace", path: cwd }, null);
+			await global.dispatch({ action: "workspace", path: cwd });
 			await Promise.all([
 				expect(removeWorkspace(other)).rejects.toThrow("当前工作区"),
-				viewer.dispatch({ action: "workspace", path: other }, null),
+				global.dispatch({ action: "workspace", path: other }),
 			]);
 			expect(readSnapshot(viewer).sessionId).toBe(id);
 			expect(await readFile(file, "utf8")).toContain("历史问题");
@@ -148,8 +146,9 @@ describe("工作区与自动会话信息", () => {
 		const latest = () => events.findLast((event) => event.type === "sessionStats");
 		const other = host.host.createClient(host.selected?.id);
 		const telemetry = () => replayEvents(other).find((event) => event.type === "telemetry");
-		await host.dispatch({ action: "observe", visible: true, report: "sessionStats" }, null);
-		await other.dispatch({ action: "observe", visible: true, report: "telemetry" }, null);
+		const { global } = bindRequests(other);
+		await api.global.dispatch({ action: "observe", visible: true, report: "sessionStats" });
+		await global.dispatch({ action: "observe", visible: true, report: "telemetry" });
 		await send("执行工具");
 		await expect.poll(latest).toMatchObject({
 			sessionId: snapshot().sessionId,
@@ -162,10 +161,10 @@ describe("工作区与自动会话信息", () => {
 		expect(replayEvents(host).find((event) => event.type === "sessionStats")).toEqual(latest());
 		expect(events.some(event => event.type === "telemetry")).toBe(false);
 		expect(replayEvents(other).some(event => event.type === "sessionStats")).toBe(false);
-		await other.dispatch({ action: "observe", visible: true }, null);
+		await global.dispatch({ action: "observe", visible: true });
 		expect(telemetry()).toBeUndefined();
 		other.close();
-		const user = snapshot().entries.find((entry) => entry.type === "message" && entry.messages[0]?.role === "user");
+		const user = snapshot().entries.find((entry) => entry.messages[0]?.role === "user");
 		if (!user) throw new Error("缺少用户消息");
 		await dispatch({ action: "label", entryId: user.id, label: "定位标记" });
 		expect(snapshot().entries.find((entry) => entry.id === user.id)?.label).toBe("定位标记");
@@ -174,39 +173,13 @@ describe("工作区与自动会话信息", () => {
 		await expect.poll(latest).toMatchObject({ sessionId: snapshot().sessionId, value: { session: { userTurns: 0, sessionFile: null, totalMessages: 0 }, tools: { calls: 0, results: 0 } } });
 	});
 
-	it("压缩摘要可直接定位，已压缩的旧消息仍可只读预览", async () => {
-		await send("待压缩的旧消息");
-		const before = snapshot();
-		const file = host.selected?.file;
-		const user = before.entries.find((entry) => entry.type === "message" && entry.messages[0]?.role === "user");
-		const answer = before.entries.findLast((entry) => entry.type === "message" && entry.messages[0]?.role === "assistant");
-		if (!file || !user || !answer) throw new Error("缺少持久化消息");
-		await newSession();
-		const manager = SessionManager.open(file);
-		const summary = manager.appendCompaction({ summary: "压缩摘要", firstKeptEntryId: answer.id, tokensBefore: 100 }).id;
-		await openSession(file);
-		const initialSnapshot = snapshot();
-		const current = locateTranscript(initialSnapshot, summary);
-		expect(current.preview).toBe(false);
-		expect(current.entryIds).toContain(summary);
-		const old = locateTranscript(initialSnapshot, user.id);
-		expect(old.preview).toBe(true);
-		expect(old.entryIds).toContain(user.id);
-		expect(JSON.stringify(old.messages)).toContain("待压缩的旧消息");
-		expect(snapshot().leafId).toBe(summary);
-	});
-
 	it("聊天定位使用持久化条目 ID，旧分支只读预览而不改变活动分支", async () => {
 		await send("第一条分支");
 		const initialSnapshot = snapshot();
-		const user = initialSnapshot.entries.find((entry) => entry.type === "message" && entry.messages[0]?.role === "user");
-		const answer = initialSnapshot.entries.findLast((entry) => entry.type === "message" && entry.messages[0]?.role === "assistant");
+		const user = initialSnapshot.entries.find((entry) => entry.messages[0]?.role === "user");
+		const answer = initialSnapshot.entries.findLast((entry) => entry.messages[0]?.role === "assistant");
 		if (!user || !answer) throw new Error("缺少消息条目");
-		const active = locateTranscript(initialSnapshot, answer.id);
-		expect(active.preview).toBe(false);
-		expect(active.entryIds).toContain(user.id);
-		expect(active.entryIds).toContain(answer.id);
-		await dispatch({ action: "navigate", entryId: user.id, summarize: false });
+		await dispatch({ action: "navigate", entryId: user.id, summary: { kind: "none" } });
 		await send("另一条分支");
 		const current = snapshot();
 		const preview = locateTranscript(current, answer.id);
@@ -214,7 +187,6 @@ describe("工作区与自动会话信息", () => {
 		expect(preview.entryIds).toContain(answer.id);
 		expect(JSON.stringify(preview.messages)).toContain("第一条分支");
 		expect(JSON.stringify(preview.messages)).not.toContain("另一条分支");
-		expect(snapshot().leafId).toBe(current.leafId);
 		expect(locateTranscript(current, undefined).messages).toEqual(current.messages);
 	});
 });

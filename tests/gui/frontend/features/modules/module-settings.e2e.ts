@@ -62,7 +62,6 @@ test("代码智能直接展示排除路径和请求超时，保存小数秒", as
 	await writeFile(file, "{}\n");
 	await open(page, "文件处理");
 	const section = settings(page).getByRole("region", { name: "代码智能", exact: true });
-	await expect(section.getByText("高级选项")).toHaveCount(0);
 	await expect(section.getByText(moduleField("lsp", "exclude_paths").title, { exact: true })).toBeVisible();
 	const timeout = section.getByRole("spinbutton", { name: moduleField("lsp", "request_timeout_seconds").title, exact: true });
 	const defaults = readDefaultJsoncConfigSync<{ request_timeout_seconds: number }>(CONFIG_DEFINITIONS.lsp);

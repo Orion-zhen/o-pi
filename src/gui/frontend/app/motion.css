@@ -8,8 +8,6 @@
 }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes sheet-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
-@keyframes sheet-out { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 
 :is([data-slot="popover-content"], [data-slot="select-content"], [data-slot="dropdown-menu-content"], [data-slot="tooltip-content"]) {
 	--motion-scale: 0.98;
@@ -22,10 +20,6 @@
 }
 [data-slot="popover-content"] { transform-origin: var(--radix-popover-content-transform-origin); }
 [data-slot="select-content"] { transform-origin: var(--radix-select-content-transform-origin); }
-[data-slot="sheet-overlay"] { animation: fade-in var(--motion-duration-3) var(--motion-ease) both; }
-[data-slot="sheet-content"] { animation: sheet-in var(--motion-duration-3) var(--motion-ease) both; }
-[data-slot="sheet-overlay"][data-state="closed"] { animation-name: fade-out; }
-[data-slot="sheet-content"][data-state="closed"] { animation-name: sheet-out; pointer-events: none; }
 
 ::view-transition { pointer-events: none; }
 

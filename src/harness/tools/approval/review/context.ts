@@ -1,7 +1,7 @@
 import type { NestedToolCallRecord } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "../../../session/history/types.ts";
 import { approvalItemReason, approvalTarget } from "../presentation.ts";
-import type { ApprovalDecision, ApprovalGateConfig, ApprovalRequest } from "../types.ts";
+import type { ApprovalGateConfig, ApprovalRequest, AskDecision } from "../types.ts";
 
 export const DENIED_ENTRY = "approval-gate:denied";
 export const reviewPrompt = `<role>Recommend whether to allow the entire pending call once.</role>
@@ -81,7 +81,7 @@ function resolveCallStatuses(branch: readonly SessionEntry[], history: HistoryIt
 }
 
 export function reviewContext(branch: readonly SessionEntry[], currentId: string, config: HistoryLimits,
-	request: ApprovalRequest, decision: Extract<ApprovalDecision, { kind: "ask" }>): string {
+	request: ApprovalRequest, decision: AskDecision): string {
 	const lines = selectHistory(branch, currentId, config).map(item => "call" in item
 		? `<call tool="${item.call.name}" status="${item.status}">${json(historyArgs(item.call))}</call>`
 		: `<${item.role}>${text(item.body)}</${item.role}>`);

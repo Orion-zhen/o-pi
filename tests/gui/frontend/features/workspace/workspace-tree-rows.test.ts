@@ -1,7 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { fileGitState, indexWorkspaceGit } from "../../../../../src/client/workspace/git.ts";
+import { indexWorkspaceGit } from "../../../../../src/client/workspace/git.ts";
 import { workspaceTreeRows } from "../../../../../src/client/workspace/workspace-tree-rows.ts";
 import { listWorkspaceFiles } from "../../../../../src/host/workspace/workspace-files.ts";
 import { readWorkspaceGit } from "../../../../../src/host/workspace/workspace-git.ts";
@@ -20,19 +20,20 @@ it("文件树索引保留删除目录、祖先计数和忽略状态，只展开�
 	await mkdir(path.join(cwd, "src/new"));
 	await writeFile(path.join(cwd, "src/new/deep.ts"), "new\n");
 	await writeFile(path.join(cwd, "src/修改.ts"), "changed\n");
-	await mkdir(path.join(cwd, "node_modules/pkg"), { recursive: true });
-	await writeFile(path.join(cwd, "node_modules/pkg/index.js"), "ignored\n");
+	for (const name of ["node_modules/pkg", "node_modules-other"]) {
+		await mkdir(path.join(cwd, name), { recursive: true });
+		await writeFile(path.join(cwd, name, "index.js"), "export {};\n");
+	}
 	const index = indexWorkspaceGit(await readWorkspaceGit(tree, signal));
-	const directories = {
-		"": { state: "ready" as const, value: await listWorkspaceFiles(tree, "") },
-		src: { state: "ready" as const, value: await listWorkspaceFiles(tree, "src") },
-		"src/new": { state: "ready" as const, value: await listWorkspaceFiles(tree, "src/new") },
-	};
-	const rows = workspaceTreeRows(directories, new Set(["docs", "src", "src/new"]), index);
+	const expanded = ["src", "src/new", "node_modules", "node_modules/pkg", "node_modules-other"];
+	const directories = Object.fromEntries(await Promise.all(["", ...expanded].map(async path =>
+		[path, { state: "ready", value: await listWorkspaceFiles(tree, path) }] as const)));
+	const rows = workspaceTreeRows(directories, new Set(["docs", ...expanded]), index);
+	expect(rows.filter(row => row.depth === 0).map(row => row.key)).toEqual(["docs", "node_modules", "node_modules-other", "src", ".gitignore", "old name.txt"]);
 	expect(rows.find((row) => row.key === "docs/deleted.md")).toMatchObject({ kind: "entry", depth: 1, entry: { virtual: true }, state: { change: { status: "D" } } });
 	expect(rows.find((row) => row.key === "src")).toMatchObject({ state: { descendants: 2 } });
 	expect(rows.find((row) => row.key === "src/new/deep.ts")).toMatchObject({ depth: 2, state: { change: { status: "?" } } });
-	expect(fileGitState("node_modules/pkg/index.js", index).ignored).toBe(true);
-	expect(fileGitState("node_modules-other/index.js", index).ignored).toBe(false);
+	expect(rows.find((row) => row.key === "node_modules/pkg/index.js")).toMatchObject({ state: { ignored: true } });
+	expect(rows.find((row) => row.key === "node_modules-other/index.js")).toMatchObject({ state: { ignored: false } });
 	expect(workspaceTreeRows(directories, new Set(["src/new"]), index).some((row) => row.key.startsWith("src/"))).toBe(false);
 });

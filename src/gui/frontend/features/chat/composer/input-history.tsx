@@ -1,6 +1,6 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { History, Search } from "lucide-react";
-import { ToolbarIconButton } from "@/ui/icon-button.tsx";
+import { IconButton, ToolbarIconButton } from "@/ui/icon-button.tsx";
 import { SearchInput } from "@/ui/search-input.tsx";
 import {
 	DropdownMenu,
@@ -10,7 +10,10 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu.tsx";
 
-export function InputHistory({ history, select, focusEditor }: { history: string[]; select: (text: string) => void; focusEditor: () => void }) {
+export function InputHistory({ history, select, focusEditor, inMenu }: {
+	history: string[]; select: (text: string) => void; focusEditor: () => void; inMenu: boolean;
+}) {
+	const Trigger = inMenu ? IconButton : ToolbarIconButton;
 	const [search, setSearch] = useState("");
 	const trigger = useRef<HTMLButtonElement>(null);
 	const list = useRef<HTMLDivElement>(null);
@@ -23,9 +26,9 @@ export function InputHistory({ history, select, focusEditor }: { history: string
 	return (
 		<DropdownMenu modal={false} onOpenChange={(open) => { if (open) setSearch(""); }}>
 			<DropdownMenuTrigger asChild>
-				<ToolbarIconButton ref={trigger} label="输入历史" disabled={!history.length}>
-					<History />
-				</ToolbarIconButton>
+				<Trigger ref={trigger} label="输入历史" disabled={!history.length}>
+					<History />{inMenu && "输入历史"}
+				</Trigger>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent
 				align="end"

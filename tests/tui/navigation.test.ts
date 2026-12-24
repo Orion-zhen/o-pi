@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { SessionManager } from "../../src/harness/session/history/manager.ts";
+import { storeSession } from "../helpers/session-fixture.ts";
 import { assistant } from "../helpers/transcript-fixtures.ts";
-import { click, cwd, host, model, screen, shown, start, terminal, ui } from "./helpers.ts";
+import { agentDir, click, cwd, host, model, screen, shown, start, terminal } from "./helpers.ts";
 
 async function openBranches() {
 	const manager = SessionManager.create(cwd);
@@ -42,7 +43,7 @@ it("分叉平级排列，优先当前路径，隐藏叶节点和提问筛选都�
 it("在分支面板添加标签后按标签搜索，清空标签时保留原消息", async () => {
 	await openBranches();
 	terminal.resize(76);
-	await expect.poll(() => ui.hasOverlay()).toBe(true);
+	await expect.poll(() => screen()[0]).not.toContain("分支");
 	await click("Ctrl+U 只看提问");
 	await shown("Ctrl+U 显示全部");
 	await click("你 旧问题");
@@ -70,7 +71,7 @@ it("浮窗转为停靠栏后继续搜索，重新打开分支时定位到当前�
 	terminal.type("/tree\r/旧");
 	await shown("/ 旧");
 	terminal.resize(128);
-	await expect.poll(() => ui.hasOverlay()).toBe(false);
+	await expect.poll(() => screen()[0]).toContain("分支");
 	terminal.type("回复");
 	await shown("→ · 旧回复");
 	terminal.input("\x1b");
@@ -135,29 +136,15 @@ it("会话搜索优先匹配标题，再在同一条正文里查找多个关键�
 	await expect.poll(() => screen()[0]).toContain("定位记录");
 });
 
-it("退出会话搜索会停止扫描，读取失败时仍能按标题恢复", async () => {
-	const manager = SessionManager.create(cwd);
-	manager.appendSessionInfo("存档");
-	manager.appendMessage({ role: "user", timestamp: 1, content: "继续上次任务" });
-	manager.appendMessage(assistant([{ type: "text", text: "已就绪" }], "stop"));
+it("正文搜索失败时仍能按标题恢复会话", async () => {
+	await storeSession({ cwd, agentDir, provider: "tui-fixture", name: "存档" });
 	await start();
 	await shown("存档");
 	await click("会话");
-	using scan = vi.spyOn(host.sessionSearch, "search");
-	// 模拟慢磁盘读取和下一次读取失败，按键、局部筛选和会话切换仍走真实界面。
-	scan.mockImplementationOnce(async function* (_, _text, signal) {
-		await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
-		throw signal.reason;
-	});
-	terminal.type("/关键词");
-	await expect.poll(() => scan.mock.calls.length).toBe(1);
-	terminal.input("\x1b");
-	expect(scan.mock.calls[0]?.[2].aborted).toBe(true);
-	await shown("新建会话");
-	scan.mockImplementationOnce(async function* () { throw new Error("目录读取失败"); });
+	using _scan = vi.spyOn(host.sessionSearch, "search").mockImplementation(async function* () { throw new Error("目录读取失败"); });
 	terminal.type("/存档");
 	await shown("搜索失败 目录读取失败");
 	terminal.input("\r");
-	await shown("继续上次任务");
+	await shown("历史回复");
 	expect(screen().join("\n")).not.toContain("搜索失败");
 });

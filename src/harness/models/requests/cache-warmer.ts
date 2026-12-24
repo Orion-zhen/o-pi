@@ -1,7 +1,7 @@
 import type { WorkspaceSession } from "../../session/workspace-session.ts";
 import {
 	CACHE_WARMING_MAX_AGE_MS, CACHE_WARMING_MAX_IDLE_AGE_MS, evaluateCacheWarming, getCacheWarmingDelayMs,
-	getCacheWarmingRequestOptions, getPromptCacheTtlMs, isCacheWarmingReplayable, type Api, type AssistantMessage,
+	getCacheWarmingRequestOptions, getPromptCacheTtlMs, isCacheWarmingReplayable, type Api,
 	type CacheWarmingDecision, type Context, type Model, type ModelsSimpleStreamOptions,
 } from "@earendil-works/pi-ai";
 import type { SessionStream } from "./stream.ts";
@@ -148,15 +148,12 @@ export class CacheWarmer {
 		if (decision.action === "stop") return this.stop(decision.economicsAvailable ? "expected savings below threshold" : "cache economics unavailable", { decision });
 		this.statusChanged();
 		const options = getCacheWarmingRequestOptions(run.options, run.controller.signal);
-		let message: AssistantMessage | undefined;
-		try {
-			message = await this.send(run.model, run.context, options, reason => {
-				if (this.run === run) this.stop(reason);
-				throw new Error(reason);
-			}).result();
-		} catch { /* 请求失败时等待下一次保温。 */ }
+		const message = await this.send(run.model, run.context, options, reason => {
+			if (this.run === run) this.stop(reason);
+			throw new Error(reason);
+		}).result();
 		if (!this.current(run)) return;
-		if (message && message.stopReason !== "error" && message.stopReason !== "aborted") {
+		if (message.stopReason !== "error" && message.stopReason !== "aborted") {
 			let entry: UsageEntry;
 			try { entry = this.manager.appendUsage("cache_warm", message.provider, message.responseModel ?? message.model, message.usage); }
 			catch (error) { return this.stop(`cache warming usage write failed: ${error instanceof Error ? error.message : String(error)}`); }

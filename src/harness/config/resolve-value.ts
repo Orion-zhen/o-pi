@@ -41,7 +41,7 @@ function executeCommandUncached(command: string): string | undefined {
 	return result.stdout.trim() || undefined;
 }
 
-function executeWithDefaultShell(command: string): string | undefined {
+export function executeWithDefaultShell(command: string): string | undefined {
 	try {
 		const output = execSync(command, {
 			encoding: "utf-8",

@@ -65,14 +65,10 @@ export class SessionTools {
 				}
 				await this.session.mcp.current?.beforeCall(toolCall.name, signal);
 				if (topLevel && this.tool(toolCall.name)?.scriptOnly) return { block: true, reason: "Call this tool from codemode." };
-				return this.session.tools.beforeCall({ type: "tool_call", ...callFields(toolCall, args) }, signal);
+				return this.session.tools.beforeCall(callFields(toolCall, args), signal);
 			},
 			afterToolCall: async ({ toolCall, args, result, isError }) => {
-				await this.session.tools.afterCall({
-					type: "tool_result", ...callFields(toolCall, args), content: result.content, details: result.details, isError,
-					...(result.structuredContent !== undefined && { structuredContent: result.structuredContent }),
-					...(result.usage && { usage: result.usage }),
-				});
+				await this.session.tools.afterCall(callFields(toolCall, args), result.details, isError);
 				const { content } = result;
 				const resizeOptions = this.session.model?.inputLimits?.images?.resize;
 				const normalized = await normalizeToolResultImages(content, {
@@ -116,9 +112,9 @@ export class SessionTools {
 		return [...this.session.tools.builtinTools, ...this.session.mcp.catalog.values()];
 	}
 
-	restore(names: readonly string[]) {
+	restore(names: readonly string[], order?: readonly string[]) {
 		this.listedDirect = undefined;
-		this.setActiveToolsByName(names);
+		this.setActiveToolsByName(names, order);
 	}
 
 	callable(active: ReadonlySet<string> = new Set(this.getActiveToolNames())) {
@@ -126,10 +122,9 @@ export class SessionTools {
 			(tool.exposure === "direct" && active.has(tool.name)));
 	}
 
-	setActiveToolsByName(toolNames: readonly string[]): void {
+	setActiveToolsByName(toolNames: readonly string[], order: readonly string[] = this.getActiveToolNames()): void {
 		const remaining = new Set(toolNames);
-		const kept: string[] = [];
-		for (const { name } of this.session.state.tools) if (remaining.delete(name)) kept.push(name);
+		const kept = order.filter(name => remaining.delete(name));
 		const tools = [...kept, ...remaining].flatMap(name => {
 			const tool = this.tool(name);
 			return tool && tool.exposure !== "hidden" && !tool.scriptOnly ? [tool] : [];
@@ -163,7 +158,7 @@ export class SessionTools {
 		return {
 			selectedTools, visibleTools, discovery,
 			toolGuidelines: visibleTools.flatMap(name => this.tool(name)?.promptGuidelines ?? []),
-			skills: [...this.session.resources.skills.values()],
+			skills: this.session.skills,
 		};
 	}
 

@@ -1,7 +1,7 @@
 import { configureModel } from "../helpers/model-fixture.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { test, expect } from "./desktop-fixture.ts";
+import { test, expect, sendPrompt } from "./desktop-fixture.ts";
 import { startModelServer } from "../helpers/model-server.ts";
 import { startProxyFixture } from "./proxy-fixture.ts";
 
@@ -36,59 +36,33 @@ for (const bypass of [false, true]) test.describe(bypass ? "系统代理绕过" 
 		await app.evaluate(async ({ session }, { proxyRules, bypass }) => {
 			await session.defaultSession.setProxy({ mode: "fixed_servers", proxyRules, proxyBypassRules: bypass ? "127.0.0.1" : "" });
 		}, { proxyRules: bypass ? "http://127.0.0.1:1" : proxy.url, bypass });
-		const editor = page.getByRole("textbox", { name: "消息", exact: true });
-		await editor.fill("验证系统代理");
-		await editor.press("ControlOrMeta+Enter");
+		await sendPrompt(page, "验证系统代理");
 		await expect(page.locator(".reply-answer")).toContainText("代理流式响应完成");
-		expect(model.requests.length).toBeGreaterThan(0);
-		await editor.fill("调用子代理");
-		await editor.press("ControlOrMeta+Enter");
-		await expect.poll(() => model.requests.some((request) => Array.isArray(request.messages) && JSON.stringify(request.messages.findLast((message) => message.role === "user")?.content).includes("系统代理子任务"))).toBe(true);
-		await expect.poll(() => model.requests.some((request) => request.messages?.some((message) => message.role === "tool" && JSON.stringify(message.content).includes("子任务代理成功")))).toBe(true);
+		await sendPrompt(page, "调用子代理");
+		const receivedToolResult = (text: string) => model.requests.some(({ messages }) =>
+			messages.some(message => message.role === "tool" && JSON.stringify(message.content).includes(text)));
+		await expect.poll(() => receivedToolResult("子任务代理成功")).toBe(true);
 		await expect(page.locator(".reply-answer").last()).toContainText("代理流式响应完成");
-		const received = await app.evaluate(({ net }, url) => new Promise<string[]>((resolve, reject) => {
-			const Socket = net.WebSocket as typeof Electron.WebSocket;
-			const socket = new Socket(url, { headers: { Authorization: "Bearer websocket-test" } });
-			const messages: string[] = [];
-			socket.binaryType = "arraybuffer";
-			socket.onopen = () => {
-				socket.send("多字节文本");
-				socket.send(new Uint8Array([1, 2, 3]));
-				socket.send(new TextEncoder().encode("二进制"));
-			};
-			socket.onerror = () => reject(new Error("WebSocket 连接失败"));
-			socket.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
-				messages.push(typeof event.data === "string" ? event.data : new Uint8Array(event.data).join(","));
-				if (messages.length === 3) { socket.close(); resolve(messages); }
-			};
-		}), bypass ? proxy.wsUrl : "ws://socket.invalid/");
-		expect(received).toEqual(["多字节文本", "1,2,3", new TextEncoder().encode("二进制").join(",")]);
-		expect(proxy.socketHeaders).toEqual(["Bearer websocket-test"]);
-		if (!bypass) {
-			await editor.fill("调用网页");
-			await editor.press("ControlOrMeta+Enter");
-			await expect.poll(() => proxy.systemPages).toBeGreaterThan(0);
-			await expect(page.locator(".reply-answer").last()).toContainText("代理流式响应完成");
-		}
+		if (bypass) return;
+
+		await sendPrompt(page, "调用网页");
+		await expect.poll(() => receivedToolResult("system-web")).toBe(true);
+		await expect(page.locator(".reply-answer").last()).toContainText("代理流式响应完成");
 		await writeFile(path.join(agentDir, "configs", "web-tools.jsonc"), JSON.stringify({ network: { proxy: { enabled: true, http_proxy: proxy.explicitUrl } } }));
-		await editor.fill("调用网页覆盖代理");
-		await editor.press("ControlOrMeta+Enter");
-		await expect.poll(() => proxy.explicitPages).toBeGreaterThan(0);
-		await expect.poll(() => model.requests.some((request) => request.messages?.some((message) => message.role === "tool" && JSON.stringify(message.content).includes("explicit-web")))).toBe(true);
+		await sendPrompt(page, "调用网页覆盖代理");
+		await expect.poll(() => receivedToolResult("explicit-web")).toBe(true);
 		await expect(page.locator(".reply-answer").last()).toContainText("代理流式响应完成");
-		await editor.fill("调用子代理并取消");
-		await editor.press("ControlOrMeta+Enter");
-		await expect.poll(() => model.requests.some((request) => Array.isArray(request.messages) && JSON.stringify(request.messages.findLast((message) => message.role === "user")?.content)?.includes("系统代理子任务取消"))).toBe(true);
+		await sendPrompt(page, "调用子代理并取消");
+		await expect.poll(() => model.requests.some(({ messages }) =>
+			JSON.stringify(messages.findLast(message => message.role === "user")?.content).includes("系统代理子任务取消"))).toBe(true);
 		await page.getByRole("button", { name: "停止", exact: true }).click();
 		await expect.poll(() => app.evaluate(({ app }) => app.getAppMetrics().some((metric) => metric.name === "opi-desktop subagent"))).toBe(false);
 		await expect(page.getByRole("button", { name: "发送", exact: true })).toBeDisabled();
-		await editor.fill("验证取消请求");
-		await editor.press("ControlOrMeta+Enter");
+		await sendPrompt(page, "验证取消请求");
 		await expect(page.locator(".reply-answer").last()).toContainText("流式输出中");
 		await page.getByRole("button", { name: "停止", exact: true }).click();
 		await expect(page.getByRole("button", { name: "发送", exact: true })).toBeDisabled();
-		await editor.fill("再次验证系统代理");
-		await editor.press("ControlOrMeta+Enter");
+		await sendPrompt(page, "再次验证系统代理");
 		await expect(page.locator(".reply-answer").last()).toContainText("代理流式响应完成");
 	});
 });

@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { writeMcpFixture } from "../../helpers/mcp-fixture.ts";
 import { AppHost } from "../../../src/host/app-host.ts";
+import { bindRequests } from "../../../src/protocol/connection.ts";
 import { startModelServer, type ModelResponse } from "../../helpers/model-server.ts";
 import { currentSession } from "../current-session.ts";
 import { replayEvents } from "../read-snapshot.ts";
@@ -260,7 +261,7 @@ it("服务开关按叶节点恢复，面板与下一次请求一致", async () =
 		const unsubscribe = client.subscribe(event => {
 			if (event.type === "snapshot" && event.value?.leafId === entryId) published.push(event.value.modelTools);
 		});
-		try { await dispatch({ action: "navigate", entryId, summarize: false }); }
+		try { await dispatch({ action: "navigate", entryId, summary: { kind: "none" } }); }
 		finally { unsubscribe(); }
 		expect(published).toEqual([expected]);
 		expect(snapshot().modelTools).toEqual(expected);
@@ -310,7 +311,8 @@ it("替换配置并重载会先释放旧 stdio 进程，关闭会话释放新进
 	const first = Number(await readFile(pidFile, "utf8"));
 	const original = await readFile(path.join(temp.agentDir, "mcp.json"), "utf8");
 	const { fixture } = JSON.parse(original).mcpServers;
-	await client.dispatch({ action: "saveMcpConfig", original, content: JSON.stringify({ mcpServers: { replacement: { ...fixture, exposure: "direct" } } }) }, null);
+	const content = JSON.stringify({ mcpServers: { replacement: { ...fixture, exposure: "direct" } } });
+	await bindRequests(client).global.dispatch({ action: "saveMcpConfig", original, content });
 	await reload();
 	await send("读取替换后的服务");
 	expect(declarations()).toEqual(["mcp__replacement__alpha"]);
@@ -332,7 +334,7 @@ it("重载和切换分支时，未完成发现的服务遵循当前分支开关"
 		await send("服务已关闭");
 		expect(declarations()).toEqual([]);
 		expect(JSON.stringify(model.requests.at(-1)?.messages)).not.toContain("Discover MCP tools with tool_search");
-		await dispatch({ action: "navigate", entryId: enabled, summarize: false });
+		await dispatch({ action: "navigate", entryId: enabled, summary: { kind: "none" } });
 		expect(snapshot().modelTools).toEqual(["tool_search"]);
 	});
 });
@@ -378,7 +380,7 @@ it("从空工具分支重开时忽略新默认值，首次请求前重载保留�
 	await send("/mcp reconnect fixture");
 	await send("使用尚未发出的选择");
 	expect(declarations()).toEqual(["read", "write"]);
-	await client.dispatch({ action: "openSession", path: file }, null);
+	await bindRequests(client).global.dispatch({ action: "openSession", path: file });
 	await send("/mcp reconnect fixture");
 	expect(snapshot().modelTools).toEqual([]);
 	await send("恢复空选择");

@@ -48,10 +48,6 @@ interface CodeAnalysisPreparationInput {
 
 export type CodeAnalysisStatus = Static<typeof analysisStatus>;
 
-export type CodeFeatureResult<T> =
-	| { readonly status: "ok"; readonly value: T }
-	| { readonly status: Exclude<CodeAnalysisStatus, "ok"> };
-
 export type CodeAnalysisCoverage = Readonly<Static<typeof analysisCoverage>>;
 export type CodeRelationStatus = Readonly<Static<typeof relationStatus>>;
 

@@ -1,9 +1,8 @@
 import { expect, it } from "vitest";
 import { click } from "../../../forms/form-fixture.ts";
 import { expectSaveEnabled } from "../../../forms/settings-fixture.tsx";
-import { expand, model, modelButton as button, openModel } from "./model-services-fixture.tsx";
+import { effortInput as input, expand, model, modelButton as button, openModel } from "./model-services-fixture.tsx";
 
-const input = (level: string) => model().querySelector<HTMLInputElement>(`input[aria-label="opi ${level} 对应的服务商值"]`);
 const row = (level: string) => button(`在 opi 中启用 ${level}`)?.closest("tr");
 const local = { api: "openai-completions", baseUrl: "http://localhost/v1", models: [{ id: "m", reasoning: true }] };
 

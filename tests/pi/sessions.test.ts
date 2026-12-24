@@ -18,7 +18,7 @@ type History = PiSessionManager | OpiSessionManager;
 
 async function openOpi(history: OpiSessionManager) {
 	const { session, dispose } = await openTestSession(history);
-	return { session, compact: () => session.recovery.compact(), [Symbol.asyncDispose]: dispose };
+	return { session, prompt: (text: string) => session.prompt(text, "followUp"), compact: () => session.recovery.compact(), [Symbol.asyncDispose]: dispose };
 }
 
 async function open(history: History) {
@@ -30,7 +30,7 @@ async function open(history: History) {
 			cacheWarming: "off", compaction: { enabled: false, keepRecentTokens },
 		}),
 	});
-	return { session, compact: () => session.compact(), async [Symbol.asyncDispose]() { session.dispose(); } };
+	return { session, prompt: (text: string) => session.prompt(text), compact: () => session.compact(), async [Symbol.asyncDispose]() { session.dispose(); } };
 }
 
 function leaf(history: History) {
@@ -42,9 +42,9 @@ function leaf(history: History) {
 async function start(history: History) {
 	await using runtime = await open(history);
 	runtime.session.setThinkingLevel("low");
-	await runtime.session.prompt("COMMON_HISTORY");
+	await runtime.prompt("COMMON_HISTORY");
 	const fork = leaf(history);
-	await runtime.session.prompt("ORIGINAL_BRANCH");
+	await runtime.prompt("ORIGINAL_BRANCH");
 	return { fork, original: leaf(history) };
 }
 
@@ -52,7 +52,7 @@ async function branchAndCompact(history: History, fork: string) {
 	history.branch(fork);
 	await using runtime = await open(history);
 	expect(runtime.session.thinkingLevel).toBe("low");
-	await runtime.session.prompt(readPrompt);
+	await runtime.prompt(readPrompt);
 	history.appendCustomMessageEntry("note", "RAW_NOTE", false);
 	const note = leaf(history);
 	if (history instanceof OpiSessionManager) history.appendContextEdits([{ targetId: note, replacement: null }]);
@@ -111,14 +111,14 @@ it("opi 裁剪后 Pi 续聊不回放工具事务，裁剪前的分支仍保留�
 	{
 		await using runtime = await openOpi(created);
 		const { session } = runtime;
-		await session.prompt("READ_FILE");
+		await runtime.prompt("READ_FILE");
 		original = leaf(created);
 		await pruneCommand(session).handler("force", session.tools.context());
 	}
 	const resumed = PiSessionManager.open(created.getSessionFile());
 	{
 		await using runtime = await open(resumed);
-		await runtime.session.prompt("PI_FOLLOWUP");
+		await runtime.prompt("PI_FOLLOWUP");
 	}
 	expect(server.requests.at(-1)?.messages.filter(m => m.role !== "system")).toMatchObject([
 		user("READ_FILE"), { role: "assistant", content: "READ_COMPLETE" }, user("PI_FOLLOWUP"),
@@ -134,7 +134,7 @@ it("opi 暂停并恢复工具调用后，Pi 和 opi 依次续聊，只回放一�
 		await using runtime = await openOpi(created);
 		const { session } = runtime;
 		const unsubscribe = session.subscribe(event => { if (event.type === "message_update") session.pause(); });
-		await session.prompt("READ_FILE");
+		await runtime.prompt("READ_FILE");
 		unsubscribe();
 		expect(session.canResume).toBe(true);
 		expect(created.getLeafEntry()).toMatchObject({ type: "custom", customType: "opi.pause", data: { kind: "tools" } });
@@ -149,13 +149,13 @@ it("opi 暂停并恢复工具调用后，Pi 和 opi 依次续聊，只回放一�
 	expect(resumed).toContain("opi.pause");
 	{
 		await using runtime = await open(PiSessionManager.open(file));
-		await runtime.session.prompt("PI_FOLLOWUP");
+		await runtime.prompt("PI_FOLLOWUP");
 	}
 	expect((await readFile(file, "utf8")).startsWith(resumed)).toBe(true);
 	{
 		await using runtime = await openOpi(OpiSessionManager.open(file));
 		expect(runtime.session.canResume).toBe(false);
-		await runtime.session.prompt("OPI_FOLLOWUP");
+		await runtime.prompt("OPI_FOLLOWUP");
 	}
 	expect(server.requests).toHaveLength(4);
 	const callId = server.requests[1]?.messages.at(-1)?.tool_call_id;
@@ -213,7 +213,7 @@ it.each(directions)("$first → $second → $first 续聊，保留兄弟分支�
 
 	{
 		await using runtime = await open(resumed);
-		await runtime.session.prompt("CONTINUE_BRANCH");
+		await runtime.prompt("CONTINUE_BRANCH");
 	}
 	const request = server.requests.at(-1);
 	assert(request);

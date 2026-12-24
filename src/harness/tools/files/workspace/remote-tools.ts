@@ -20,12 +20,11 @@ export class RemoteFileTools {
 	constructor(private readonly session: RemoteSession, private readonly loadLsp: () => Promise<LspConfigResult>) {}
 
 	private async readJson(request: FileJsonOperation, signal?: AbortSignal, update?: MutationProgressCallback): Promise<unknown> {
-		const onUpdate = update && ((bytes: Buffer) => {
-			const details: unknown = JSON.parse(bytes.toString());
+		const { bytes } = await this.session.collect(["files", request], 256 * 1024 * 1024, signal, progress => {
+			const details: unknown = JSON.parse(progress.toString());
 			if (!isMutationProgress(details)) throw new Error("Invalid remote mutation progress");
-			update(details);
+			update?.(details);
 		});
-		const { bytes } = await this.session.collect(["files", request], 256 * 1024 * 1024, signal, onUpdate);
 		return JSON.parse(bytes.toString());
 	}
 	private open() {
@@ -46,8 +45,8 @@ export class RemoteFileTools {
 		await this.open();
 		if (this.closing) return fileToolsClosed();
 		if (signal?.aborted) return operationAborted();
-		const progress = mutation ? { id: mutation.id, live: !!mutation.onUpdate } : null;
-		const result = fileResult<C[0]>(call[0], await this.readJson(["call", call, config, pathAccess, progress], signal, mutation?.onUpdate));
+		const request: FileJsonOperation = ["call", call, config, pathAccess, mutation?.id ?? null];
+		const result = fileResult<C[0]>(call[0], await this.readJson(request, signal, mutation?.onUpdate));
 		// worker 返回结果前已结算批次。未执行或请求异常时仍由工具结束事件补结算。
 		if (mutation) this.batchIds.delete(mutation.id);
 		return result;

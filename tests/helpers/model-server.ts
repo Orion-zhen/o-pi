@@ -9,7 +9,7 @@ export interface ModelRequest {
 }
 
 interface ModelToolCall { tool: string; args: Record<string, unknown>; id?: string }
-export type ModelResponse = ({ text: string } | ModelToolCall | { calls: ModelToolCall[] }) & {
+export type ModelResponse = { disconnect: true } | ({ text: string } | ModelToolCall | { calls: ModelToolCall[] }) & {
 	text?: string;
 	finish?: "length" | "content_filter";
 	thinking?: string;
@@ -32,6 +32,10 @@ export async function startModelServer(respond: (request: ModelRequest, headers:
 			const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelRequest;
 			const requestNumber = requests.push(body);
 			const reply = await respond(body, request.headers);
+			if ("disconnect" in reply) {
+				response.destroy();
+				return;
+			}
 			if (request.url === "/v1/responses" && "text" in reply) {
 				const item = { type: "message", id: "msg-fixture", role: "assistant", content: [{ type: "output_text", text: reply.text }] };
 				response.writeHead(200, { "content-type": "text/event-stream" });

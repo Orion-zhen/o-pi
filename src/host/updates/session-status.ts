@@ -37,7 +37,7 @@ function modelInfo(model: Model<Api>): ModelInfo {
 	return {
 		id: model.id, provider: model.provider, name: model.name, contextWindow: model.contextWindow,
 		...(model.label !== undefined && { label: model.label }),
-		...(model.rank !== undefined && { rank: model.rank }),
+		rank: model.rank ?? 0,
 		thinking: {
 			levels: getSupportedThinkingLevels(model),
 			resolved: Object.fromEntries(MODEL_THINKING_LEVELS.map((level) => [level, clampThinkingLevel(model, level)])),

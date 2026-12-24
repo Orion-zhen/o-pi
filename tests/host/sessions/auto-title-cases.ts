@@ -1,5 +1,5 @@
 import {
-	configureTitles, cwd, dispatch, events, host, installProjectExtension, newSession, openSession, renameSession,
+	api, configureTitles, cwd, dispatch, events, host, installProjectExtension, newSession, openSession, renameSession,
 	replies, requests, send, setProjectTrust, snapshot, store,
 } from "../app-fixture.ts";
 import path from "node:path";
@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ModelResponse } from "../../helpers/model-server.ts";
 import { sessionFile, expectMissing } from "../fixtures.ts";
 
-const generateTitle = (path = sessionFile(host)) => host.dispatch({ action: "autoTitleSession", path }, null);
+const generateTitle = (path = sessionFile(host)) => api.global.dispatch({ action: "autoTitleSession", path });
 const activity = (file: string) => events.findLast(event => event.type === "activity")?.value.find(session => session.path === file);
 
 describe("手动自动标题", () => {
@@ -49,7 +49,7 @@ describe("手动自动标题", () => {
 		const leaf = snapshot().leafId;
 		if (!leaf) throw new Error("缺少分支节点");
 		await send("另一分支的请求");
-		await dispatch({ action: "navigate", entryId: leaf, summarize: false });
+		await dispatch({ action: "navigate", entryId: leaf, summary: { kind: "none" } });
 		const before = snapshot();
 		await generateTitle();
 		expect(requests.at(-1)?.messages.at(-1)?.content).toBe("<transcript>\nUser:\n分支前的请求\n\nAssistant:\nGUI completed\n</transcript>");

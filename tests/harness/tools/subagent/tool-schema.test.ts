@@ -39,14 +39,14 @@ it.each(["general", "preset", "isolated", "assigned"])("%s 子会话按委派配
 		const ui = { notify() {}, async select() { return undefined; }, async input() { return undefined; } };
 		const runtime = await openWorkspaceSession(SessionManager.create(cwd), {
 			trust: new Map([[cwd, true]]), remote: undefined, signal: new AbortController().signal,
-			event: { type: "session_start", reason: "startup" }, cachedScope: undefined,
+			cachedScope: undefined,
 			mcp: { changed() {}, openUrl() {} }, onModels() {},
 			host: { kind: "subagent", ui, parentApproval: async () => ({ kind: "denied" }), tools, profile, selection: { model, thinkingLevel: "low" } },
 		});
 		try {
-			await runtime.session.start();
+			await runtime.start("startup");
 			expect(runtime.session.thinkingLevel).toBe(name ? "high" : "low");
-			await runtime.session.prompt("inspect");
+			await runtime.session.prompt("inspect", "followUp");
 		} finally { await runtime.dispose(); }
 		const request = server.requests[0];
 		expect(request?.tools?.map(tool => tool.function.name) ?? []).toEqual(assigned);

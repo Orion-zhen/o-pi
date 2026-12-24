@@ -4,11 +4,11 @@ import { useAnimationVisibility } from "@/ui/motion/use-animation-visibility.ts"
 import { ContentVisible } from "@/ui/collapsible.tsx";
 
 /** 折叠展开、在视口内且页面可见时才播放等待动画。 */
-export function useReplyAnimation<T extends HTMLElement>(active: boolean) {
+export function useReplyAnimation<T extends HTMLElement>() {
 	const { ref, playing: visible } = useAnimationVisibility<T>();
 	const expanded = useContext(ContentVisible);
 	const present = useIsPresent();
-	const playing = active && expanded && present && visible;
+	const playing = expanded && present && visible;
 	useLayoutEffect(() => {
 		for (const animation of ref.current?.getAnimations({ subtree: true }) ?? []) {
 			if (!(animation instanceof CSSAnimation) || !animation.animationName.startsWith("reply-")) continue;

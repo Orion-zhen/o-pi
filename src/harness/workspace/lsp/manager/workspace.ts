@@ -48,18 +48,19 @@ export class LspWorkspace {
 		try {
 			return this.registry.route(relativePath);
 		} catch (error) {
-			this.recordRouteConflict(error);
+			if (!(error instanceof AmbiguousLspRoute)) throw error;
+			this.lastError = error.message;
 			return undefined;
 		}
 	}
 
 	serversForPaths(paths: Iterable<string>): readonly LspServerConfig[] {
-		try {
-			return this.registry.forPaths(paths);
-		} catch (error) {
-			this.recordRouteConflict(error);
-			return [];
+		const selected = new Set<LspServerConfig>();
+		for (const filePath of paths) {
+			const route = this.route(filePath);
+			if (route) selected.add(route.server);
 		}
+		return this.config.servers.filter(server => selected.has(server));
 	}
 
 	startedClients(): readonly LspClient[] {
@@ -77,10 +78,5 @@ export class LspWorkspace {
 
 	async shutdown(): Promise<void> {
 		await finishBatch(this.startedClients().map((client) => client.shutdown()));
-	}
-
-	private recordRouteConflict(error: unknown): void {
-		if (!(error instanceof AmbiguousLspRoute)) throw error;
-		this.lastError = error.message;
 	}
 }

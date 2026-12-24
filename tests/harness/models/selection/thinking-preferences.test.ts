@@ -36,7 +36,7 @@ it("首次切换应用模型默认值和覆盖，切回模型或旧分支恢复�
 		await session.setModel(other);
 		expect(session.thinkingLevel).toBe("medium");
 		await session.setModel(original);
-		await session.recovery.navigateTree(question.id, { summarize: false });
+		await session.recovery.navigateTree(question.id, { kind: "none" });
 		expect(session.thinkingLevel).toBe("high");
 
 		await saveModelService(temp.path, providerConfig({ models: [{ id: "m", reasoning: false }] }));

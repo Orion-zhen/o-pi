@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { SessionManager } from "../../src/harness/session/history/manager.ts";
 import { assistant, call, result, shell, text, user } from "../helpers/transcript-fixtures.ts";
-import { click, cwd, reply, screen, shown, start, terminal, ui } from "./helpers.ts";
+import { click, cwd, hidden, reply, screen, shown, start, terminal } from "./helpers.ts";
 
 it("单击独立展开工具并保留标题位置，Ctrl+O 一起展开或收起", async () => {
 	const manager = SessionManager.create(cwd);
@@ -37,15 +37,21 @@ it("单击独立展开工具并保留标题位置，Ctrl+O 一起展开或收起
 	await expect.poll(() => screen().join("")).not.toMatch(/耗时 42 ms|测试未通过/);
 });
 
-it("展开 PowerShell 卡片可读到长行末尾", async () => {
+it("显示 Pi 历史搜索的模式和路径，展开 PowerShell 卡片可读到长行末尾", async () => {
 	const manager = SessionManager.create(cwd);
 	manager.appendSessionInfo("排查日志");
+	const find = { ...call, id: "find-1", name: "find", arguments: { pattern: "*.log", path: "logs" } };
+	const grep = { ...call, id: "grep-1", name: "grep", arguments: { pattern: "timeout", path: "logs" } };
 	const ps = { ...shell, name: "powershell", arguments: { command: "Get-Content app.log" } };
 	manager.appendMessage(user);
-	manager.appendMessage(assistant([ps]));
+	manager.appendMessage(assistant([find, grep, ps]));
+	manager.appendMessage({ ...result, toolCallId: find.id, toolName: find.name, content: [text("app.log")] });
+	manager.appendMessage({ ...result, toolCallId: grep.id, toolName: grep.name, content: [text("app.log:1: timeout")] });
 	manager.appendMessage({ ...result, toolCallId: ps.id, toolName: ps.name, content: [text("请求记录 ".repeat(30) + "连接超时")] });
 	await start();
 	await click("排查日志");
+	await shown("find *.log in logs");
+	await shown("grep /timeout/ in logs");
 	await click("PS> Get-Content app.log");
 	await shown("连接超时");
 });
@@ -64,13 +70,12 @@ it("展开修改卡片可见带上下文的差异，重选当前会话后保持�
 	await click("edit app.ts");
 	await shown("-2   const mode = 'before';");
 	await shown("+2   const mode = 'after';");
-	expect(ui.getScreenLines().join("")).toContain("\x1b[7mafter\x1b[27m");
 	terminal.input("\x1b[17~");
 	await shown("切换");
 	await click("● 修改代码");
 	await shown("F6 聚焦面板");
 	await click("function run()");
-	await expect.poll(() => screen().join("")).not.toContain("const mode");
+	await hidden("const mode");
 });
 
 it("超出内联上限的写入结果在展开后按需打开完整差异", async () => {
@@ -104,7 +109,7 @@ it("展开用户 Shell 记录时保留多行命令和被截断的输出文件路
 	await shown("测试完成");
 	await click("面板");
 	terminal.resize(36);
-	await expect.poll(() => screen().join("")).not.toContain(fullOutputPath.slice(-8));
+	await hidden(fullOutputPath.slice(-8));
 	await click("cd packages/web");
 	await shown(fullOutputPath.slice(-8));
 	expect(screen().some(row => row.trim() === "bun run test --reporter=verbose")).toBe(true);

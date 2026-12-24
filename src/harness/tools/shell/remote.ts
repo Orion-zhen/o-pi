@@ -1,5 +1,5 @@
 import { Check } from "typebox/value";
-import type { RemoteShellEnvironment, RemoteShellSettings } from "../../workspace/remote/protocol.ts";
+import type { RemoteShellSettings } from "../../workspace/remote/protocol.ts";
 import { shellResultSchema } from "./output/schema.ts";
 import type { ShellBackend } from "./prepare.ts";
 import { resolveShellSkillPaths } from "./skill-paths.ts";
@@ -31,14 +31,18 @@ function decodeEnvironment(bytes: Buffer): NodeJS.ProcessEnv {
 
 export function remoteShell({ worker: session, paths }: RemoteWorkspace) {
 	const prepare: ShellBackend["prepare"] = async ({ shell, command, source, cwd, config, session: metadata, signal, timeout }) => {
-		const settings: RemoteShellSettings = { inherit: config.environment.inherit, removeNames: config.environment.remove_name_regex.map(rule => rule.source), session: metadata };
-		const { value: root, bytes } = await session.collect(["shell-environment", startupNames(shell, paths, [source, command]), cwd, config.python_venv_paths, settings, shell], Infinity, signal);
+		const settings: RemoteShellSettings = {
+			shell, cwd, session: metadata, inherit: config.environment.inherit,
+			removeNames: config.environment.remove_name_regex.map(rule => rule.source),
+		};
+		const names = startupNames(shell, paths, [source, command]);
+		const { value: root, bytes } = await session.collect(["shell-environment", { ...settings, names, venvPaths: config.python_venv_paths }], Infinity, signal);
 		signal?.throwIfAborted();
-		const environment: RemoteShellEnvironment = root === null ? settings : { ...settings, virtualEnv: readRemoteAbsolutePath(root, paths) };
+		const virtualEnv = root === null ? undefined : readRemoteAbsolutePath(root, paths);
 		return { env: decodeEnvironment(bytes), async run({ signal, onUpdate }) {
 			// 模型摘要和结构化正文各自最多 1 MiB，另留出 JSON 转义与元数据空间。
-			const { bytes } = await session.collect(["model-shell", { shell, command, cwd, timeout, limits: config.limits, environment, live: !!onUpdate }],
-				16 * 1024 * 1024, signal, onUpdate && (preview => onUpdate(preview.toString())));
+			const { bytes } = await session.collect(["model-shell", { ...settings, command, timeout, limits: config.limits, virtualEnv }],
+				16 * 1024 * 1024, signal, preview => onUpdate?.(preview.toString()));
 			const result: unknown = JSON.parse(bytes.toString());
 			if (!Check(shellResultSchema, result)) throw new Error("Invalid remote shell result");
 			return result;

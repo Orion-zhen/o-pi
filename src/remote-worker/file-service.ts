@@ -3,80 +3,63 @@ import { lspReport } from "../harness/workspace/lsp/report.ts";
 import { LspManager } from "../harness/workspace/lsp/manager/manager.ts";
 import type { LspConfigResult } from "../harness/workspace/lsp/types.ts";
 import { WorkspaceFileTools } from "../harness/tools/files/workspace/local-tools.ts";
-import type { FileOperation, FileServiceRequest } from "../harness/workspace/remote/protocol.ts";
-import type { TrackLspGroup } from "../harness/workspace/lsp/protocol/transport.ts";
+import type { FileServiceRequest } from "../harness/workspace/remote/protocol.ts";
 import { stopProcessGroup } from "./process-group.ts";
 import type { Reply } from "./reply.ts";
 
-class FileService {
-	private readonly lsp: LspManager;
-	private readonly host: WorkspaceFileTools;
-
-	constructor(private readonly cwd: string, private config: LspConfigResult, trackGroup: TrackLspGroup) {
-		this.lsp = new LspManager({ config: async () => this.config, trackGroup });
-		this.host = new WorkspaceFileTools(this.lsp);
-	}
-
-	dispose() { this.host.dispose(); }
-
-	close() {
-		this.dispose();
-		return this.lsp.reload();
-	}
-
-	async handle(request: FileOperation, signal: AbortSignal, { json, record }: Reply): Promise<boolean | void> {
-		switch (request[0]) {
-			case "call": {
-				const [, call, config, pathAccess, mutation] = request;
-				const invocation = { cwd: this.cwd, config, signal, pathAccess };
-				const progress = mutation ? { id: mutation.id, onUpdate: mutation.live ? record : undefined } : undefined;
-				const result = await this.host.execute(call, invocation, progress);
-				return json(result);
-			}
-			case "observations": return json(this.host.sessionObservations());
-			case "restore": this.host.restoreSession(request[1]); break;
-			case "begin-mutation": {
-				if (!this.host.mayTrackMutation()) return false;
-				return this.host.beginMutation(request[1], { cwd: this.cwd, config: request[2], signal });
-			}
-			case "end-mutation": await this.host.endMutation(request[1], request[2]); break;
-			case "batch": this.host.batches.capture(request[1]); break;
-			case "ended": this.host.batches.ended(request[1]); break;
-			case "lsp-report": return json(await lspReport(this.lsp, this.cwd, request[1]));
-			case "lsp-reload": this.config = request[1]; await this.lsp.reload(); break;
-			default: throw new Error("Unknown file service request");
-		}
-	}
-}
-
 export function workspaceFiles(root: string) {
-	let service: FileService | "closing" | undefined;
+	let session: ReturnType<typeof open> | undefined;
 	const languageServers = new Set<ChildProcessWithoutNullStreams>();
-	const trackGroup: TrackLspGroup = child => {
+	function trackGroup(child: ChildProcessWithoutNullStreams) {
 		languageServers.add(child);
 		child.once("exit", () => {
 			languageServers.delete(child);
 			stopProcessGroup(child);
 		});
-	};
-	return {
-		async handle(request: FileServiceRequest, signal: AbortSignal, reply: Reply) {
-			if (service === "closing") throw new Error("File service is closing");
-			if (request[0] === "open") {
-				if (service) throw new Error("File service is already open");
-				service = new FileService(root, request[1], trackGroup);
-				return;
+	}
+
+	function open(config: LspConfigResult) {
+		const lsp = new LspManager({ config: async () => config, trackGroup });
+		return {
+			host: new WorkspaceFileTools(lsp), lsp,
+			reload(next: LspConfigResult) { config = next; return lsp.reload(); },
+		};
+	}
+
+	async function handle(request: FileServiceRequest, signal: AbortSignal, { json, record }: Reply) {
+		if (request[0] === "open") {
+			if (session) throw new Error("File service is already open");
+			session = open(request[1]);
+			return;
+		}
+		if (!session) throw new Error("File service is not open");
+		const { host, lsp } = session;
+		switch (request[0]) {
+			case "close":
+				session = undefined;
+				host.dispose();
+				return lsp.reload();
+			case "call": {
+				const [, call, config, pathAccess, mutationId] = request;
+				const mutation = mutationId === null ? undefined : { id: mutationId, onUpdate: record };
+				return json(await host.execute(call, { cwd: root, config, signal, pathAccess }, mutation));
 			}
-			if (!service) throw new Error("File service is not open");
-			if (request[0] !== "close") return service.handle(request, signal, reply);
-			const closing = service;
-			service = "closing";
-			try { await closing.close(); }
-			finally { service = undefined; }
-		},
-		dispose() {
-			if (service !== "closing") service?.dispose();
-			for (const child of languageServers) stopProcessGroup(child);
-		},
-	};
+			case "observations": return json(host.sessionObservations());
+			case "restore": return host.restoreSession(request[1]);
+			case "begin-mutation": return host.mayTrackMutation() && host.beginMutation(request[1], { cwd: root, config: request[2], signal });
+			case "end-mutation": return host.endMutation(request[1], request[2]);
+			case "batch": return host.batches.capture(request[1]);
+			case "ended": return host.batches.ended(request[1]);
+			case "lsp-report": return json(await lspReport(lsp, root, request[1]));
+			case "lsp-reload": return session.reload(request[1]);
+		}
+		request satisfies never;
+		throw new Error("Unknown file service request");
+	}
+
+	function dispose() {
+		session?.host.dispose();
+		for (const child of languageServers) stopProcessGroup(child);
+	}
+	return { handle, dispose };
 }

@@ -2,7 +2,7 @@ import { app, dialog, type BrowserWindow, type Event } from "electron";
 import type { BackendClient } from "../backend/client.ts";
 import type { DesktopDiagnostics } from "../diagnostics/recorder.ts";
 
-export function installDesktopShutdown(window: BrowserWindow, client: BackendClient, diagnostics: DesktopDiagnostics): void {
+export function installDesktopShutdown(window: BrowserWindow, client: BackendClient, diagnostics: DesktopDiagnostics, saveState: () => void): void {
 	let state: "idle" | "closing" | "finished" = "idle";
 
 	async function close(): Promise<void> {
@@ -21,6 +21,7 @@ export function installDesktopShutdown(window: BrowserWindow, client: BackendCli
 		}
 		await client.stop();
 		await diagnostics.close();
+		saveState();
 		state = "finished";
 		app.quit();
 	}

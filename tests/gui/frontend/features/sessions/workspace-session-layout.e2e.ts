@@ -54,7 +54,11 @@ test("新增并行会话后能浏览历史末尾，切换工作区后会话不�
 			await menu();
 			await navigation.getByRole("combobox", { name: "工作区", exact: true }).click();
 			await page.getByRole("option", { name: directory, exact: true }).click();
-			await expect(navigation.locator(".workspace-select").first()).toContainText(path.basename(directory));
+			if (phone) {
+				await expect(navigation).toHaveCount(0);
+				await menu();
+			}
+			await expect(navigation.getByRole("combobox", { name: "工作区", exact: true })).toContainText(path.basename(directory));
 		};
 		const runningRows = navigation.locator(".history-session-row").filter({
 			has: page.locator('.activity-border[data-activity="running"]'),
@@ -71,18 +75,16 @@ test("新增并行会话后能浏览历史末尾，切换工作区后会话不�
 		await editor.fill("后台任务二");
 		await editor.press("Control+Enter");
 		await expect(page.locator(".message.user")).toContainText("后台任务二");
+		if (phone) await page.setViewportSize({ width: 844, height: 390 });
 		await menu();
-		await expect(navigation.locator(".history-virtual-row").first()).toBeVisible();
-		await expect.poll(() => navigation.locator(".history-session-row").count()).toBeLessThan(21);
 		await expectSeparateRows(runningRows);
+		await expect.poll(() => navigation.locator(".history-session-row").count()).toBeLessThan(21);
 		const scroll = navigation.locator(".history-scroll [data-list-scroll]");
 		await scroll.evaluate((element) => { element.scrollTop = element.scrollHeight; });
 		await expect(navigation.getByRole("button", { name: "历史-0", exact: true })).toBeInViewport({ ratio: 0.5 });
 		await switchTo(other);
-		await menu();
 		await expect(navigation.getByRole("button", { name: "其他工作区历史", exact: true })).toBeVisible();
 		await switchTo(cwd);
-		await menu();
 		await expect(navigation.getByRole("button", { name: "历史-18", exact: true })).toBeVisible();
 		await expectSeparateRows(runningRows);
 	} finally {

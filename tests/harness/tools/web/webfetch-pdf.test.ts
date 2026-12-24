@@ -73,13 +73,13 @@ describe("webfetch PDF", () => {
 		expect(requests).toHaveLength(4);
 	});
 
-	it("同一 URL 变为源码页面后，未完成的 PDF 渲染不能写回旧快照", async () => {
+	it.each(["readable", "image"] as const)("同一 URL 变为源码页面后，未完成的 PDF %s 请求不能写回旧快照", async (mode) => {
 		const { file, read, requests } = changingDownload(await fixture());
 		expect(success(await read({ pages: "1" })).page_kind).toBe("pdf");
-		const rendering = read({ mode: "image", pages: "2" });
+		const pending = read({ mode, pages: "2" });
 		file.body = "New content";
 		expect(success(await read({ mode: "source" })).format).toBe("source");
-		expect(success(await rendering)).toMatchObject({ page_kind: "pdf", snapshot: "hit" });
+		expect(success(await pending)).toMatchObject({ page_kind: "pdf", snapshot: "hit" });
 		expectFailure(await read({ pages: "1" }), "INVALID_ARGUMENT");
 		expect(success(await read({ find: "New" }))).toMatchObject({ page_kind: "generic", range: { matches: 1 } });
 		expect((await read({ offset: 4 })).content).toContain("content");

@@ -12,7 +12,7 @@ import type { ContextBreakdownItem, ContextStats, StatsSnapshot, ToolStats } fro
 import { CacheWarming } from "./cache-warming.tsx";
 import { Ranking } from "./charts.tsx";
 import { ModelUsage, UsageAndCost } from "./stats-usage.tsx";
-import { Bar, changingText, Facts, Group, number, percent, ReportData, ReportStamp, Section } from "./shared.tsx";
+import { Bar, changingText, Facts, Group, number, percent, ReportData, ReportStamp, Section, useReportTime } from "./shared.tsx";
 
 const contextLabels: Record<ContextBreakdownItem["id"], string> = {
 	system: "系统提示词", tool_definitions: "工具定义", project_context: "项目上下文", subagents: "子代理",
@@ -78,6 +78,7 @@ function CopyValue({ value, label }: { value: string; label: string }) {
 
 export function StatsReport({ value }: { value: StatsSnapshot }) {
 	const { session, usage, byModel, cache, context, tools } = value;
+	const time = useReportTime();
 	const details: [string, ReactNode][] = [
 		["会话 ID", <CopyValue label="会话 ID" value={session.sessionId} />],
 		["会话文件", session.sessionFile ? <CopyValue label="文件路径" value={session.sessionFile} /> : "尚未落盘"],
@@ -100,6 +101,6 @@ export function StatsReport({ value }: { value: StatsSnapshot }) {
 			<ToolUsage tools={tools} />
 			<Section title="会话详情" summary={`${number(session.totalMessages)} 条消息`}><Facts items={details} /></Section>
 		</Group>
-		<ReportStamp at={value.generatedAt} />
+		<ReportStamp at={value.generatedAt} time={time} />
 	</div>;
 }

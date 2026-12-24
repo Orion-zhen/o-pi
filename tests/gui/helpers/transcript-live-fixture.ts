@@ -15,7 +15,7 @@ export function scrollSnapshot(turns: number) {
 	const entries: HistoryEntry[] = [];
 	const append = (message: ChatMessage & { timestamp: number }) => {
 		const id = `entry-${entries.length}`;
-		entries.push({ id, parentId: entries.at(-1)?.id ?? null, type: "message",
+		entries.push({ id, parentId: entries.at(-1)?.id ?? null,
 			timestamp: new Date(message.timestamp).toISOString(), messages: [message], label: undefined });
 		return id;
 	};
@@ -33,7 +33,7 @@ export function liveSnapshot(): SessionSnapshot {
 	const entries: HistoryEntry[] = [];
 	const payloads = new AttachmentStore();
 	const append = (message: AgentMessage) => entries.push({ id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null,
-		type: "message", timestamp: new Date(message.timestamp).toISOString(), messages: [payloads.message(message)], label: undefined });
+		timestamp: new Date(message.timestamp).toISOString(), messages: [payloads.message(message)], label: undefined });
 	append({ role: "user", content: "检查项目并持续报告进度", timestamp: 1 });
 	for (let index = 0; index < 220; index++) {
 		const file = `module-${index}.ts`;

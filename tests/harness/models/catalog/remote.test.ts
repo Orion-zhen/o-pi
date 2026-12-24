@@ -83,7 +83,7 @@ it("刷新移除被继承的 Radius 图片模型后，下一条聊天请求不�
 	expect(runtime.collection.getAllModels("radius")).toEqual([chat]);
 	expect(runtime.defaultThinking(chat)).toBeUndefined();
 	const requests = captureModelRequests();
-	await active.session.prompt("test");
+	await active.session.prompt("test", "followUp");
 	expect(requests[0]?.url).toBe(`${chat.baseUrl}/messages`);
 	expect(requests[0]?.headers.has("X-Stale")).toBe(false);
 	expect(requests[0]?.body).not.toHaveProperty("stale");

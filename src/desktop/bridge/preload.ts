@@ -14,8 +14,8 @@ const bridge: DesktopBridge = {
 	readStorage: () => invoke("storage"),
 	clearStorage: (ids) => invoke("clearStorage", ids),
 	setAppearance: (value) => invoke("appearance", value),
-	send: (value, sessionId) => invoke("action", { value, sessionId }, Date.now()),
-	query: (value, sessionId) => invoke("query", { value, sessionId }),
+	send: (request) => invoke("action", request, Date.now()),
+	query: (request) => invoke("query", request),
 	acknowledge: (id) => ipcRenderer.send("gui:ack", id, Date.now()),
 	subscribe(listener) {
 		const handle = (_event: Electron.IpcRendererEvent, value: GuiFrame, traced: boolean) => {

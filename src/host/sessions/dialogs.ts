@@ -17,7 +17,7 @@ const approvalLabels: Record<ApprovalChoice, string> = {
 interface PendingDialog<T extends DialogContent = DialogContent> {
 	dialog: SessionDialog<T>;
 	reveal?: () => ShellApprovalDetails;
-	startReview?: () => void;
+	retry: (() => void) | undefined;
 	timing: DialogTiming;
 	close(): void;
 	finish(value?: string, owner?: DialogOwner): void;
@@ -44,15 +44,15 @@ export class SessionDialogs {
 			const details = (reveal: boolean): ShellApprovalDetails => ({
 				shell: request.tool, cwd: approvalText(request.cwd), command: approvalText(request.detail.command),
 				environment: approvalEnvironment(request.detail.environment, reveal),
-				items: decision.items.map(({ unit, reason }) => ({
-					action: unit.action, kind: unit.target.kind, target: approvalTarget(request, unit, reveal), reason: approvalItemReason({ unit, reason }),
+				items: decision.items.map(item => ({
+					action: item.unit.action, kind: item.unit.target.kind, target: approvalTarget(request, item.unit, reveal), reason: approvalItemReason(item),
 				})),
 			});
 			content = { ...initial, kind: "shellApproval", title: request.tool === "bash" ? "执行 Bash 命令" : "执行 PowerShell 命令", approval: details(false) };
 			if (content.approval.environment.some((entry) => entry.kind === "hidden")) reveal = () => details(true);
 		} else {
 			content = { ...initial, kind: "toolApproval", title: { write: "写入文件", edit: "修改文件", webfetch: "访问网络地址" }[request.tool],
-				approval: targetApprovalDetails(request), reason: approvalText(decision.reason) };
+				approval: targetApprovalDetails(request), reason: approvalItemReason(decision.items[0]) };
 		}
 		return new Promise(resolve => {
 			const pending = this.open(content, opts, (value, dialog, owner) => {
@@ -64,11 +64,12 @@ export class SessionDialogs {
 			}, reveal);
 			if (!pending) return;
 			if (!review) return this.publish();
-			pending.startReview = () => pending.timing.startReview(review, state => {
+			const startReview = () => pending.timing.startReview(review, state => {
+				pending.retry = state.kind === "unavailable" && state.retryable ? startReview : undefined;
 				pending.dialog = { ...pending.dialog, deadline: pending.timing.deadline, stage: { kind: "choose", review: state } };
 				this.publish();
 			}, opinion => { resolve(answerForReview(opinion)); pending.close(); });
-			pending.startReview();
+			startReview();
 		});
 	}
 
@@ -87,7 +88,7 @@ export class SessionDialogs {
 		return details();
 	}
 
-	ask(content: Exclude<DialogContent, ApprovalContent>, opts?: DialogOptions): Promise<string | undefined> {
+	ask(content: Exclude<DialogContent, ApprovalContent>, opts: DialogOptions): Promise<string | undefined> {
 		return new Promise(resolve => {
 			if (this.open(content, opts, resolve)) this.publish();
 		});
@@ -97,18 +98,18 @@ export class SessionDialogs {
 		this.emit({ type: "dialogs", value: this.list() });
 	}
 
-	private open<T extends DialogContent>(content: T, opts: DialogOptions | undefined,
+	private open<T extends DialogContent>(content: T, { signal, timeout }: DialogOptions,
 		answer: (value: string | undefined, dialog: SessionDialog<T>, owner?: DialogOwner) => void, reveal?: () => ShellApprovalDetails) {
 		const id = randomUUID();
 		const dialog = { ...content, id, deadline: null };
-		if (opts?.signal?.aborted) return answer(undefined, dialog);
+		if (signal?.aborted) return answer(undefined, dialog);
 		const abort = () => pending.finish();
-		const timing = new DialogTiming(opts?.timeout, abort);
+		const timing = new DialogTiming(timeout, abort);
 		const pending: PendingDialog<T> = {
-			dialog: { ...dialog, deadline: timing.deadline }, timing, ...(reveal && { reveal }),
+			dialog: { ...dialog, deadline: timing.deadline }, timing, retry: undefined, ...(reveal && { reveal }),
 			close: () => {
 				timing.stop();
-				opts?.signal?.removeEventListener("abort", abort);
+				signal?.removeEventListener("abort", abort);
 				this.pending.delete(id);
 				this.publish();
 			},
@@ -118,7 +119,7 @@ export class SessionDialogs {
 			},
 		};
 		this.pending.set(id, pending);
-		opts?.signal?.addEventListener("abort", abort, { once: true });
+		signal?.addEventListener("abort", abort, { once: true });
 		return pending;
 	}
 
@@ -131,7 +132,7 @@ export class SessionDialogs {
 		const stage = "stage" in dialog ? dialog.stage : undefined;
 		if (token !== (stage?.kind === "instruction" ? stage.token : undefined)) throw new Error("对话框阶段已变更，请刷新当前状态。");
 		if (value !== null && stage?.kind !== "instruction" && "options" in dialog) {
-			if (value === RETRY_APPROVAL_REVIEW && stage?.kind === "choose" && stage.review?.kind === "unavailable" && stage.review.retryable) return pending.startReview?.();
+			if (value === RETRY_APPROVAL_REVIEW && pending.retry) return pending.retry();
 			if (!dialog.options.some((option) => option.value === value)) throw new Error("无效选项。");
 			if ("stage" in dialog && value === DENY_WITH_INSTRUCTION) {
 				pending.timing.waitForUser();
@@ -154,7 +155,7 @@ export class SessionDialogs {
 		this.resourceNotice = warnings.length ? this.notify(warnings.join("\n\n"), "warning") : undefined;
 	}
 
-	notify(text: string, type: SessionNotice["type"] = "info") {
+	notify(text: string, type: SessionNotice["type"]) {
 		const id = randomUUID();
 		this.notices.push({ id, type, text, anchor: this.tail() });
 		if (this.notices.length > 100) this.notices.shift();
@@ -172,7 +173,7 @@ export class SessionDialogs {
 	context(): SessionUI {
 		return {
 			select: (title, options, opts) => this.ask({ kind: "select", title, options: options.map((value) => ({ label: value, value })) }, opts),
-			input: (title, placeholder, opts) => this.ask({ kind: "input", title, placeholder: placeholder ?? "", initial: opts?.initial ?? "" }, opts),
+			input: (title, placeholder, opts) => this.ask({ kind: "input", title, placeholder }, opts),
 			notify: (message, type) => this.notify(message, type),
 		};
 	}

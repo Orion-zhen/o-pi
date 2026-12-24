@@ -2,11 +2,12 @@ import path from "node:path";
 import { decodeFileText, detectFileMedia, FILE_HEADER_SIZE } from "../../harness/platform/media/file-content.ts";
 import type { PreviewSource } from "../../harness/workspace/filesystem/contracts/native.ts";
 import { isNativeError } from "../../harness/workspace/filesystem/kernel/native-error.ts";
-import type { WorkspacePreview, WorkspaceEntry, WorkspaceGit } from "../../protocol/workspace.ts";
+import type { Preview, WorkspaceEntry, WorkspaceGit } from "../../protocol/workspace.ts";
 import type { Worktree } from "../../harness/workspace/worktree.ts";
-import { gitOutput } from "./workspace-git.ts";
+import { gitOutput, gitOutputIfRepository } from "./workspace-git.ts";
 import { openVersionedPreview, RESOURCE_BLOCK, type FileResource } from "./file-resource.ts";
 
+type WorkspacePreview = Preview<{ version: string }>;
 const MAX_PREVIEW = 512 * 1024;
 
 export async function listWorkspaceFiles(cwd: Worktree, name: string): Promise<WorkspaceEntry[]> {
@@ -15,13 +16,12 @@ export async function listWorkspaceFiles(cwd: Worktree, name: string): Promise<W
 	return entries.filter((entry) => entry.name !== ".git").map((entry): WorkspaceEntry => ({
 		path: path.posix.join(name, entry.name), name: entry.name,
 		kind: entry.kind === "directory" || entry.kind === "symlink" ? entry.kind : "file",
-	})).sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name));
+	}));
 }
 
 export async function workspacePaths(tree: Worktree, signal: AbortSignal) {
-	const result = await tree.worktreeGit(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."], signal);
-	if (result.code === 0) return [...new Set(result.output.split("\0").filter(Boolean))];
-	if (result.code !== 128 || !result.output.includes("not a git repository")) throw new Error(result.output.trim());
+	const output = await gitOutputIfRepository(tree, ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."], signal);
+	if (output !== null) return [...new Set(output.split("\0").filter(Boolean))];
 	const paths: string[] = [];
 	const directories = [""];
 	for (const directory of directories) {
@@ -78,25 +78,26 @@ async function previewContent(handle: PreviewSource | null, signal: AbortSignal)
 
 export async function previewWorkspaceFile(cwd: Worktree, name: string, signal: AbortSignal, gitStatus: () => Promise<WorkspaceGit | null>): Promise<WorkspacePreview> {
 	const absolute = cwd.paths.isAbsolute(name);
-	const file = await cwd.openPreview(name, signal).catch((error: unknown) => {
-		if (absolute || !isNativeError(error, "not-found")) throw error;
-		return { missing: error, external: false };
-	});
 	let diffError: string | undefined;
 	const gitFailed = (error: unknown) => {
 		signal.throwIfAborted();
 		diffError = error instanceof Error ? error.message : String(error);
 		return null;
 	};
-	const [content, git] = await Promise.all([
-		"missing" in file ? { kind: "deleted" } as const : previewContent(file.source, signal),
-		absolute || file.external ? null : gitStatus().catch(gitFailed),
-	]);
-	const change = git?.changes.find(item => item.path === name);
-	if ("missing" in file) {
-		if (change?.status !== "D") throw file.missing;
-		await cwd.checkDeletedPath(name, signal);
-	}
+	const readChange = async () => (await gitStatus().catch(gitFailed))?.changes.find(item => item.path === name);
+	const [content, change] = await cwd.openPreview(name, signal).then(
+		({ source, external }) => Promise.all([
+			previewContent(source, signal),
+			absolute || external ? undefined : readChange(),
+		]),
+		async (error: unknown) => {
+			if (absolute || !isNativeError(error, "not-found")) throw error;
+			const change = await readChange();
+			if (change?.status !== "D") throw error;
+			await cwd.checkDeletedPath(name, signal);
+			return [{ kind: "deleted" }, change] as const;
+		},
+	);
 
 	const diffs: WorkspacePreview["diffs"] = [];
 	if (change?.status === "?" && content.kind === "text") {

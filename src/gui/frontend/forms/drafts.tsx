@@ -8,7 +8,7 @@ type RegisteredDraft = {
 	title: string;
 	blocked: boolean;
 	categories: readonly string[];
-	state: DraftPlan["state"];
+	dirty: boolean;
 	latest: RefObject<DraftState | null>;
 };
 type SetDraft = (id: string, draft: RegisteredDraft | null) => void;
@@ -31,7 +31,7 @@ export function useSettingsDraft(id: string, draft: DraftState) {
 		latest.current = draft;
 		const { title, categories, plan, blocked } = draft;
 		if (previous?.title === title && previous.blocked === blocked && previous.plan.state === plan.state && equalConfigValues(previous.categories, categories)) return;
-		setDraft(id, { title, blocked, state: plan.state, categories: categories ?? [category], latest });
+		setDraft(id, { title, blocked: blocked || plan.state === "invalid", dirty: plan.state !== "clean", categories: categories ?? [category], latest });
 	});
 	useLayoutEffect(() => () => {
 		latest.current = null;
@@ -41,7 +41,9 @@ export function useSettingsDraft(id: string, draft: DraftState) {
 }
 
 export function useSettingsCoordinator() {
-	const [drafts, setDrafts] = useState(new Map<string, RegisteredDraft>());
+	// 按挂载顺序保存，不按编辑顺序。未修改的表单也要占位。
+	const drafts = useRef(new Map<string, RegisteredDraft>());
+	const [summary, setSummary] = useState(() => ({ dirtyPages: new Set<string>(), blocked: false }));
 	const operation = useOperation(async (writes: RegisteredDraft[]) => {
 		const failures: string[] = [];
 		// 排队期间可能断连或切换会话，轮到该文件时再检查草稿是否可提交。
@@ -55,25 +57,34 @@ export function useSettingsCoordinator() {
 		return failures;
 	});
 	const setDraft = useCallback<SetDraft>((id, draft) => {
-		setDrafts((previous) => {
-			const next = new Map(previous);
-			if (draft === null) next.delete(id);
-			else next.set(id, draft);
-			return next;
-		});
+		const previous = drafts.current.get(id);
+		if (draft) drafts.current.set(id, draft);
+		else drafts.current.delete(id);
+		if (!previous?.dirty && !draft?.dirty) return;
+
+		const dirtyPages = new Set<string>();
+		let blocked = false;
+		for (const item of drafts.current.values()) {
+			if (!item.dirty) continue;
+			blocked ||= item.blocked;
+			for (const page of item.categories) dirtyPages.add(page);
+		}
+		setSummary(last => last.blocked === blocked && last.dirtyPages.size === dirtyPages.size && last.dirtyPages.isSubsetOf(dirtyPages)
+			? last : { dirtyPages, blocked });
 	}, []);
-	const dirty = [...drafts.values()].filter((draft) => draft.state !== "clean");
-	const dirtyPages = new Set(dirty.flatMap((draft) => draft.categories));
+	const dirtyDrafts = () => [...drafts.current.values()].filter(draft => draft.dirty);
+	const { dirtyPages } = summary;
+	const dirty = dirtyPages.size > 0;
 	const saving = operation.pending;
-	const blocked = dirty.length === 0 || dirty.some((draft) => draft.blocked || draft.state === "invalid");
+	const blocked = !dirty || summary.blocked;
 	function save() {
-		if (!blocked) void operation.run(dirty);
+		if (!blocked) void operation.run(dirtyDrafts());
 	}
 	const discard = () => operation.reset(() => {
-		for (const draft of dirty) draft.latest.current?.discard();
+		for (const draft of dirtyDrafts()) draft.latest.current?.discard();
 	});
 	const result = operation.state;
 	const error = result.state === "succeeded" && result.value.length ? `未保存：${result.value.join("、")}` : operation.error;
 	const status = result.state === "succeeded" && !result.value.length ? "已保存" : "";
-	return { setDraft, saving, dirty: dirty.length > 0 || saving, dirtyPages, blocked, status, error, save, discard };
+	return { setDraft, saving, dirty: dirty || saving, dirtyPages, blocked, status, error, save, discard };
 }
