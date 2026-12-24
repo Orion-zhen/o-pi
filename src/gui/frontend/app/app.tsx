@@ -33,6 +33,7 @@ import { SessionHeading } from "@/features/sessions/session-heading.tsx";
 import { locationProtocol } from "../../../harness/workspace/remote/connections/target.ts";
 import { navigateRegion } from "./region-navigation.ts";
 import { useGui } from "./use-gui.ts";
+import { useSidebarSwipe } from "./use-sidebar-swipe.ts";
 import { useAndroid } from "./use-android.ts";
 import { useStartupMotion } from "./welcome/use-startup-motion.ts";
 import { StartupEntranceContext, type StartupRegion } from "@/ui/motion/startup-entrance.tsx";
@@ -57,6 +58,8 @@ export function App() {
 	const snapshot = ready?.snapshot;
 	const offline = content.state === "offline" ? content.snapshot : null;
 	const dialog = session?.dialogs[0];
+	const canInspect = navigation.canSubmit || !!offline;
+	const swipe = useSidebarSwipe(columns === "single", setDrawer, canInspect || overlay ? inspector.setOpen : undefined);
 	useAndroid(gui, close);
 	const panelContent = useRef<HTMLDivElement>(null);
 	const main = useRef<HTMLElement>(null);
@@ -79,8 +82,8 @@ export function App() {
 	return (
 		<NotificationErrorContext value={gui.notifications.reportError}><TooltipProvider>
 			<ImagePreviewProvider sessionId={session?.target.id ?? null} fallbackFocus={main}><StartupEntranceContext value={entrances}>
-			<Sheet open={drawer} onOpenChange={setDrawer}>
-				<div className="app" onKeyDown={navigateRegion} data-columns={columns} ref={measure} style={navigation.layout.style}>
+			<Sheet open={drawer} drag={swipe.left} onOpenChange={setDrawer}>
+				<div className="app" {...swipe.handlers} onKeyDown={navigateRegion} data-columns={columns} ref={measure} style={navigation.layout.style}>
 					{columns && <RegionBoundary scope="sidebar"><Sidebar
 						{...navigation}
 						collapsed={collapsed}
@@ -89,7 +92,7 @@ export function App() {
 					{columns && columns !== "single" && !collapsed && <ResizeHandle label="调整左侧栏宽度" className="sidebar-resize" inert={overlay}
 						value={navigation.layout.values.left} change={(value, persist) => navigation.layout.set("left", value, persist)}
 						measure={handle => measurePane(handle, "left")} />}
-					<AnimatePresence>{overlay && <Fade className="inspector-shade" aria-hidden onClick={inspector.dismissOverlay} />}</AnimatePresence>
+					<AnimatePresence>{overlay && columns === "split" && <Fade className="inspector-shade" aria-hidden onClick={inspector.dismissOverlay} />}</AnimatePresence>
 					<motion.div className="chat-workspace" layout="position" layoutDependency={columns} transition={settle}>
 					<main className="main-panel" data-focus-region ref={main} tabIndex={-1} {...startup.interaction} inert={overlay} aria-hidden={overlay}>
 						<RegionBoundary scope="toolbar"><header className="topbar" data-focus-fallback>
@@ -112,7 +115,7 @@ export function App() {
 								<ToolbarIconButton
 									className="inspector-toggle" label={sessionPanelOpen ? "收起会话信息" : "展开会话信息"}
 									aria-expanded={sessionPanelOpen}
-									disabled={!navigation.canSubmit && !offline}
+									disabled={!canInspect}
 									onClick={() => {
 										inspector.setOpen(!sessionPanelOpen);
 										if (sessionPanelOpen) restoreFocus();
@@ -161,7 +164,7 @@ export function App() {
 					{docked && sessionPanelOpen && <ResizeHandle label="调整右侧栏宽度" className="info-resize"
 						value={navigation.layout.values.right} change={(value, persist) => navigation.layout.set("right", value, persist)}
 						measure={handle => measurePane(handle, "right")} />}
-					{columns && <Inspector inspector={inspector} docked={docked}>
+					{columns && <Inspector inspector={inspector} docked={docked} drag={swipe.right}>
 						{session && <RegionBoundary scope="session-sidebar" key={sessionId}><SessionInspector session={session} inspector={inspector} workspace={navigation} locate={locate} /></RegionBoundary>}
 					</Inspector>}
 					</motion.div>

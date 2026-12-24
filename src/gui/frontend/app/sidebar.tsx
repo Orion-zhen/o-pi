@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import { Plus } from "lucide-react";
 import { PanelLeftClose, PanelLeftOpen } from "lucide";
 import { MorphIcon } from "morphicons/react";
@@ -9,7 +9,7 @@ import { SidebarWorkbench } from "./sidebar-workbench.tsx";
 import { useSessionHistory } from "@/features/sessions/session-history.tsx";
 import { useFilePane } from "@/features/workspace/use-workbench.ts";
 import { SidebarTools } from "./sidebar-tools.tsx";
-import { useSectionEntrance } from "@/ui/motion/startup-entrance.tsx";
+import { StartupEntranceContext, type StartupRegion, useSectionEntrance } from "@/ui/motion/startup-entrance.tsx";
 import { IconButton } from "@/ui/icon-button.tsx";
 import { Button } from "@/ui/button.tsx";
 import { WorkspacePicker } from "@/features/workspace/workspace-picker.tsx";
@@ -20,6 +20,7 @@ export const Sidebar = memo(function Sidebar({ collapsed, toggle, close, drawer,
 	collapsed: boolean; toggle: () => void; close: () => void; drawer: boolean; inert: boolean;
 }) {
 	const { animation, interaction } = useSectionEntrance("left");
+	const listEntrances = useMemo(() => new Set<StartupRegion>(), [gui.cwd]);
 	const history = useSessionHistory(gui);
 	const files = useFilePane(gui.cwd);
 	const compact = !drawer && collapsed;
@@ -39,7 +40,9 @@ export const Sidebar = memo(function Sidebar({ collapsed, toggle, close, drawer,
 			<div className="sidebar-expanded" inert={compact} aria-hidden={compact}>
 				<div className="sidebar-workbench">
 					{!drawer && <div className="workbench-workspace"><WorkspacePicker gui={gui} close={close} /></div>}
-					<SidebarWorkbench key={gui.cwd} gui={gui} close={close} history={history} files={files} />
+					<StartupEntranceContext value={listEntrances}>
+						<SidebarWorkbench key={gui.cwd} gui={gui} close={close} history={history} files={files} />
+					</StartupEntranceContext>
 				</div>
 				{footer(false)}
 			</div>

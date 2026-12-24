@@ -34,7 +34,8 @@
 .app[data-columns="wide"] .sidebar { --maximum: min(42cqi, 100cqi - 48em); }
 .inspector-shade { grid-area: 1 / 1 / -1 / -1; z-index: 20; background: var(--overlay); }
 .chat-workspace > .session-sidebar { grid-area: 1 / 1 / -1 / -1; justify-self: end; inline-size: 100%; z-index: 21; }
-.app[data-columns="single"] .inspector-shade { background: var(--background); }
+.app[data-columns="single"] :is(.transcript, .session-sidebar), .mobile-sidebar { touch-action: pan-y pinch-zoom; }
+.app[data-columns="single"] .session-sidebar { background: linear-gradient(var(--inspector), var(--inspector)), var(--background); }
 .app[data-columns="split"] .session-sidebar { inline-size: min(100%, max(28em, 65%)); box-shadow: var(--shadow-dialog); }
 .app[data-columns="wide"] .session-sidebar {
 	--preferred: 32cqi;
