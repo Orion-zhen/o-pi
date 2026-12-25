@@ -1,6 +1,6 @@
 # 构建与资源
 
-构建入口为 `scripts/build.mjs`，需要 Bun >= 1.4.0。仓库不提交锁文件。opi 采用滚动更新，GUI 在构建时记录 Git Commit ID、构建时间和直接运行依赖的实际安装版本。桌面包使用 UTC 构建日期填写 electron-builder 要求的版本字段。安装与升级步骤见[使用指南](../../guides/getting-started.md)。
+本机构建和[容器构建](#容器构建)共用 `scripts/build.mjs`。本机构建需要 Bun >= 1.4.0。仓库不提交锁文件。opi 采用滚动更新，GUI 在构建时记录构建时间、直接运行依赖的实际安装版本和可用的 Git 提交 ID。桌面包使用 UTC 构建日期填写 electron-builder 要求的版本字段。安装与升级步骤见[使用指南](../../guides/getting-started.md)。
 
 ## 目标
 
@@ -25,7 +25,28 @@ Web 和 Desktop 共用前端和离线阅读器。`bun scripts/build.mjs gui web`
 
 前端源码映射单独保存到 `dist/gui-maps/`，指定平台时保存到 `dist/<平台>/gui-maps/`，不随应用分发。下次构建同一输出目录的前端时会替换映射。需要保留排错信息时，请将映射与对应的程序一起归档。
 
-Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scripts/build/desktop.mjs` 打包。构建使用 PATH 中的 Bun，制作分发产物时建议使用官方 Bun。
+Web、TUI 和远程 worker 由 `scripts/build/bun.mjs` 编译，Desktop 由 `scripts/build/desktop.mjs` 打包。
+
+## 容器构建
+
+用 Podman 或 Docker BuildKit 构建 Web、TUI 和远程 worker 的单文件程序。[Dockerfile](../../../Dockerfile) 使用官方 Bun 镜像，独立安装依赖，不使用本机的 Bun、`node_modules` 或 `bun.lock`。如果本机 Bun 依赖的 glibc 比目标系统新，可用容器构建，避免把本机 Bun 的版本要求带到目标系统。
+
+在仓库根目录执行以下命令。使用 Docker 时将 `podman` 换成 `docker`。
+
+| 应用 | 构建命令 | 导出的程序 |
+| --- | --- | --- |
+| Web | `podman build --build-arg APP=web -o type=local,dest=dist .` | `dist/linux-x64/web/opi-web` |
+| TUI | `podman build --build-arg APP=tui -o type=local,dest=dist .` | `dist/linux-x64/tui/opi` |
+| 远程 worker | `podman build -o type=local,dest=dist .` | `dist/linux-x64/remote-worker/opi-remote-worker` |
+
+`APP` 默认为 `remote-worker`，`TARGET` 默认为 `linux-x64`。用 `--build-arg TARGET=<平台>` 选择[目标平台](#交叉编译)，产物导出到 `dist/<平台>/<应用>/`。例如：
+
+```bash
+podman build --build-arg APP=tui --build-arg TARGET=linux-arm64 -o type=local,dest=dist .
+podman build --build-arg APP=remote-worker --build-arg TARGET=windows-x64 -o type=local,dest=dist .
+```
+
+仅修改源码时可复用依赖层。要同时更新基础镜像和依赖，在 `podman build` 后加 `--pull=always --no-cache`，或在 `docker build` 后加 `--pull --no-cache`。构建上下文不含 `.git`，Web 产物不记录提交 ID。
 
 ## 使用系统运行时
 

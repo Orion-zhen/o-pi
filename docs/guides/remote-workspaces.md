@@ -4,6 +4,8 @@
 
 两种连接都要求目标系统能从非交互会话的 `PATH` 启动 `opi-remote-worker`。按目标平台安装 worker 和项目所需的工具。更新 opi 时，从同一份源码重新构建并替换 worker，再打开工作区。opi 不会自动上传或更新 worker，也不协商协议版本。
 
+下文用本机 Bun 构建单文件 worker，也可改用[容器构建](../reference/development/build.md#容器构建)。指定相同目标平台时，两种方式的产物路径和安装步骤相同。远端无需安装 Node.js 或 Bun。
+
 ## SSH
 
 Linux、macOS 和原生 Windows 宿主都使用系统 OpenSSH 客户端。在宿主的 `~/.ssh/config` 中为远端主机和登录用户设置固定别名：
@@ -28,7 +30,7 @@ ssh devbox 'chmod 755 ~/.local/bin/opi-remote-worker.new && mv ~/.local/bin/opi-
 ssh -o BatchMode=yes devbox 'command -v opi-remote-worker && command -v bash'
 ```
 
-单文件程序无需 Node.js 或 Bun。其他平台请替换[构建目标](../reference/development/build.md#交叉编译)和产物路径。Windows 将 `opi-remote-worker.exe` 放入登录用户的 `PATH`。不指定 `--target` 时构建宿主平台，产物在 `dist/remote-worker/`。
+其他平台请替换[构建目标](../reference/development/build.md#交叉编译)和产物路径。Windows 将 `opi-remote-worker.exe` 放入登录用户的 `PATH`。本机构建不指定 `--target` 时使用宿主平台，产物在 `dist/remote-worker/`。
 
 如果远端已有 Node 或 Bun，也可安装[不含运行时的归档](../reference/development/build.md#使用系统运行时)。远端需要能解压 zstd 的 tar。更新前先关闭使用旧 worker 的工作区：
 

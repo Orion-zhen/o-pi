@@ -1,0 +1,12 @@
+*
+!LICENSE
+!README.md
+!package.json
+!tsconfig.json
+!vite.gui.config.ts
+!assets
+!configs
+!docs
+!scripts
+!src
+!types

@@ -6,7 +6,7 @@ Web、Desktop 和 TUI 共用的编码代理。opi 管理会话、上下文与工
 
 ## 快速开始
 
-构建需要 Bun >= 1.4.0。
+本机构建需要 Bun >= 1.4.0。Web、TUI 和远程 worker 也可以用 [Podman 或 Docker 构建](docs/guides/getting-started.md#容器构建)，无需在本机安装 Bun。
 
 ```bash
 git clone https://github.com/Orion-zhen/o-pi.git
@@ -16,7 +16,7 @@ bun run build:web
 ./dist/web/opi-web --host 127.0.0.1
 ```
 
-| 应用 | 构建命令 | 产物 |
+| 应用 | 本机构建命令 | 默认产物 |
 | --- | --- | --- |
 | Web | `bun run build:web` | `dist/web/opi-web`，Windows 为 `opi-web.exe` |
 | Desktop | `bun run build:desktop` | `dist/desktop/release/` 下的平台安装包 |

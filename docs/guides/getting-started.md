@@ -2,15 +2,31 @@
 
 ## 准备
 
-构建需要 Git 和 Bun >= 1.4.0。Desktop 首次构建或运行时可能下载 Electron。无需安装 Pi 或设置其安装路径。
+先获取源码，以下命令都在仓库根目录执行：
 
 ```bash
 git clone https://github.com/Orion-zhen/o-pi.git
 cd o-pi
-bun install --no-save
 ```
 
-仓库可放在任意目录。运行时按功能使用 Bash、Git 和语言服务器等外部程序。
+无需安装 Pi。运行时按功能使用 Bash、Git 和语言服务器等外部程序。
+
+### 本机构建
+
+安装 Bun >= 1.4.0，执行 `bun install --no-save`，再按下文的应用说明构建。Desktop 首次构建或运行时可能下载 Electron。
+
+### 容器构建
+
+Web、TUI 和远程 worker 可以用 Podman 或 Docker BuildKit 构建，无需在本机安装 Bun 或项目依赖。容器只用于构建，导出的程序直接在目标系统上运行。
+
+例如，在 Linux x64 glibc 系统上构建并启动 Web：
+
+```bash
+podman build --build-arg APP=web -o type=local,dest=dist .
+./dist/linux-x64/web/opi-web --cwd /path/to/project --host 127.0.0.1
+```
+
+使用 Docker 时将 `podman` 换成 `docker`。用 `APP` 选择应用，用 `TARGET` 指定运行平台。下文的构建命令和路径以本机构建为例，容器构建的命令和产物路径见[构建与资源](../reference/development/build.md#容器构建)。
 
 ## Web
 
@@ -127,7 +143,7 @@ bun run dev:web
 
 ## 升级
 
-更新源码后重新安装依赖并构建需要的应用：
+容器构建请在 `git pull` 后[刷新镜像和依赖](../reference/development/build.md#容器构建)。本机构建按以下步骤更新：
 
 ```bash
 git pull
