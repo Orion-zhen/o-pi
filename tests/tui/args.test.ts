@@ -9,10 +9,16 @@ it("默认打开当前目录，--cwd 仍接受本机路径和远程地址", () =
 	expect(parseTuiArgs(["--cwd", "ssh://devbox:repo/app"]).cwd).toBe("ssh://devbox:repo/app");
 });
 
-it("通过 --ssh 打开远端主目录或指定路径", () => {
+it("通过 --ssh 打开远端默认目录或指定路径", () => {
 	expect(parseTuiArgs(["--ssh", "devbox"]).cwd).toBe("ssh://devbox");
 	const { cwd } = parseTuiArgs(["--ssh", "winbox:C:/My Projects/app"]);
 	expect(remoteLocation(cwd)).toEqual({ protocol: "ssh", authority: "winbox", path: "C:/My Projects/app" });
+});
+
+it("通过 --container 打开容器默认目录或指定路径", () => {
+	expect(parseTuiArgs(["--container", "docker@dev"]).cwd).toBe("container://docker@dev");
+	const { cwd } = parseTuiArgs(["--container", "nerdctl@dev:/srv/项目 A"]);
+	expect(remoteLocation(cwd)).toEqual({ protocol: "container", authority: "nerdctl@dev", path: "/srv/项目 A" });
 });
 
 function runCli(...args: string[]) {
@@ -35,8 +41,8 @@ it("只在 Windows 上提供 --wsl 选项", () => {
 	}
 });
 
-const conflicts = [["--ssh", "--cwd"]];
-if (process.platform === "win32") conflicts.push(["--ssh", "--wsl"], ["--wsl", "--cwd"]);
+const conflicts = [["--ssh", "--cwd"], ["--container", "--ssh"], ["--container", "--cwd"]];
+if (process.platform === "win32") conflicts.push(["--ssh", "--wsl"], ["--wsl", "--cwd"], ["--container", "--wsl"]);
 it.each(conflicts)("拒绝同时指定 %s 和 %s", (first, second) => {
 	const result = runCli(first, "devbox", second, "Ubuntu");
 	expect(result.status).toBe(1);

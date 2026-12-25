@@ -2,13 +2,13 @@
 	--workspace-width-limit: min(var(--radix-popover-content-available-width), max(36em, calc(var(--radix-popover-content-available-width) * 2 / 3)));
 	--surface: var(--soft-base); --popover: var(--soft-popover);
 	box-shadow: var(--soft-highlight), var(--shadow-floating);
-	inline-size: max-content; max-inline-size: var(--workspace-width-limit); border: 0;
+	inline-size: max-content; max-inline-size: var(--workspace-width-limit); border: 1px solid var(--surface-edge);
+	overscroll-behavior: contain;
 }
 .workspace-options-content {
 	display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: var(--space-3);
-	padding: var(--space-3); border: thin solid var(--surface-edge); border-radius: var(--radius-lg);
-	inline-size: max-content; min-inline-size: min(19rem, var(--workspace-width-limit)); max-inline-size: var(--workspace-width-limit);
-	max-block-size: var(--radix-popover-content-available-height); overflow: hidden auto; overscroll-behavior: contain;
+	padding: var(--space-3);
+	inline-size: max-content; min-inline-size: calc(min(19rem, var(--workspace-width-limit)) - 2px); max-inline-size: calc(var(--workspace-width-limit) - 2px);
 }
 .workspace-select .crossfade-content { display: block; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (height < 36em) {

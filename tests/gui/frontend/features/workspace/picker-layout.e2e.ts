@@ -32,6 +32,7 @@ test("远程工作区按来源显示连续路径，面板自适应宽度且窄�
 		{ protocol: "ssh", authority: "devbox", path: "/opt/o-pi" },
 		{ protocol: "ssh", authority: "devbox", path: `${parent}/o-pi` },
 		{ protocol: "ssh", authority: "buildbox", path: "C:\\repos\\o-pi" },
+		{ protocol: "container", authority: "podman@dev", path: "/app" },
 	];
 	if (process.platform === "win32") targets.push({ protocol: "wsl", authority: "devbox", path: "/opt/o-pi" });
 	await Promise.all(targets.map(target => storeRemoteHistory(agentDir, target)));
@@ -40,7 +41,7 @@ test("远程工作区按来源显示连续路径，面板自适应宽度且窄�
 	await page.getByRole("radio", { name: "远程", exact: true }).click();
 	const list = page.getByRole("listbox", { name: "工作区列表" });
 	for (const target of targets) {
-		const protocol = target.protocol.toUpperCase();
+		const protocol = target.protocol === "container" ? "容器" : target.protocol.toUpperCase();
 		const group = list.getByRole("group", { name: `${protocol} ${target.authority}`, exact: true });
 		await expect(group.getByText(target.authority, { exact: true })).toBeVisible();
 		await expect(group.getByText(protocol, { exact: true })).toHaveCount(1);

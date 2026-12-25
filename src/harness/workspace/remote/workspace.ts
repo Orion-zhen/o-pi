@@ -2,7 +2,7 @@ import type { PreviewSource } from "../filesystem/contracts/native.ts";
 import { checkDeletedWorkspacePath, resolveWorkspacePath } from "../filesystem/kernel/workspace-path.ts";
 import type { GitRevision } from "../../observability/telemetry/types.ts";
 import { isRecord } from "../../platform/record.ts";
-import type { RemoteTarget } from "./connections/target.ts";
+import { formatRemoteLocation, type RemoteTarget } from "./connections/target.ts";
 import { RemoteFileSystem } from "./client/filesystem.ts";
 import { readRemoteAbsolutePath } from "./client/path.ts";
 import { openWorkerSession } from "./client/session.ts";
@@ -11,6 +11,7 @@ import { remoteProjectResources } from "./client/project-resources.ts";
 const launchers = {
 	ssh: () => import("./connections/ssh/launch.ts"),
 	wsl: () => import("./connections/wsl/launch.ts"),
+	container: () => import("./connections/container/launch.ts"),
 };
 
 export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSignal) {
@@ -18,14 +19,16 @@ export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSi
 	signal?.throwIfAborted();
 	const worker = launcher.launch(target.authority);
 	const { info, session } = await openWorkerSession(worker, target.path, signal);
+	const resolved = { ...target, path: info.root };
 	const native = new RemoteFileSystem(session, info.paths);
 	const realpathExisting = (target: string, signal?: AbortSignal) => native.realpath(target, signal && { signal });
 	return {
 		...info,
-		target: { ...target, path: info.root },
+		target: resolved,
 		label: `${worker.label} ${target.authority}`,
-		agentEnvironment: launcher.agentEnvironment,
-		skillSourceId: launcher.skillSourceId(target.authority, info.root),
+		agentEnvironment: worker.env,
+		// 已保存的 SSH 技能来源使用 alias:path，续聊时必须匹配同一标识。
+		skillSourceId: target.protocol === "ssh" ? `${target.authority}:${info.root}` : formatRemoteLocation(resolved),
 		native, worker: session,
 		workspacePath: (name: string) => resolveWorkspacePath(info.root, name, info.paths, realpathExisting),
 		checkDeletedPath: (name: string, signal: AbortSignal) => checkDeletedWorkspacePath(info.root, name, info.paths, target => realpathExisting(target, signal)),

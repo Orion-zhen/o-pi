@@ -33,9 +33,10 @@ describe("磁盘变更自动推送历史目录", () => {
 		await expect.poll(title).toBe("(no messages)");
 	});
 
-	it.each(availableRemoteProtocols(process.platform).map(p => p.name))("离线发现 %s 历史，改名和移除目录不要求能连接工作区", async protocol => {
-		const location = `${protocol}://offline.invalid/srv/app`;
-		const dir = await prepareRemoteSessionDir(agentDir, { protocol, authority: "offline.invalid", path: "/srv/app" });
+	it.each(availableRemoteProtocols(process.platform))("离线发现 %s 历史，改名和移除目录不要求能连接工作区", async protocol => {
+		const authority = protocol === "container" ? "podman@offline" : "offline.invalid";
+		const location = `${protocol}://${authority}/srv/app`;
+		const dir = await prepareRemoteSessionDir(agentDir, { protocol, authority, path: "/srv/app" });
 		const file = path.join(dir, "history.jsonl");
 		await writeFile(file, JSON.stringify({ type: "session", version: 3, id: "remote-history", cwd: dir, timestamp: new Date().toISOString() }) + "\n");
 		await expect.poll(() => catalog.workspaces).toContainEqual({ path: location, exists: null });

@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Home } from "lucide-react";
 import { Check } from "lucide";
 import { MorphIcon } from "morphicons/react";
+import { connections } from "../../../../harness/workspace/remote/connections/registry.ts";
 import { remoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 import type { WorkspaceInfo } from "../../../../protocol/session-snapshot.ts";
 import { activityLabels, workspaceActivities, type SessionReadState } from "@/features/sessions/use-session-activity.ts";
@@ -22,13 +23,16 @@ export function WorkspaceOptionsList({ cwd, workspaces, activity, rootLabel, fil
 }) {
 	const android = window.opiAndroid;
 	const states = useMemo(() => workspaceActivities(activity), [activity]);
-	const options = useMemo(() => workspaces.map(workspace => ({ ...workspace, target: remoteLocation(workspace.path) })), [workspaces]);
+	const options = useMemo(() => workspaces.map(workspace => {
+		const target = remoteLocation(workspace.path);
+		return { ...workspace, target: target && { ...target, label: connections[target.protocol].label } };
+	}), [workspaces]);
 	const query = filter.toLocaleLowerCase();
 	const visible = options.filter(({ target, path }) => !!target === remote && path.toLocaleLowerCase().includes(query));
-	const groups = Map.groupBy(visible, ({ target }) => target ? `${target.protocol.toUpperCase()} ${target.authority}` : "本机");
+	const groups = Map.groupBy(visible, ({ target }) => target ? `${target.label} ${target.authority}` : "本机");
 	return <ListScroll><div role="listbox" aria-label="工作区列表" className="workspace-list" data-remote={remote}>
 		<AnimatePresence initial={false}>{[...groups].map(([key, entries]) => <Reveal key={key} role="group" aria-label={key}>
-			{entries[0]?.target && <div className="workspace-host"><bdi>{entries[0].target.authority}</bdi><span>{entries[0].target.protocol.toUpperCase()}</span></div>}
+			{entries[0]?.target && <div className="workspace-host"><bdi>{entries[0].target.authority}</bdi><span>{entries[0].target.label}</span></div>}
 			<AnimatePresence initial={false}>{entries.map(({ path, exists, home, target, inUse }) => {
 				const state = states.get(path) ?? "idle";
 				const status = activityLabels[state];

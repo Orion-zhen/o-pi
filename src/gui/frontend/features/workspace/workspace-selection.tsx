@@ -43,7 +43,7 @@ function MenuSize({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		if (content.current) return resize(content.current, (_, { width, height }) => setSize({ width, height }));
 	}, []);
-	return <motion.div initial={false} animate={size ?? { width: "auto", height: "auto" }} transition={settle}>
+	return <motion.div className="overflow-clip" initial={false} animate={size ?? { width: "auto", height: "auto" }} transition={settle}>
 		<div ref={content} className="workspace-options-content">{children}</div>
 	</motion.div>;
 }
@@ -70,7 +70,7 @@ export function WorkspaceSelection({ gui, mode, onModeChange, purpose, select, c
 	return <>
 		<Popover open={open} onOpenChange={value => onModeChange(value ? "list" : "closed")}>
 			{children(disabled)}
-			<PopoverContent className="workspace-options overflow-clip p-0" inert={!open} onCloseAutoFocus={onCloseAutoFocus}
+			<PopoverContent className="workspace-options p-0" inert={!open} onCloseAutoFocus={onCloseAutoFocus}
 				onOpenAutoFocus={event => {
 					if (purpose === "restore") { event.preventDefault(); search.current?.focus(); }
 				}}>

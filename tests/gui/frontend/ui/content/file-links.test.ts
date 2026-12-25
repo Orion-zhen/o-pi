@@ -27,7 +27,7 @@ describe("聊天文件链接", () => {
 		expect(resolve("file:///D:/tmp/test.png")).toBe("D:/tmp/test.png");
 	});
 
-	it.each(["ssh://dev/workspace", "wsl://Ubuntu/workspace"])("远程工作区 %s 只允许打开工作区内的文件", cwd => {
+	it.each(["ssh://dev/workspace", "wsl://Ubuntu/workspace", "container://docker@dev/workspace"])("远程工作区 %s 只允许打开工作区内的文件", cwd => {
 		const doc = render("[源码](/workspace/src/main.ts) [外部](/tmp/diagram.png) [上级](../secret.txt) ![图片](sandbox:/tmp/demo.png)", cwd);
 		expect([...doc.querySelectorAll("a")].map(link => link.getAttribute("href"))).toEqual(["./src/main.ts"]);
 		expect(doc.querySelector("img")).toBeNull();
@@ -55,7 +55,7 @@ describe("聊天文件链接", () => {
 
 	it("不把已有协议和非本机盘符当作路径前缀", () => {
 		const resolve = fileLinkResolver("/workspace", "/home/me");
-		for (const href of ["https:/tmp/demo.png", "javascript:/tmp/demo.png", "data:/tmp/demo.png", "D:/tmp/demo.png"]) {
+		for (const href of ["https:/tmp/demo.png", "javascript:/tmp/demo.png", "data:/tmp/demo.png", "container:/tmp/demo.png", "D:/tmp/demo.png"]) {
 			expect(resolve(href)).toBeUndefined();
 		}
 	});

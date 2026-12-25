@@ -15,7 +15,7 @@ Web、Desktop 和 TUI 通过[客户端协议](../protocol.md)访问宿主。每�
 
 1. `AppHost.start` 通过 [`withWorkspaceLocation`](../../../src/host/workspace/open.ts) 解析启动工作区。宿主先发布会话身份，让客户端能在加载期间回答[项目信任](../harness/configuration.md#项目信任)询问。
 2. 并发的 `HostSession.load()` 共用一个启动任务。宿主建立对话框和取消信号，通过[交互回调](../../../src/host/sessions/handlers.ts)接入界面，再由 `InteractiveSession.open()` 调用[运行时](../harness/README.md#会话装配)创建会话。
-3. 就绪后，[`subscribeSession`](../../../src/host/updates/subscribe.ts) 推送快照、流式正文、工具进度和统计报告。SSH 或 WSL 连接失败时，已保存的会话可从宿主文件加载[只读历史](history.md#聊天记录)，无需启动执行实例。
+3. 就绪后，[`subscribeSession`](../../../src/host/updates/subscribe.ts) 推送快照、流式正文、工具进度和统计报告。远程工作区连接失败时，已保存的会话可从宿主文件加载[只读历史](history.md#聊天记录)，无需启动执行实例。
 
 启动期间可直接响应审批、取消和清除通知。未加载或正在释放的会话不会为这些操作新建实例。`/reload` 等待嵌套调用结束，关闭旧 MCP 连接和工具，再按更新后的配置重新装配。
 

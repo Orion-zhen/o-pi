@@ -31,8 +31,8 @@ it("同名发行版和 SSH 主机的会话各自恢复", async () => {
 });
 
 it("仅 Windows 宿主提供 WSL 连接入口", () => {
-	expect(availableRemoteProtocols("win32").map(p => p.name)).toContain("wsl");
-	for (const os of ["linux", "darwin"] as const) expect(availableRemoteProtocols(os).map(p => p.name)).toEqual(["ssh"]);
+	expect(availableRemoteProtocols("win32")).toContain("wsl");
+	for (const os of ["linux", "darwin"] as const) expect(availableRemoteProtocols(os)).toEqual(["ssh", "container"]);
 });
 
 it.runIf(process.platform !== "win32")("非 Windows 宿主拒绝显式 WSL 地址", async () => {

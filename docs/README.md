@@ -8,7 +8,7 @@
 | [Android 构建与安装](reference/development/build-android.md) | 在电脑上构建 APK，用 adb 安装到手机 |
 | [配置](guides/configuration.md) | 模型、工具、模块和项目配置 |
 | [GUI](guides/gui.md) | 工作区、会话、文件、模型和设置 |
-| [远程工作区](guides/remote-workspaces.md) | 通过 SSH 或 WSL 打开项目、继续会话 |
+| [远程工作区](guides/remote-workspaces.md) | 在 SSH 主机、WSL 发行版或容器中打开项目、继续会话 |
 | [浏览器远程访问](guides/remote-access.md) | 通过 SSH 隧道或 HTTPS 访问 Web 服务 |
 | [故障排查](guides/troubleshooting.md) | 配置错误、模型、LSP、界面与日志 |
 

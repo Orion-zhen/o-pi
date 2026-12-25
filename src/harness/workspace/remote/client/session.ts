@@ -4,6 +4,7 @@ import type { RecordRequest, Request, RequestFrame, SessionRequest } from "../pr
 
 export interface WorkerProcess {
 	child: ChildProcessWithoutNullStreams;
+	env: NodeJS.ProcessEnv;
 	label: string;
 	spawnError(error: Error): string;
 	exitMessage(code: number | null, stderr: string): string;

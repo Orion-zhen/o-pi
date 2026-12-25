@@ -166,7 +166,7 @@ export class AppHost {
 	}
 	reportError(error: unknown): void { this.emit({ type: "feedback", message: error instanceof Error ? error.message : String(error), tone: "error" }); }
 	replay(listener: (event: ClientEvent) => void): void {
-		listener({ type: "remoteProtocols", value: availableRemoteProtocols(process.platform).map(p => p.name) });
+		listener({ type: "remoteProtocols", value: availableRemoteProtocols(process.platform) });
 		if (this.startupError !== null) listener({ type: "startupError", message: this.startupError });
 		if (this.workspaceRoot) listener({ type: "workspaceRoot", path: this.workspaceRoot });
 		if (this.catalog.value) listener({ type: "sessions", value: this.catalog.value });

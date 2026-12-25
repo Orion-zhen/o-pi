@@ -1,17 +1,18 @@
 # 远程工作区与 worker
 
-opi 在宿主运行会话，通过 SSH 主机或 WSL 发行版中的 `opi-remote-worker` 操作项目。两种连接共用客户端、工具和项目信任规则。安装 worker、打开项目和继续会话的步骤见[远程工作区指南](../guides/remote-workspaces.md)。
+opi 在宿主运行会话，通过 SSH 主机、WSL 发行版或容器中的 `opi-remote-worker` 操作项目。所有连接共用客户端、工具和项目信任规则。安装 worker、打开项目和继续会话的步骤见[远程工作区指南](../guides/remote-workspaces.md)。
 
 ## 连接与执行位置
 
-宿主按[连接注册表](../../src/harness/workspace/remote/connections/registry.ts)选择启动器。SSH 和 WSL 都从目标系统的 `PATH` 查找 `opi-remote-worker`。
+宿主按[连接注册表](../../src/harness/workspace/remote/connections/registry.ts)选择启动器。启动器从目标系统的 `PATH` 查找 `opi-remote-worker`。
 
 | 连接模块 | 工作区地址 | 启动方式 |
 | --- | --- | --- |
 | [SSH](../../src/harness/workspace/remote/connections/ssh/) | `ssh://<别名>[:路径]` | 使用宿主的 OpenSSH 客户端连接 Linux、macOS 或 Windows 主机。 |
 | [WSL](../../src/harness/workspace/remote/connections/wsl/) | `wsl://<发行版>[:路径]` | 仅限 Windows 宿主，通过 `wsl.exe` 在指定的发行版内启动 Linux worker。 |
+| [容器](../../src/harness/workspace/remote/connections/container/) | `container://<命令>@<名称或 ID>[:路径]` | 执行 `<命令> exec -i <名称或 ID> opi-remote-worker`，不分配终端。 |
 
-1. 宿主的 [`openWorkerSession`](../../src/harness/workspace/remote/client/session.ts) 接管子进程，以 `open-workspace` 发起握手，校验远端平台、工作区根目录、主目录和临时目录。握手失败或取消时，客户端回收子进程。
+1. 宿主的 [`openWorkerSession`](../../src/harness/workspace/remote/client/session.ts) 接管子进程，以 `open-workspace` 发起握手，校验远端平台、工作区根目录、主目录和临时目录。宿主原样发送路径。路径为空时，worker 以自身启动目录为工作区根目录。握手失败或取消时，客户端回收子进程。
 2. [worker 入口](../../src/remote-worker/main.ts)从标准输入逐行读取 JSON，标准输出只传[工作区协议](../../src/harness/workspace/remote/protocol.ts)帧，日志写入标准错误。每条连接绑定一个工作区，由 [`server.ts`](../../src/remote-worker/server.ts) 分派操作。
 3. [`stdio.ts`](../../src/remote-worker/stdio.ts) 按请求 ID 区分并发操作和取消消息。目录项和项目资源按记录返回，每条记录可跨多个 `data` 帧，以 `update` 帧结束。`ok` 或 `error` 结束整个请求。
 
@@ -46,11 +47,12 @@ worker 不监听端口，随工作区连接关闭而退出。断线时，已发�
 
 [宿主](../../src/host/workspace/open.ts)用 `HostSession.cwd` 标识工作区，例如 `ssh://devbox/srv/app`。`HostSession.sdkCwd` 和 `WorkspaceSession.cwd` 指向宿主上的会话目录，供输入历史和 `/import` 解析路径。项目文件始终由 worker 在远端解析。
 
-[会话目录](../../src/harness/workspace/remote/session-state/directory.ts)按连接方式、SSH 别名或 WSL 发行版名称、远端真实路径划分。
+[会话目录](../../src/harness/workspace/remote/session-state/directory.ts)按连接方式、连接目标和远端真实路径划分。容器命令和容器名称或 ID 共同标识目标。
 
 | 工作区 | 宿主会话目录 |
 | --- | --- |
 | SSH `devbox:/srv/app` | `~/.pi/agent/ssh-workspaces/devbox/--srv-app--/` |
 | WSL `Ubuntu:/srv/app` | `~/.pi/agent/wsl-workspaces/Ubuntu/--srv-app--/` |
+| 容器 `podman@dev:/srv/app` | `~/.pi/agent/container-workspaces/podman@dev/--srv-app--/` |
 
 如果同一目标上的两个真实路径编码为相同目录名（如 `/srv/app-core` 和 `/srv/app/core`），opi 拒绝打开第二个工作区。使用 SSH 时，可为第二个目录配置另一个别名，隔离会话与项目信任。

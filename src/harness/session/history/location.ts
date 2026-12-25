@@ -7,12 +7,12 @@ import { isRemoteSessionCwd } from "../../workspace/remote/session-state/cwd.ts"
 import { availableRemoteProtocols } from "../../workspace/remote/connections/registry.ts";
 import { formatRemoteLocation, isRemoteLocation } from "../../workspace/remote/connections/target.ts";
 
-export const remoteHistoryRoots = () => availableRemoteProtocols(process.platform).map(protocol => remoteSessionRoot(getAgentDir(), protocol.name));
+export const remoteHistoryRoots = () => availableRemoteProtocols(process.platform).map(protocol => remoteSessionRoot(getAgentDir(), protocol));
 export const isRemoteHistoryDir = (dir: string) => sessionProtocol(getAgentDir(), dir) !== undefined;
 export function historyRoot(dir: string) {
 	const agentDir = getAgentDir();
 	const protocol = sessionProtocol(agentDir, dir);
-	return protocol ? remoteSessionRoot(agentDir, protocol.name) : getSessionsDir();
+	return protocol ? remoteSessionRoot(agentDir, protocol) : getSessionsDir();
 }
 
 export function storedWorkspace(dir: string): string {

@@ -7,7 +7,7 @@
 | 命令 | 结果 |
 | --- | --- |
 | `bun run build` | 构建 Web、Desktop 和 TUI |
-| `bun run build:remote-worker` | SSH 与 WSL 共用的远程 worker 单文件程序，见[部署步骤](../../guides/remote-workspaces.md) |
+| `bun run build:remote-worker` | SSH、WSL 和容器共用的远程 worker 单文件程序，见[部署步骤](../../guides/remote-workspaces.md) |
 | `bun run build:web` | Web 单文件程序和内嵌前端 |
 | `bun run build:desktop` | Electron 应用和当前平台安装包 |
 | `bun run build:tui` | 全屏终端程序 `dist/tui/opi`，Windows 为 `opi.exe` |

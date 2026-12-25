@@ -36,7 +36,7 @@ function resolveWorkspaceDirectories(input: string) {
 }
 
 export function openWorkspace(input: string) {
-	const { root, homeDirectory } = resolveWorkspaceDirectories(input);
+	const { root, homeDirectory } = resolveWorkspaceDirectories(input || process.cwd());
 	const shell = createWorkerShell(root);
 	const workspacePath = (name: string) => resolveWorkspacePath(root, name, path, realpath);
 	const files = workspaceFiles(root);

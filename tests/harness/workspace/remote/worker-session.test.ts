@@ -21,7 +21,7 @@ const host = useTempDir("opi-worker-host-");
 const configFile = useTestConfigs();
 const worker = fileURLToPath(new URL("../../../../src/remote-worker/main.ts", import.meta.url));
 function launch(env = process.env): WorkerProcess {
-	return { child: spawn("bun", [worker], { stdio: "pipe", env, windowsHide: true }), label: "Worker",
+	return { env, child: spawn("bun", [worker], { stdio: "pipe", env, windowsHide: true }), label: "Worker",
 		spawnError: error => error.message, exitMessage: (_code, stderr) => stderr };
 }
 

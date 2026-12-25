@@ -23,14 +23,12 @@ function sshArgs(host: string): string[] {
 		"--", host];
 }
 
-// 已保存的技能来源使用 alias:path，续聊时必须匹配同一标识。
-export const skillSourceId = (authority: string, root: string) => `${authority}:${root}`;
-export const agentEnvironment = ["SSH_AUTH_SOCK", "USER", "USERNAME", "PROGRAMDATA"];
-
 export function launch(host: string): WorkerProcess {
 	const program = sshProgram();
+	const env = sshEnv();
 	return {
-		child: spawn(program, [...sshArgs(host), "opi-remote-worker"], { stdio: "pipe", env: sshEnv(), windowsHide: true }),
+		env,
+		child: spawn(program, [...sshArgs(host), "opi-remote-worker"], { stdio: "pipe", env, windowsHide: true }),
 		label: "SSH",
 		spawnError: error => "code" in error && error.code === "ENOENT" ? `OpenSSH client not found: ${program}` : error.message,
 		exitMessage: (code, stderr) => code === 127 ? `Install opi-remote-worker in the remote SSH PATH. ${stderr}` : stderr,

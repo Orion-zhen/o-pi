@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
+import { connections } from "../../../../harness/workspace/remote/connections/registry.ts";
 import { locationProtocol } from "../../../../harness/workspace/remote/connections/target.ts";
 import { locateTranscript } from "../../../../client/chat/locate.ts";
 import type { Gui, Navigation } from "../use-gui.ts";
@@ -64,7 +65,8 @@ export function useConversation(gui: ConversationState, obscured: boolean) {
 
 	const showWelcome = content.state === "ready" && !preview && content.located.contextCount === 0;
 	const startup = useStartupMotion(showWelcome, !!content.snapshot);
-	const protocol = locationProtocol(navigation.cwd)?.name.toUpperCase();
+	const remote = locationProtocol(navigation.cwd);
+	const protocol = remote && connections[remote].label;
 	const canInspect = navigation.canSubmit || content.state === "offline";
 	return { content, sessionId, transcript, locate, clearLocation, showWelcome, startup, protocol, canInspect };
 }

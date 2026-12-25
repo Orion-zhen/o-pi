@@ -1,8 +1,8 @@
 # 打开远程工作区
 
-在宿主运行 opi，在项目所在的系统读写文件、运行命令，无需把项目复制到宿主。连接另一台主机用 [SSH](#ssh)，从 Windows 打开本机发行版用 [WSL](#wsl)，无需配置 SSH。Web 的宿主是运行 `opi-web` 的机器，不是浏览器所在的机器。
+在宿主运行 opi，在项目所在的系统读写文件、运行命令，无需把项目复制到宿主。可以连接 [SSH 主机](#ssh)、[运行中的容器](#容器)或 Windows 上的 [WSL 发行版](#wsl)。Web 的宿主是运行 `opi-web` 的机器，不是浏览器所在的机器。
 
-两种连接都要求目标系统能从非交互会话的 `PATH` 启动 `opi-remote-worker`。按目标平台安装 worker 和项目所需的工具。更新 opi 时，从同一份源码重新构建并替换 worker，再打开工作区。opi 不会自动上传或更新 worker，也不协商协议版本。
+目标系统须能从非交互会话的 `PATH` 启动 `opi-remote-worker`。按目标平台安装 worker 和项目所需的工具。更新 opi 时，从同一份源码重新构建并替换 worker，再打开工作区。opi 不会自动上传或更新 worker，也不协商协议版本。
 
 下文用本机 Bun 构建单文件 worker，也可改用[容器构建](../reference/development/build.md#容器构建)。指定相同目标平台时，两种方式的产物路径和安装步骤相同。远端无需安装 Node.js 或 Bun。
 
@@ -53,17 +53,29 @@ wsl -d Ubuntu --exec sudo install -m 755 dist/linux-x64/remote-worker/opi-remote
 
 ARM64 或 musl 发行版请替换构建目标和产物路径。也可使用[依赖发行版内 Node 或 Bun 的构建](../reference/development/build.md#使用系统运行时)。
 
+## 容器
+
+宿主须能通过 `docker`、`podman` 或 `nerdctl` 访问运行中的容器。Linux 容器内需要绝对路径 `$HOME`，并且 `PATH` 中有 `opi-remote-worker` 和 `bash`。opi 只执行 `exec -i`，不启动或停止容器。
+
+例如，连接 Podman 容器 `dev`，打开容器默认工作目录：
+
+```bash
+opi --container podman@dev
+```
+
+在 Web 或 Desktop 中，打开“远程”→“连接远程工作区”→“容器”，选择 `docker` 或 `podman`，填写容器名称或 ID。远端路径留空，点击“连接”。
+
 ## 打开项目
 
-| 入口 | SSH 主机 | WSL 发行版 |
-| --- | --- | --- |
-| TUI | `opi --ssh devbox:~/repo/app` | `opi --wsl Ubuntu:~/repo/app` |
-| Web | `opi-web --cwd ssh://devbox:~/repo/app` | `opi-web --cwd wsl://Ubuntu:~/repo/app` |
-| Desktop | `opi-desktop --workspace ssh://devbox:~/repo/app` | `opi-desktop --workspace wsl://Ubuntu:~/repo/app` |
+| 入口 | SSH 主机 | WSL 发行版 | 容器 |
+| --- | --- | --- | --- |
+| TUI | `opi --ssh devbox:~/repo/app` | `opi --wsl Ubuntu:~/repo/app` | `opi --container docker@dev:/app` |
+| Web | `opi-web --cwd ssh://devbox:~/repo/app` | `opi-web --cwd wsl://Ubuntu:~/repo/app` | `opi-web --cwd container://docker@dev/app` |
+| Desktop | `opi-desktop --workspace ssh://devbox:~/repo/app` | `opi-desktop --workspace wsl://Ubuntu:~/repo/app` | `opi-desktop --workspace container://docker@dev/app` |
 
-TUI 的 `--ssh`、`--wsl` 和 `--cwd` 只能选一个。`--wsl` 仅在 Windows 上可用。只传主机别名或发行版名称即可打开主目录，例如 `opi --ssh devbox` 或 `opi --wsl Ubuntu`。
+TUI 的 `--ssh`、`--wsl`、`--container` 和 `--cwd` 只能选一个。`--wsl` 仅在 Windows 上可用。
 
-路径由目标系统解析。省略路径或填写 `~` 会打开登录用户的主目录。`repo/app` 和 `~/repo/app` 都从该目录算起。绝对路径使用目标系统的格式，如 `/srv/app` 或 `ssh://winbox:C:/My Projects/app`。`ssh://devbox/srv/app` 指向绝对路径 `/srv/app`。
+远端 worker 解析路径。留空时打开 worker 启动时的工作目录，容器中通常是 `WORKDIR`。填写 `~` 打开远端用户的主目录。`repo/app` 和 `~/repo/app` 都从主目录算起。绝对路径使用目标系统的格式，如 `/srv/app` 或 `ssh://winbox:C:/My Projects/app`。`ssh://devbox/srv/app` 指向绝对路径 `/srv/app`。
 
 在 Web 或 Desktop 的工作区选择器中，打开“远程”→“连接远程工作区”。默认方式为 SSH，填写主机别名。Windows 宿主还可选择 WSL，填写发行版名称。输入远端路径后点击“连接”。文件预览见[工作区与文件](../reference/gui/workspace.md)。
 

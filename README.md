@@ -21,7 +21,7 @@ bun run build:web
 | Web | `bun run build:web` | `dist/web/opi-web`，Windows 为 `opi-web.exe` |
 | Desktop | `bun run build:desktop` | `dist/desktop/release/` 下的平台安装包 |
 | TUI | `bun run build:tui` | `dist/tui/opi`，Windows 为 `opi.exe` |
-| [远程工作区 worker](docs/guides/remote-workspaces.md)（SSH、WSL） | `bun run build:remote-worker` | `dist/remote-worker/opi-remote-worker` |
+| [远程工作区 worker](docs/guides/remote-workspaces.md)（SSH、WSL、容器） | `bun run build:remote-worker` | `dist/remote-worker/opi-remote-worker` |
 
 要使用系统运行时，可用 `bun run tar:web`、`tar:tui`、`tar:remote-worker` 或 `tar:desktop` 生成 `.tar.zst`，加 `--dir` 则只生成可运行目录。前三种使用 Node 或 Bun，Desktop 使用 Electron。见[构建与资源](docs/reference/development/build.md#使用系统运行时)。
 

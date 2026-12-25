@@ -32,7 +32,7 @@ function localAgentSpawner(): HostServices["spawnAgent"] {
 	};
 }
 
-export async function runAgentProcess(timeoutMs: number, cwd: string, task: ChildTask, options: ProcessRunOptions, inherit: readonly string[] = []): Promise<ProcessRunResult> {
+export async function runAgentProcess(timeoutMs: number, cwd: string, task: ChildTask, options: ProcessRunOptions, connectionEnv?: NodeJS.ProcessEnv): Promise<ProcessRunResult> {
 	const { signal, pause, askApproval, onUpdate, onUsage, onEvent } = options;
 	signal.throwIfAborted();
 	if (pause.aborted) return;
@@ -121,7 +121,7 @@ export async function runAgentProcess(timeoutMs: number, cwd: string, task: Chil
 		}
 
 		const kill = spawnAgent(cwd, {
-			...buildChildEnv(inherit), ...channel.env,
+			...buildChildEnv(), ...connectionEnv, ...channel.env,
 			PI_CODING_AGENT_DIR: resolvePath(getAgentDir()), PI_SUBAGENT_CHILD: task.profile ? "preset" : "general",
 		}, {
 			stdout: onStdout,
@@ -156,8 +156,8 @@ function failureMessage(progress: Pick<ProcessRunOutput, "output" | "stopReason"
 	if (progress.output.trim() === "") return "empty output";
 }
 
-function buildChildEnv(inherit: readonly string[]): NodeJS.ProcessEnv {
-	const allowed = new Set(["PATH", "PATHEXT", "HOME", "USERPROFILE", "SystemRoot", "ProgramFiles", "TEMP", "TMP", "TERM", "COLORTERM", "LANG", "LC_ALL", ...inherit]);
+function buildChildEnv(): NodeJS.ProcessEnv {
+	const allowed = ["PATH", "PATHEXT", "HOME", "USERPROFILE", "SystemRoot", "ProgramFiles", "TEMP", "TMP", "TERM", "COLORTERM", "LANG", "LC_ALL"];
 	const prefixes = ["OPENAI_", "ANTHROPIC_", "OLLAMA_", "PI_", "NO_PROXY", "HTTP_PROXY", "HTTPS_PROXY"];
 	const env: NodeJS.ProcessEnv = {};
 	for (const key of allowed) if (process.env[key] !== undefined) env[key] = process.env[key];

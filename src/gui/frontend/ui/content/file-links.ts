@@ -1,4 +1,5 @@
 import { createContext, type ReactNode } from "react";
+import { connections } from "../../../../harness/workspace/remote/connections/registry.ts";
 import { remoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
 
 export const FileLinksContext = createContext<{
@@ -8,7 +9,7 @@ export const FileLinksContext = createContext<{
 } | null>(null);
 
 const drive = /^[a-z]:\//i;
-const reservedScheme = /^(?:[a-z]|https?|wss?|ftp|mailto|tel|ssh|wsl|javascript|data|blob):$/i;
+const reservedScheme = /^(?:[a-z]|https?|wss?|ftp|mailto|tel|javascript|data|blob):$/i;
 
 export function fileLinkHref(path: string) {
 	const encoded = path.split("/").map(encodeURIComponent).join("/");
@@ -31,7 +32,7 @@ function linkTarget(href: string, windows: boolean) {
 			const fileLine = /^[^/\\:]+\.[^/\\:]+:\d+(?::\d+)?$/.test(target);
 			const scheme = /^[a-z][a-z\d+.-]*:/i.exec(target)?.[0];
 			if (scheme && !fileLine && !(windows && /^[a-z]:[/\\]/i.test(target))) {
-				if (reservedScheme.test(scheme)) return;
+				if (reservedScheme.test(scheme) || Object.hasOwn(connections, scheme.slice(0, -1).toLowerCase())) return;
 				target = target.slice(scheme.length);
 				if (!target.startsWith("/")) return;
 			}

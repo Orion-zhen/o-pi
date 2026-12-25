@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isRemoteSessionCwd } from "./cwd.ts";
-import { remoteProtocols, type RemoteProtocol } from "../connections/registry.ts";
+import { connections, remoteProtocols, type RemoteProtocol } from "../connections/registry.ts";
 import type { RemoteTarget } from "../connections/target.ts";
 import { isFullyQualifiedPath } from "../../../platform/storage/paths.ts";
 
@@ -13,7 +13,7 @@ export const remoteSessionRoot = (agentDir: string, protocol: RemoteProtocol) =>
 
 export function sessionProtocol(agentDir: string, dir: string) {
 	const root = path.dirname(path.dirname(dir));
-	return remoteProtocols.find(protocol => isRemoteSessionCwd(root, remoteSessionRoot(agentDir, protocol.name)));
+	return remoteProtocols.find(protocol => isRemoteSessionCwd(root, remoteSessionRoot(agentDir, protocol)));
 }
 
 export function remoteSessionStorageKey({ protocol, authority, path: root }: RemoteTarget): string {
@@ -23,16 +23,17 @@ export function remoteSessionStorageKey({ protocol, authority, path: root }: Rem
 export function readRemoteSessionTarget(agentDir: string, dir: string): RemoteTarget {
 	const protocol = sessionProtocol(agentDir, dir);
 	if (!protocol) throw new Error(`无效远程会话目录：${dir}`);
-	const record: unknown = JSON.parse(readFileSync(path.join(dir, markerFile(protocol.name)), "utf8"));
-	if (Array.isArray(record) && record.length === 2) {
-		const [host, root] = record;
-		if (protocol.validAuthority(host) && typeof root === "string" && !/[\0\r\n]/u.test(root)
-			&& (isFullyQualifiedPath(root, path.posix) || isFullyQualifiedPath(root, path.win32))) {
-			const target = { protocol: protocol.name, authority: host, path: root };
-			if (isRemoteSessionCwd(path.resolve(agentDir, remoteSessionStorageKey(target)), dir)) return target;
-		}
-	}
-	throw new Error(`无效 ${protocol.name.toUpperCase()} 会话目录：${dir}`);
+	const { label, validAuthority } = connections[protocol];
+	const record: unknown = JSON.parse(readFileSync(path.join(dir, markerFile(protocol)), "utf8"));
+	const invalid = `无效 ${label} 会话目录：${dir}`;
+	if (!Array.isArray(record) || record.length !== 2) throw new Error(invalid);
+	const [authority, root] = record;
+	if (typeof authority !== "string" || !validAuthority(authority)) throw new Error(invalid);
+	if (typeof root !== "string" || /[\0\r\n]/u.test(root)) throw new Error(invalid);
+	if (!isFullyQualifiedPath(root, path.posix) && !isFullyQualifiedPath(root, path.win32)) throw new Error(invalid);
+	const target = { protocol, authority, path: root };
+	if (!isRemoteSessionCwd(path.resolve(agentDir, remoteSessionStorageKey(target)), dir)) throw new Error(invalid);
+	return target;
 }
 
 export async function prepareRemoteSessionDir(agentDir: string, target: RemoteTarget): Promise<string> {

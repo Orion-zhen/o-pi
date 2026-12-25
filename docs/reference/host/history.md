@@ -4,7 +4,7 @@
 
 ## 列表与刷新
 
-宿主从用户目录的 `sessions/` 读取本地历史，从 `ssh-workspaces/` 读取 SSH 历史，Windows 宿主还读取 `wsl-workspaces/`。枚举[远程历史](../remote-worker.md#会话与输入路径)无需连接远端。含会话文件的目录缺少对应的 `.pi/ssh-target.json` 或 `.pi/wsl-target.json` 时，刷新会报错。
+宿主从用户目录的 `sessions/` 读取本地历史，从 `ssh-workspaces/` 和 `container-workspaces/` 读取 SSH 和容器历史，Windows 宿主还读取 `wsl-workspaces/`。枚举[远程历史](../remote-worker.md#会话与输入路径)无需连接远端。含会话文件的目录缺少对应的 `.pi/<协议>-target.json` 时，刷新会报错。
 
 [`SessionCatalog`](../../../src/host/catalog/session-catalog.ts) 和历史搜索各自枚举磁盘文件，共用[进程内摘要缓存](../../../src/harness/session/history/catalog.ts)。每次读取都复核设备、文件标识、大小、修改时间、状态变更时间和远程工作区归属。历史根目录、工作区目录或会话文件是符号链接时，读取绕过缓存。只有请求范围内的会话需要完整摘要，其他工作区只需读取文件头。[存储管理](storage.md)和删除前的路径核验不使用缓存。
 

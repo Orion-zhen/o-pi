@@ -72,7 +72,7 @@ HEIC/HEIF 在本地 Worker 中转换为 PNG，只读取主图，不修改原文�
 - Dock/任务栏徽标表示等待输入或有未读结果的会话数。结果在前台读到最新位置后清除，待处理审批不会因查看而清除。具体展示取决于系统和桌面环境。
 - “设置 → 桌面应用 → 执行任务时防止空闲睡眠”默认关闭。开启后不阻止显示器熄灭，任务结束或仅剩等待输入时释放。合盖、主动睡眠和系统强制睡眠仍可能中断任务。唤醒后刷新系统代理和可见界面的会话、文件信息，不重新提交任务。
 
-Desktop 使用单实例。再次启动会聚焦已有窗口，并将导航目标交给已有后端。安装后的可执行文件接受 `--workspace <工作区>` 和 `--session <本机会话文件>`。本机相对路径按调用目录解析。远程工作区可传 `--workspace ssh://devbox/srv/app`，Windows 宿主也支持 `--workspace wsl://Ubuntu/srv/app`。系统“打开方式”也可将 JSONL 会话文件交给 Desktop。
+Desktop 使用单实例。再次启动会聚焦已有窗口，并将导航目标交给已有后端。安装后的可执行文件接受 `--workspace <工作区>` 和 `--session <本机会话文件>`。本机相对路径按调用目录解析。远程工作区可传 `--workspace ssh://devbox/srv/app` 或 `--workspace container://docker@dev/app`，Windows 宿主也支持 `--workspace wsl://Ubuntu/srv/app`。系统“打开方式”也可将 JSONL 会话文件交给 Desktop。
 
 安装包注册 `opi-desktop://` 系统链接，与内部资源协议 `opi://app` 分离：
 
