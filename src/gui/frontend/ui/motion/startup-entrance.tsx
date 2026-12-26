@@ -81,6 +81,8 @@ export function startupRow(lists: StartupLists | null, key: string, timing = sta
 		initial: entryHidden,
 		animate: entryAnimation,
 		transition: { ...listDepth.transition, duration, delay: index * timing.stagger },
-		...(index === lists.rows.size - 1 ? { onAnimationComplete: lists.finish } : {}),
+		onAnimationComplete: animation => {
+			if (animation === entryAnimation && index === lists.rows.size - 1) lists.finish();
+		},
 	};
 }

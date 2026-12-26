@@ -11,10 +11,12 @@ import { Button } from "@/ui/controls/button.tsx";
 import { ConfirmAction } from "@/ui/feedback/confirm-action.tsx";
 import { FilledShield, StatusDot } from "@/ui/icons/icon-shapes.ts";
 import { ListScroll } from "@/ui/lists/list-scroll.tsx";
-import { Fade, InlineFade, Reveal } from "@/ui/motion/animated.tsx";
-import { fade, listDepth, listDeparture } from "@/ui/motion/transitions.ts";
+import { Fade, InlineFade } from "@/ui/motion/animated.tsx";
+import { fade, listDeparture, settle } from "@/ui/motion/transitions.ts";
 import { Hint } from "@/ui/floating/tooltip.tsx";
 import { androidRequest } from "../../../shared/protocol/android.ts";
+
+const transition = { ...fade.transition, layout: settle };
 
 export function WorkspaceOptionsList({ cwd, workspaces, activity, rootLabel, filter, remote, restore, disabled, select, remove }: {
 	cwd: string; workspaces: WorkspaceInfo[]; activity: SessionReadState[]; rootLabel: string | undefined;
@@ -30,15 +32,15 @@ export function WorkspaceOptionsList({ cwd, workspaces, activity, rootLabel, fil
 	const query = filter.toLocaleLowerCase();
 	const visible = options.filter(({ target, path }) => !!target === remote && path.toLocaleLowerCase().includes(query));
 	const groups = Map.groupBy(visible, ({ target }) => target ? `${target.label} ${target.authority}` : "本机");
-	return <ListScroll><div role="listbox" aria-label="工作区列表" className="workspace-list" data-remote={remote}>
-		<AnimatePresence initial={false}>{[...groups].map(([key, entries]) => <Reveal key={key} role="group" aria-label={key}>
-			{entries[0]?.target && <div className="workspace-host"><bdi>{entries[0].target.authority}</bdi><span>{entries[0].target.label}</span></div>}
-			<AnimatePresence initial={false}>{entries.map(({ path, exists, home, target, inUse }) => {
-				const state = states.get(path) ?? "idle";
-				const status = activityLabels[state];
-				return <motion.div key={path} initial={{ height: 0, paddingBottom: 0 }} animate={{ height: "auto", paddingBottom: "var(--space-1)" }}
-					exit={{ height: 0, paddingBottom: 0 }} transition={listDepth.transition} style={{ minWidth: 0, overflow: "clip" }}>
-					<Fade animate={{ ...fade.animate, ...listDepth.visible }} exit={listDeparture} className="workspace-option-row overlay-list-row">
+	return <motion.div layout transition={settle}><ListScroll>
+		<div role="listbox" aria-label="工作区列表" className="workspace-list relative overflow-clip" data-remote={remote}>
+			<AnimatePresence initial={false} mode="popLayout">{[...groups].map(([key, entries]) => <Fade key={key} role="group" aria-label={key}
+				className="relative grid" layout="position" transition={transition}>
+				{entries[0]?.target && <div className="workspace-host"><bdi>{entries[0].target.authority}</bdi><span>{entries[0].target.label}</span></div>}
+				<AnimatePresence initial={false} mode="popLayout">{entries.map(({ path, exists, home, target, inUse }) => {
+					const state = states.get(path) ?? "idle";
+					const status = activityLabels[state];
+					return <Fade key={path} layout="position" transition={transition} exit={listDeparture} className="workspace-option-row overlay-list-row">
 						<Hint content={path}><Button role="option" aria-label={path} aria-selected={path === cwd} variant="ghost"
 							onContextMenu={android && !restore && !target && exists !== false ? event => {
 								event.preventDefault();
@@ -55,9 +57,9 @@ export function WorkspaceOptionsList({ cwd, workspaces, activity, rootLabel, fil
 						{!restore && !inUse && path !== cwd && state === "idle" && <div className="row-actions">
 							<ConfirmAction label={`移除工作区 ${path}`} tooltip="删除全部会话" disabled={disabled} confirm={() => remove(path)} />
 						</div>}
-					</Fade>
-				</motion.div>;
-			})}</AnimatePresence>
-		</Reveal>)}</AnimatePresence>
-	</div></ListScroll>;
+					</Fade>;
+				})}</AnimatePresence>
+			</Fade>)}</AnimatePresence>
+		</div>
+	</ListScroll></motion.div>;
 }

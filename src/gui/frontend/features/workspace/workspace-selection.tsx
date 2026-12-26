@@ -89,6 +89,8 @@ export function WorkspaceSelection({ gui, mode, onModeChange, purpose, select, c
 	</>;
 }
 
+const MenuButton = motion.create(Button);
+
 function WorkspaceMenu({ gui, restore, search, disabled, pending, select, remove, reset, browse }: {
 	gui: WorkspaceSelectionView; restore: boolean; search: Ref<HTMLInputElement>; disabled: boolean; pending: boolean;
 	select(path: string): void; remove(path: string): void; reset(): void; browse(): void;
@@ -109,9 +111,9 @@ function WorkspaceMenu({ gui, restore, search, disabled, pending, select, remove
 			<SearchInput ref={search} icon={Search} aria-label="筛选工作区" placeholder="筛选工作区" value={filter} onValueChange={setFilter} />
 			<WorkspaceOptionsList cwd={gui.cwd} workspaces={gui.workspaces} activity={gui.activity} rootLabel={gui.directoryPicker?.rootLabel}
 				filter={filter} remote={page === "remote"} restore={restore} disabled={disabled} select={select} remove={remove} />
-			{page === "local" ? <Button variant="outline" disabled={disabled} onClick={browse}><FolderOpen />打开文件夹</Button>
-				: firstProtocol && <Button ref={addButton} variant="outline" disabled={disabled}
-					onClick={() => { reset(); setProtocol(firstProtocol); }}><ChevronsRightLeftOffset />连接远程工作区</Button>}
+			{page === "local" ? <MenuButton layout="position" transition={settle} variant="outline" disabled={disabled} onClick={browse}><FolderOpen />打开文件夹</MenuButton>
+				: firstProtocol && <MenuButton layout="position" transition={settle} ref={addButton} variant="outline" disabled={disabled}
+					onClick={() => { reset(); setProtocol(firstProtocol); }}><ChevronsRightLeftOffset />连接远程工作区</MenuButton>}
 		</TransitionPanel>
 	</motion.div><AnimatePresence initial={false}>{protocol &&
 		<Fade key="connect" className="grid gap-3" initial={panelSlide.after} animate={panelSlide.center} exit={{ ...panelSlide.after, transition: dismiss }}>
