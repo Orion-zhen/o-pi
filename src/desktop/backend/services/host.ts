@@ -44,8 +44,9 @@ export function forkDesktopWorker(entry: string, args: string[], options: ForkOp
 }
 
 function serveProcess(entry: string, port: MessagePortMain, request: Extract<ServiceRequest, { kind: "spawn" }>): () => void {
+	const env = Object.fromEntries(Object.entries(request.env).filter(([, value]) => value !== undefined));
 	const child = forkDesktopWorker(entry, [], {
-		cwd: request.cwd, env: request.env, stdio: "pipe", serviceName: "opi-desktop subagent",
+		cwd: request.cwd, env, stdio: "pipe", serviceName: "opi-desktop subagent",
 	});
 	const { stdout, stderr } = child as Record<"stdout" | "stderr", NodeJS.ReadableStream>;
 	stdout.on("data", (data: Buffer) => port.postMessage({ kind: "stdout", data } satisfies ProcessEvent));
