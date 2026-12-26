@@ -61,6 +61,10 @@ export async function openRemoteWorkspace(target: RemoteTarget, signal?: AbortSi
 		},
 		async gitRevision() { return readGitRevision(await session.request(["git-revision"])); },
 		realpathExisting,
+		async saveTempFile(name: string, data: Uint8Array, signal?: AbortSignal) {
+			const file = await session.request(["save-temp-file", name, Buffer.from(data).toString("base64")], undefined, signal);
+			return readRemoteAbsolutePath(file, info.paths);
+		},
 		async openPreview(name: string, signal: AbortSignal) {
 			const stat = await native.previewStat(name, signal);
 			const source: PreviewSource | null = stat && {

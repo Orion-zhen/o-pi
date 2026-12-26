@@ -1,6 +1,5 @@
 import { isProbablyReaderable, Readability } from "@mozilla/readability";
 
-import type { HtmlReadabilityOptions } from "./types.ts";
 import type { PageAnalysis } from "./html-page-analyzer.ts";
 import { comparableText, normalizeText, uniqueHeading } from "./html-values.ts";
 
@@ -29,7 +28,7 @@ const QUALITY_STRUCTURE_SELECTOR = `a, li, h1, h2, h3, h4, h5, h6, p, pre, code,
 /** 依次尝试 Readability、语义根和 body。返回空时调用方使用结构化正文或页面元数据。 */
 export function selectHtmlContent(
 	document: Document,
-	options: HtmlReadabilityOptions,
+	charThreshold: number,
 	{ metadata, textCandidates }: PageAnalysis,
 ): SelectedHtmlContent | undefined {
 	const { heading, documentTitle } = metadata;
@@ -51,7 +50,7 @@ export function selectHtmlContent(
 	}
 
 	const input = syntheticReadabilityDocument(document, focused?.root ?? document.body, documentTitle);
-	const readable = selectReadable(input, options.charThreshold, heading, maxReadableLength);
+	const readable = selectReadable(input, charThreshold, heading, maxReadableLength);
 	if (readable) return readable;
 	if (semantic) return finishSelection("semantic", semantic.root, semantic.quality);
 	if (textCandidates.length) return;
@@ -159,7 +158,7 @@ function passesQuality(quality: ContentQuality, source: HtmlTextSource): boolean
 	if (quality.noiseRatio >= 0.5 || (quality.formCount > 2 && !blockCount)) return false;
 	if (quality.paragraphCount < 3 && (quality.linkDensity > 0.55 || quality.shortLinkListRatio > 0.6)) return false;
 	if (source === "readability") return textLength >= 120 || blockCount >= 2;
-	return textLength >= (source === "semantic" ? 40 : 80) || blockCount > 0 || headingCount > 0 || mediaCount > 0;
+	return source === "body" || textLength >= 40 || blockCount > 0 || headingCount > 0 || mediaCount > 0;
 }
 
 function qualityScore(quality: ContentQuality): number {

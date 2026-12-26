@@ -76,6 +76,7 @@ export function openWorkspace(input: string) {
 			case "workspace-is-directory": return directoryExists(root, signal);
 			case "list": return records(listDirectory(request[1]));
 			case "realpath": return realpathSync.native(request[1]);
+			case "save-temp-file": return hostSite.saveTempFile(request[1], Buffer.from(request[2], "base64"), signal);
 			case "preview-stat": return regularFileStat(await workspacePath(request[1]));
 			case "preview-read": {
 				const [, name, version, offset, length] = request;

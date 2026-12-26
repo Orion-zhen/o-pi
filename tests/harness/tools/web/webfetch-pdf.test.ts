@@ -186,10 +186,11 @@ describe("webfetch PDF", () => {
 		expectFailure(await read({ url: `${DOCUMENT_URL}#page=2` }), "ANCHOR_NOT_FOUND");
 	});
 
-	it("非 PDF 不接受 pages，纯文本不提供 image 输出", async () => {
-		const { read } = pdfPage(Buffer.from("A web page"), "text/plain");
+	it("非 PDF 在执行脚本前拒绝 pages，纯文本不提供 image 输出", async () => {
+		const { read, requests } = fetchPage(DOCUMENT_URL, '<html><body><script src="/main.js"></script></body></html>', { contentType: "text/html" });
 		expectFailure(await read({ pages: "1" }), "INVALID_ARGUMENT");
-		expectFailure(await read({ mode: "image" }), "UNSUPPORTED_CONTENT_TYPE");
+		expect(requests).toEqual([DOCUMENT_URL]);
+		expectFailure(await fetchPage(DOCUMENT_URL, "A web page").read({ mode: "image" }), "UNSUPPORTED_CONTENT_TYPE");
 	});
 
 	it("模型无视觉能力或用户关闭媒体时拒绝图片模式，文本仍可读", async () => {

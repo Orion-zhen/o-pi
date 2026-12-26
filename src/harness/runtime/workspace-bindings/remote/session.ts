@@ -22,7 +22,7 @@ export function createRemoteSession(workspace: RemoteWorkspace, profile?: AgentI
 		configProject: () => workspace.configProject,
 		homeDirectory: workspace.homeDirectory, realpathExisting: workspace.realpathExisting,
 		temporaryDirectory: workspace.temporaryDirectory, canonicalTemporaryDirectory: workspace.canonicalTemporaryDirectory,
-		hasPowerShell: workspace.hasPowerShell, readEnvironment: shell.readEnvironment };
+		hasPowerShell: workspace.hasPowerShell, readEnvironment: shell.readEnvironment, saveTempFile: workspace.saveTempFile };
 	const prompt = workspacePrompt(site, {
 		profile,
 		async loadInputs(ctx, includeSystem) {

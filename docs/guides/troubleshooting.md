@@ -35,7 +35,7 @@ GUI“设置 → 文件处理 → LSP 服务器”可检查可执行文件位置
 
 检查搜索引擎凭据、[网络代理](../reference/harness/tools/web.md#网络配置)和域名过滤。除直连本机回环外，私网网页默认需要审批。需要登录态时，检查 [Cookie 文件、域名黑名单和过期时间](../reference/harness/tools/web.md#cookie)。
 
-网页工具读取静态响应。结果中的 `partial` 表示存在未取得的内容，`next` 表示可以继续读取的文本位置。字段说明见 [webfetch](../reference/harness/tools/webfetch.md)。
+`webfetch` 读取 HTML 时会[执行页面脚本](../reference/harness/tools/webfetch.md#网页脚本)。如需查看原始响应，使用 `source` 模式。跨源资源、登录验证或交互后加载的内容仍可能缺失。`partial` 表示检测到内容遗漏，`next` 表示可以继续读取的文本位置。
 
 ## GUI 异常或卡顿
 

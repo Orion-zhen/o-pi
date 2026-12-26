@@ -1,19 +1,26 @@
 import { parse as parseContentTypeHeader } from "content-type";
 
-import type { ContentConversion, HtmlReadabilityOptions } from "./types.ts";
-import type { WebHttpHeaders } from "../network/types.ts";
-import type { WebFetchFailureDetails, WebFetchMode, WebFetchOutputFormat } from "../core/types.ts";
+import type { ContentConversion } from "./types.ts";
+import type { WebFetchFailureDetails, WebFetchMode } from "../core/types.ts";
 import { fetchFailure } from "../core/runtime-errors.ts";
+import { directImageConversion } from "../fetch/webfetch-media.ts";
+import type { HttpClientOptions } from "../network/http-client.ts";
+import type { HttpFetchSuccess } from "../network/types.ts";
 
-/** Decode lightweight text directly; load the DOM/Readability/Turndown graph only for readable HTML. */
-export async function convertContent(
-	body: Uint8Array,
-	headers: WebHttpHeaders,
-	finalUrl: string,
+export async function convertPage(
+	fetched: HttpFetchSuccess,
 	mode: Exclude<WebFetchMode, "image">,
-	readability: HtmlReadabilityOptions,
 	mediaEnabled: boolean,
+	options: HttpClientOptions,
 ): Promise<ContentConversion | WebFetchFailureDetails> {
+	const { body, headers, response, fragment } = fetched;
+	const { webfetch } = options.config;
+	if (mode === "readable" && !fragment) {
+		const image = await directImageConversion(fetched, webfetch.media.response_bytes, mediaEnabled);
+		if (image) return image;
+	}
+
+	const finalUrl = response.finalUrl + fragment;
 	const { type: mime, parameters } = parseContentTypeHeader(headers.get("content-type") ?? "text/plain");
 	let kind = classifyMime(mime);
 	if (mode === "readable") {
@@ -27,29 +34,36 @@ export async function convertContent(
 	if (kind === "binary") return fetchFailure("UNSUPPORTED_CONTENT_TYPE", `${mime || "binary content"} is not supported.`);
 	if (body.subarray(0, 4096).includes(0)) return fetchFailure("UNSUPPORTED_CONTENT_TYPE", "binary content is not supported.");
 
-	const decoded = decodeBytes(body, parameters["charset"]);
-	const normalized = decoded.text.replace(/\r\n?/g, "\n");
+	const { text, charset } = decodeBytes(body, parameters["charset"]);
+	const normalized = text.replace(/\r\n?/g, "\n");
 	const format = mode === "source" ? "source" : kind;
 	if (format === "html") {
+		const [{ parsePage }, { htmlToMarkdown }] = await Promise.all([
+			import("../render/render-page.ts"), import("./html-content-converter.ts"),
+		]);
 		try {
-			return (await import("./html-content-converter.ts")).htmlToMarkdown(normalized, finalUrl, mime, readability, decoded.charset, mediaEnabled);
+			const page = await parsePage(normalized, response, options);
+			return htmlToMarkdown(page, { finalUrl, mime, charset, charThreshold: webfetch.readability.char_threshold, mediaEnabled });
 		} catch (error) {
+			if (options.context.signal?.aborted) return fetchFailure("ABORTED", "webfetch was aborted.");
+			if (error instanceof DOMException && error.name === "TimeoutError") return fetchFailure("TIMEOUT", "Page rendering timed out.");
 			return fetchFailure("CONVERSION_FAILED", error instanceof Error ? error.message : String(error));
 		}
 	}
 	return {
 		text: normalized,
 		format,
+		scope: "static_response",
 		analysis: {
 			pageKind: "generic", textSource: "body", omissions: [],
 			deferredFragments: { discovered: 0, resolved: 0, limited: false },
 		},
-		...(mime ? { contentType: mime } : {}),
-		charset: decoded.charset,
+		contentType: mime,
+		charset,
 	};
 }
 
-function classifyMime(mime: string): WebFetchOutputFormat | "html" | "binary" {
+function classifyMime(mime: string): "html" | "json" | "xml" | "text" | "binary" {
 	if (mime === "text/html" || mime === "application/xhtml+xml") return "html";
 	if (mime === "application/json" || mime.endsWith("+json")) return "json";
 	if (mime === "application/xml" || mime === "text/xml" || mime.endsWith("+xml")) return "xml";

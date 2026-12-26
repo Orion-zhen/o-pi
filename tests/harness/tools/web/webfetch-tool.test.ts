@@ -169,13 +169,19 @@ describe("webfetch tool", () => {
 		expect((await read()).details).toMatchObject({ status: "success", range: { end: 2000, total: 3000, next_offset: 2000 } });
 	});
 
-	it("媒体主导 HTML 向支持图像的模型返回一张经过嗅探的主图", async () => {
-		const fetch = vi.fn<WebHttpFetch>(async (url) => url.pathname === "/post.png"
-			? httpResponse(200, PNG_BYTES, { "content-type": "application/octet-stream" })
-			: httpResponse(200, PRIMARY_IMAGE_HTML, { "content-type": "text/html" }));
-		const result = await page(POST, fetch, { acceptsImages: true }).read();
-		expect(fetch).toHaveBeenCalledTimes(2);
-		expect(fetch.mock.calls[1]?.[1].headers.Accept).toContain("image/png");
+	it("从正文、srcset 和元数据选择主图，只下载一次并识别图片格式", async () => {
+		const html = `<html><head><meta property="og:image" content="/hero-1280.png"></head><body>
+			<header><img src="/logo.png" alt="Company logo"></header>
+			<article><h1>Field report</h1><p>Verified report body.</p>
+				<picture><source srcset="/hero-640.png 640w, /hero-1280.png 1280w" type="image/png">
+					<img src="/fallback.jpg" width="1280" height="720" alt="Field report overview"></picture>
+				<img class="author-avatar" src="/profile.png" alt="Author avatar">
+			</article></body></html>`;
+		const { read, requests } = page(POST, async url => url.href === POST
+			? httpResponse(200, html, { "content-type": "text/html" })
+			: httpResponse(200, PNG_BYTES, { "content-type": "application/octet-stream" }), { acceptsImages: true });
+		const result = await read();
+		expect(requests).toEqual([POST, "https://example.com/hero-1280.png"]);
 		expect(result.details).toMatchObject({
 			status: "success", completeness: "complete", omissions: [], media: { discovered: 1, returned: 1 },
 		});
@@ -357,15 +363,6 @@ describe("webfetch tool", () => {
 
 	it.each([
 		{
-			name: "文章正文无已知遗漏时报告静态范围内 complete，普通脚本不导致 partial",
-			path: "article",
-			html: `<html><head><meta property="og:type" content="article"></head><body>
-				<article><h1>Static article</h1><p>Complete article body with enough stable content for selection.</p></article>
-				<script src="/ordinary-enhancement.js"></script>
-			</body></html>`,
-			expected: { scope: "static_response", page_kind: "article", text_source: "semantic", completeness: "complete", omissions: [] },
-		},
-		{
 			name: "文章 iframe 进入完整性契约",
 			path: "embedded",
 			html: `<html><head><meta property="og:type" content="article"></head><body>
@@ -376,11 +373,11 @@ describe("webfetch tool", () => {
 			expected: { page_kind: "article", completeness: "partial", omissions: [{ kind: "embedded_content", reason: "iframe_not_fetched" }] },
 		},
 		{
-			name: "客户端空壳报告元数据来源和交互内容遗漏",
+			name: "依赖跨源脚本的客户端空壳只返回元数据并报告遗漏",
 			path: "app",
 			html: `<html><head><title>Client shell</title><meta name="description" content="Only metadata is available."></head>
-			<body><div id="app"></div><script src="/app.js"></script></body></html>`,
-			expected: { page_kind: "generic", text_source: "metadata", completeness: "partial", omissions: [{ kind: "interactive_content", reason: "client_rendered" }] },
+			<body><div id="app"></div><script src="https://cdn.example.com/app.js"></script></body></html>`,
+			expected: { scope: "static_response", text_source: "metadata", completeness: "partial", omissions: [{ kind: "interactive_content", reason: "client_rendered" }] },
 		},
 	])("$name", async ({ path, html, expected }) => {
 		const result = await page(`https://example.com/${path}`, html, { contentType: "text/html" }).read();

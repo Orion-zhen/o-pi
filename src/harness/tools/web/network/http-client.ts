@@ -11,7 +11,7 @@ import type {
 import { isInlineImageMime } from "../../../platform/media/image/types.ts";
 import { classifyNetworkError, networkErrorMessage } from "./errors.ts";
 import { validateRequestUrl } from "./network-policy.ts";
-import { cancelBody, readLimitedResponseBody, responseContentLength, responseMimeType, waitWithSignal } from "./response-body.ts";
+import { cancelBody, readLimitedResponseBody, responseContentLength, responseMimeType, waitWithSignal, type DownloadBudget } from "./response-body.ts";
 import { matchesDomainRule } from "./url-utils.ts";
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -27,10 +27,20 @@ export interface HttpClientOptions {
 	startedAt: number;
 }
 
-type HttpResource = "primary-image" | { preferHtmlForFragment: boolean; omitSupportedImageBody: boolean };
+type HttpResource =
+	| { kind: "page"; preferHtmlForFragment: boolean; omitSupportedImageBody: boolean }
+	| { kind: "image" }
+	| { kind: "script"; signal: AbortSignal; budget: DownloadBudget };
+
+function acceptHeader(resource: HttpResource, fragment: string) {
+	if (resource.kind === "image") return IMAGE_ACCEPT;
+	if (resource.kind === "script") return "*/*";
+	return resource.preferHtmlForFragment && fragment !== "" ? HTML_ACCEPT_HEADER : ACCEPT_HEADER;
+}
 
 /** 首次目标由调用边界校验，重定向在请求链内逐跳校验。 */
 export async function fetchHttpUrl(requested: ValidatedUrl, options: HttpClientOptions, resource: HttpResource): Promise<HttpFetchResult> {
+	if (resource.kind === "script") return fetchWithinDeadline(requested, options, resource, resource.signal);
 	const deadline = createDeadline(options.config.webfetch.timeout_seconds * 1000);
 	const requestSignal = options.context.signal === undefined ? deadline.signal : AbortSignal.any([options.context.signal, deadline.signal]);
 	try {
@@ -51,18 +61,15 @@ async function fetchWithinDeadline(
 	let redirectCount = 0;
 	let authenticated = false;
 
-	function failure(details: WebFetchFailureDetails, httpStatus?: number, finalUrl: string | null = current.displayUrl): Extract<HttpFetchResult, { status: "failed" }> {
+	function failure(details: WebFetchFailureDetails, httpStatus?: number, finalUrl: string | null = current.displayUrl): WebFetchFailureDetails {
 		return {
-			status: "failed",
-			details: {
-				...details,
-				requested_url: requested.displayUrl,
-				...(finalUrl !== null && { final_url: finalUrl }),
-				...(httpStatus !== undefined ? { http_status: httpStatus } : {}),
-				authenticated,
-				redirect_count: redirectCount,
-				duration_ms: Date.now() - options.startedAt,
-			},
+			...details,
+			requested_url: requested.displayUrl,
+			...(finalUrl !== null && { final_url: finalUrl }),
+			...(httpStatus !== undefined && { http_status: httpStatus }),
+			authenticated,
+			redirect_count: redirectCount,
+			duration_ms: Date.now() - options.startedAt,
 		};
 	}
 
@@ -75,17 +82,12 @@ async function fetchWithinDeadline(
 
 	function success(response: WebHttpResponse, body: Uint8Array, omitted?: HttpFetchSuccess["bodyOmitted"]): HttpFetchSuccess {
 		return {
-			status: "success",
-			requestedUrl: requested.displayUrl,
-			finalUrl: current.displayUrl,
-			fragment,
-			httpStatus: response.status,
-			headers: response.headers,
-			body,
-			...(omitted !== undefined ? { bodyOmitted: omitted } : {}),
-			authenticated,
-			redirectCount,
-			downloadedBytes: body.byteLength,
+			response: {
+				requestedUrl: requested.displayUrl, finalUrl: current.displayUrl, httpStatus: response.status,
+				authenticated, redirectCount, downloadedBytes: body.byteLength,
+			},
+			fragment, headers: response.headers, body,
+			...(omitted !== undefined && { bodyOmitted: omitted }),
 		};
 	}
 
@@ -113,7 +115,7 @@ async function fetchWithinDeadline(
 					signal,
 					headers: {
 						"User-Agent": options.config.webfetch.user_agent,
-						Accept: resource === "primary-image" ? IMAGE_ACCEPT : resource.preferHtmlForFragment && fragment !== "" ? HTML_ACCEPT_HEADER : ACCEPT_HEADER,
+						Accept: acceptHeader(resource, fragment),
 						"Accept-Encoding": "gzip, deflate, br",
 						...(cookieAccess.header !== undefined ? { Cookie: cookieAccess.header } : {}),
 					},
@@ -137,6 +139,9 @@ async function fetchWithinDeadline(
 				redirectCount += 1;
 				const next = validateRequestUrl(location, options.context.privateNetworkGrant?.origin, currentUrl);
 				if ("status" in next) return failure(next, response.status, next.requested_url ?? null);
+				if (resource.kind === "script" && next.url.origin !== requested.url.origin) {
+					return failure(fetchFailure("BLOCKED_ADDRESS", "Cross-origin script redirect."));
+				}
 				current = next;
 				// Location 没有 fragment 时继承原锚点，显式 # 则清空。
 				if (location.includes("#")) fragment = next.fragment;
@@ -145,7 +150,7 @@ async function fetchWithinDeadline(
 
 			const mime = responseMimeType(response.headers);
 			if (
-				resource !== "primary-image" && resource.omitSupportedImageBody
+				resource.kind === "page" && resource.omitSupportedImageBody
 				&& response.status >= 200 && response.status < 300
 				&& isInlineImageMime(mime)
 			) {
@@ -175,9 +180,11 @@ async function fetchWithinDeadline(
 				});
 			};
 			onProgress();
-			const imageResponse = resource === "primary-image" || mime.startsWith("image/");
-			const maxBytes = imageResponse ? options.config.webfetch.media.response_bytes : options.config.webfetch.limits.response_bytes;
-			const body = await readLimitedResponseBody(response, { maxBytes, signal, onProgress });
+			const { media, limits } = options.config.webfetch;
+			const budget = resource.kind === "script" ? resource.budget : {
+				remaining: resource.kind === "image" || mime.startsWith("image/") ? media.response_bytes : limits.response_bytes,
+			};
+			const body = await readLimitedResponseBody(response, { budget, signal, onProgress });
 			if (body.status === "failed") {
 				const code = body.code === "ABORTED" ? abortCode() : body.code;
 				return failure(fetchFailure(code, body.message), response.status);
@@ -185,7 +192,7 @@ async function fetchWithinDeadline(
 			// 普通响应仍在正文读取成功后更新 Cookie，超限或下载失败不更新。
 			const cookieError = await saveCookies();
 			if (cookieError !== undefined) return failure(cookieError, response.status);
-			if (response.status < 200 || response.status >= 300) {
+			if (resource.kind !== "script" && (response.status < 200 || response.status >= 300)) {
 				return failure({
 					status: "failed",
 					error: { code: "HTTP_ERROR", message: `${response.status} ${response.statusText || "HTTP error"}` },

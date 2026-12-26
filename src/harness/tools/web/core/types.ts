@@ -65,7 +65,7 @@ export type WebFetchRange = {
 
 export interface WebFetchSuccessDetails {
 	status: "success";
-	scope: "static_response";
+	scope: "static_response" | "rendered";
 	page_kind: WebFetchPageKind;
 	text_source: WebFetchTextSource;
 	completeness: "complete" | "partial";
@@ -76,9 +76,11 @@ export interface WebFetchSuccessDetails {
 	title?: string;
 	/** 原生锚点选区，字符范围相对此选区。 */
 	anchor?: string;
-	content_type?: string;
+	content_type: string;
 	charset?: string;
 	format: WebFetchOutputFormat;
+	file?: string;
+	image?: string;
 	pdf?: { total_pages: number; pages: string; next_pages?: string };
 	downloaded_bytes: number;
 	total_chars: number;
@@ -174,6 +176,7 @@ export interface WebFetchExecutionContext {
 	signal?: AbortSignal;
 	onUpdate?: (partial: { content: string; details: WebFetchProgressDetails }) => void;
 	acceptsImages: boolean;
+	saveFile(data: string | Uint8Array, extension: string): Promise<string>;
 }
 
 export interface WebSearchExecutionContext {

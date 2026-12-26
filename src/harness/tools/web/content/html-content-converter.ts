@@ -1,4 +1,3 @@
-import { parseHTML } from "linkedom";
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 
@@ -8,7 +7,7 @@ import { selectHtmlAnchor } from "./html-anchor.ts";
 import { removeHtmlOutputNoise, selectHtmlContent } from "./html-content-selector.ts";
 import { extractDeferredContent } from "./html-deferred-content.ts";
 import { analyzeHtmlPage, type PageAnalysis, type TextCandidate } from "./html-page-analyzer.ts";
-import type { ContentConversion, HtmlReadabilityOptions } from "./types.ts";
+import type { ContentConversion, HtmlPage } from "./types.ts";
 import type { WebFetchFailureDetails, WebFetchTextSource } from "../core/types.ts";
 import { selectedImageUrls, selectPrimaryImage } from "./html-image-selection.ts";
 
@@ -29,16 +28,18 @@ const turndown = new TurndownService({
 });
 turndown.use(gfm);
 
-/** 仅在读取 HTML 正文时加载 DOM 和转换器。 */
+interface HtmlOptions {
+	finalUrl: string;
+	mime: string;
+	charset: string;
+	charThreshold: number;
+	mediaEnabled: boolean;
+}
+
 export function htmlToMarkdown(
-	html: string,
-	finalUrl: string,
-	mime: string,
-	options: HtmlReadabilityOptions,
-	charset: string | undefined,
-	mediaEnabled: boolean,
+	{ document, scripts }: HtmlPage,
+	{ finalUrl, mime, charset, charThreshold, mediaEnabled }: HtmlOptions,
 ): ContentConversion | WebFetchFailureDetails {
-	let { document } = parseHTML(html);
 	const fragment = new URL(finalUrl).hash;
 	let anchor: string | undefined;
 	if (fragment !== "") {
@@ -47,9 +48,9 @@ export function htmlToMarkdown(
 		document = selection.document;
 		anchor = selection.anchor;
 	}
-	const analysis = analyzeHtmlPage(document, finalUrl, mime, mediaEnabled);
+	const analysis = analyzeHtmlPage({ document, scripts }, finalUrl, mime, mediaEnabled);
 	const { fragments, evidence: deferredFragments } = extractDeferredContent(document);
-	const selected = selectDocumentBody(document, finalUrl, options, analysis, mediaEnabled, anchor !== undefined);
+	const selected = selectDocumentBody(document, finalUrl, charThreshold, analysis, mediaEnabled, anchor !== undefined);
 	const title = analysis.metadata.heading ?? selected.title ?? analysis.metadata.title;
 	const deferred = fragments.map(fragment => fragmentToMarkdown(fragment, document, finalUrl));
 	const text = composeSections(title, selected, analysis, deferred);
@@ -58,6 +59,7 @@ export function htmlToMarkdown(
 	return {
 		text,
 		format: "markdown",
+		scope: scripts === "rendered" ? "rendered" : "static_response",
 		analysis: {
 			pageKind: analysis.pageKind,
 			textSource: selected.source,
@@ -66,7 +68,7 @@ export function htmlToMarkdown(
 			...(primaryMediaUrl !== undefined ? { primaryMedia: { url: primaryMediaUrl } } : {}),
 		},
 		contentType: mime,
-		...(charset ? { charset } : {}),
+		charset,
 		...(title ? { title } : {}),
 		...(anchor !== undefined ? { anchor } : {}),
 	};
@@ -84,24 +86,22 @@ interface SelectedBody {
 function selectDocumentBody(
 	document: Document,
 	finalUrl: string,
-	options: HtmlReadabilityOptions,
+	charThreshold: number,
 	analysis: PageAnalysis,
 	mediaEnabled: boolean,
 	anchored: boolean,
 ): SelectedBody {
-	if (!analysis.omissions.some(item => item.reason === "client_rendered")) {
-		prepareHtml(document, finalUrl);
-		const selection = anchored
-			? { root: document.body, source: "semantic" as const, blockCount: document.body.childElementCount, title: undefined }
-			: selectHtmlContent(document, options, analysis);
-		if (selection) {
-			const { root, source, title, blockCount } = selection;
-			return {
-				text: markdownFromHtml(root),
-				source, title, blockCount,
-				mediaUrls: mediaEnabled ? selectedImageUrls(root, finalUrl) : new Set(),
-			};
-		}
+	prepareHtml(document, finalUrl);
+	const selection = anchored
+		? { root: document.body, source: "semantic" as const, blockCount: document.body.childElementCount, title: undefined }
+		: selectHtmlContent(document, charThreshold, analysis);
+	if (selection) {
+		const { root, source, title, blockCount } = selection;
+		return {
+			text: markdownFromHtml(root),
+			source, title, blockCount,
+			mediaUrls: mediaEnabled ? selectedImageUrls(root, finalUrl) : new Set(),
+		};
 	}
 
 	const structured = analysis.textCandidates.find(candidate => candidate.kind === "article_body")

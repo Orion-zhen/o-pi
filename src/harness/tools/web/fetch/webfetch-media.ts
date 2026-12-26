@@ -6,7 +6,6 @@ import { responseMimeType } from "../network/response-body.ts";
 import type {
 	WebFetchFailureDetails,
 	WebFetchMedia,
-	WebFetchMode,
 	WebFetchOmission,
 } from "../core/types.ts";
 
@@ -22,28 +21,28 @@ interface PrimaryMediaResult {
 /** 识别直接图片响应，非图片候选交给普通内容转换器。 */
 export async function directImageConversion(
 	http: HttpFetchSuccess,
-	mode: Exclude<WebFetchMode, "image">,
 	maxBytes: number,
 	mediaEnabled: boolean,
 ): Promise<ContentConversion | WebFetchFailureDetails | undefined> {
 	const declaredMime = responseMimeType(http.headers);
 	const declaredImage = declaredMime.startsWith("image/");
-	if (mode !== "readable" || !(declaredMime === "" || declaredMime === "application/octet-stream" || declaredImage)) return undefined;
+	if (declaredMime && declaredMime !== "application/octet-stream" && !declaredImage) return undefined;
 	const omitted = http.bodyOmitted === "skipped_image_body";
 	const mimeType = omitted ? declaredMime : await detectImageMime(http.body);
 	if (mimeType === undefined) {
 		return declaredImage ? fetchFailure("UNSUPPORTED_CONTENT_TYPE", "response bytes are not a supported image.") : undefined;
 	}
-	if (!omitted && http.body.byteLength > maxBytes) return fetchFailure("RESPONSE_TOO_LARGE", `image response exceeds ${maxBytes} bytes.`);
+	if (http.body.byteLength > maxBytes) return fetchFailure("RESPONSE_TOO_LARGE", `image response exceeds ${maxBytes} bytes.`);
 	return {
 		text: `Image response [${mimeType}]`,
 		format: "image",
+		scope: "static_response",
 		analysis: {
 			pageKind: "image",
 			textSource: "metadata",
 			omissions: [],
 			deferredFragments: { discovered: 0, resolved: 0, limited: false },
-			...(mediaEnabled && omitted ? { primaryMedia: { url: http.finalUrl } } : {}),
+			...(mediaEnabled && omitted ? { primaryMedia: { url: http.response.finalUrl } } : {}),
 		},
 		contentType: mimeType,
 		...(mediaEnabled && !omitted ? { directMedia: { data: http.body, mimeType } } : {}),
@@ -54,16 +53,17 @@ export async function directImageConversion(
 export async function resolvePrimaryMedia(
 	conversion: ContentConversion,
 	options: HttpClientOptions,
-): Promise<PrimaryMediaResult> {
+): Promise<PrimaryMediaResult | WebFetchFailureDetails> {
 	const primary = conversion.directMedia ?? conversion.analysis.primaryMedia;
 	if (primary === undefined) return {};
 	if (!options.context.acceptsImages) return omittedMedia("model_no_image_input");
 	if ("data" in primary) return { media: primary };
 	const requested = validateRequestUrl(primary.url, options.context.privateNetworkGrant?.origin);
 	if ("status" in requested) return omittedMedia("media_fetch_failed");
-	const fetched = await fetchHttpUrl(requested, options, "primary-image");
-	if (fetched.status === "failed") {
-		return omittedMedia(fetched.details.error.code === "RESPONSE_TOO_LARGE" ? "media_too_large" : "media_fetch_failed");
+	const fetched = await fetchHttpUrl(requested, options, { kind: "image" });
+	if ("status" in fetched) {
+		if (fetched.error.code === "ABORTED") return fetched;
+		return omittedMedia(fetched.error.code === "RESPONSE_TOO_LARGE" ? "media_too_large" : "media_fetch_failed");
 	}
 	const mimeType = await detectImageMime(fetched.body);
 	if (mimeType === undefined) return omittedMedia("unsupported_media_type");

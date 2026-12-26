@@ -1,5 +1,6 @@
 import { isRecord } from "../../../platform/record.ts";
 import type { WebFetchOmission, WebFetchPageKind as PageKind } from "../core/types.ts";
+import type { HtmlPage } from "./types.ts";
 import { createAvatarClassifier } from "./html-avatar-filter.ts";
 import { DECORATIVE_PATTERN, imageSources, type ImageCandidate } from "./html-image-selection.ts";
 import { httpUrlWithoutFragment, normalizeText, positiveDimension, schemaType, uniqueHeading } from "./html-values.ts";
@@ -32,7 +33,7 @@ const JSON_LD_MAX_SCRIPTS = 64;
 const JSON_LD_MAX_OBJECTS = 500;
 const JSON_LD_MAX_NODES = 2_000;
 const JSON_LD_MAX_DEPTH = 20;
-const BODY_TEXT_THRESHOLD = 160;
+const IMAGE_PAGE_TEXT_LIMIT = 160;
 
 const ARTICLE_TYPES = new Set([
 	"article", "newsarticle", "blogposting", "report", "review", "scholarlyarticle", "techarticle", "socialmediaposting",
@@ -52,7 +53,7 @@ interface JsonLdFacts {
 }
 
 /** 从已解析页面提取正文、元数据和图片候选，不保留 DOM 节点或脚本源码。 */
-export function analyzeHtmlPage(document: Document, finalUrl: string, mime: string, mediaEnabled: boolean): PageAnalysis {
+export function analyzeHtmlPage({ document, scripts }: HtmlPage, finalUrl: string, mime: string, mediaEnabled: boolean): PageAnalysis {
 	const base = document.querySelector("base[href]")?.getAttribute("href");
 	const baseUrl = httpUrlWithoutFragment(normalizeText(base), finalUrl) ?? finalUrl;
 	const documentTitle = normalizeText(document.querySelector("title")?.textContent);
@@ -67,7 +68,7 @@ export function analyzeHtmlPage(document: Document, finalUrl: string, mime: stri
 	const omissions: WebFetchOmission[] = [];
 	if (dom.iframe) omissions.push({ kind: "embedded_content", reason: "iframe_not_fetched" });
 	if (jsonLd.limited) omissions.push({ kind: "structured_data", reason: "invalid_or_limited" });
-	if ((title || description) && dom.externalScript && !textLength && !hasMedia) {
+	if (scripts !== "none" && !textLength && !hasMedia && !jsonLd.textCandidates.length) {
 		omissions.push({ kind: "interactive_content", reason: "client_rendered" });
 	}
 	const imageCandidates = mediaEnabled ? [...meta.ogImages, ...meta.twitterImages, ...jsonLd.imageCandidates] : [];
@@ -83,7 +84,7 @@ export function analyzeHtmlPage(document: Document, finalUrl: string, mime: stri
 			modifiedAt: jsonLd.modifiedAt,
 		},
 		pageKind: mimeKind(mime) ?? jsonLd.pageKind ?? openGraphKind(meta.ogType) ?? dom.kind
-			?? (dom.image && textLength < BODY_TEXT_THRESHOLD ? "image" : "generic"),
+			?? (dom.image && textLength < IMAGE_PAGE_TEXT_LIMIT ? "image" : "generic"),
 		textCandidates: jsonLd.textCandidates,
 		imageCandidates,
 		omissions,
@@ -369,12 +370,12 @@ function visibleBodyFacts(body: Element) {
 	let hasMedia = false;
 	let previousWhitespace = true;
 	const pending: Node[] = [...body.childNodes];
-	while (textLength < BODY_TEXT_THRESHOLD) {
+	while (textLength < IMAGE_PAGE_TEXT_LIMIT) {
 		const node = pending.pop();
 		if (node === undefined) break;
 		if (node.nodeType === 3) {
 			const value = node.nodeValue ?? "";
-			for (let index = 0; index < value.length && textLength < BODY_TEXT_THRESHOLD; index += 1) {
+			for (let index = 0; index < value.length && textLength < IMAGE_PAGE_TEXT_LIMIT; index += 1) {
 				const whitespace = /\s/u.test(value[index] ?? "");
 				if (!whitespace || !previousWhitespace) textLength += 1;
 				previousWhitespace = whitespace;
@@ -383,7 +384,8 @@ function visibleBodyFacts(body: Element) {
 		}
 		if (node.nodeType !== 1) continue;
 		const element = node as Element;
-		if (["script", "style", "template", "noscript"].includes(element.localName)) continue;
+		if (["script", "style", "template", "noscript"].includes(element.localName)
+			|| element.hasAttribute("hidden") || element.getAttribute("aria-hidden") === "true") continue;
 		if (["img", "picture", "video", "audio"].includes(element.localName)) hasMedia = true;
 		for (const child of element.childNodes) pending.push(child);
 	}
@@ -394,9 +396,8 @@ function collectDomPresence(document: Document) {
 	let kind: PageKind | undefined;
 	let image = false;
 	let iframe = false;
-	let externalScript = false;
 	for (const element of document.querySelectorAll(
-		'article, [itemprop="articleBody"], video, audio, picture, img, iframe, script[src]',
+		'article, [itemprop="articleBody"], video, audio, picture, img, iframe',
 	)) {
 		const tag = element.localName;
 		if (tag === "article" || element.getAttribute("itemprop") === "articleBody") kind = "article";
@@ -404,7 +405,6 @@ function collectDomPresence(document: Document) {
 		else if (tag === "audio") kind ??= "audio";
 		else if (tag === "picture" || tag === "img") image = true;
 		else if (tag === "iframe") iframe = true;
-		else if (tag === "script") externalScript = true;
 	}
-	return { kind, image, iframe, externalScript };
+	return { kind, image, iframe };
 }

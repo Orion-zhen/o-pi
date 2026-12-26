@@ -1,5 +1,9 @@
 import type { WebHttpBodyReader, WebHttpHeaders, WebHttpResponse } from "./types.ts";
 
+export interface DownloadBudget {
+	remaining: number;
+}
+
 type ResponseBodyReadResult =
 	| { status: "success"; bytes: Uint8Array }
 	| { status: "failed"; code: "RESPONSE_TOO_LARGE" | "ABORTED" | "CONNECTION_FAILED"; message: string };
@@ -20,12 +24,13 @@ export async function waitWithSignal<T>(signal: AbortSignal, start: () => Promis
 /** 下载前检查声明的大小，下载时另按实际字节数限流。 */
 export async function readLimitedResponseBody(
 	response: WebHttpResponse,
-	{ maxBytes, signal, onProgress }: {
-		maxBytes: number;
+	{ budget, signal, onProgress }: {
+		budget: DownloadBudget;
 		onProgress?: (receivedBytes: number) => void;
 		signal: AbortSignal;
 	},
 ): Promise<ResponseBodyReadResult> {
+	const maxBytes = budget.remaining;
 	function tooLarge(resource: { cancel(): Promise<void> } | null): ResponseBodyReadResult {
 		cancelBody(resource);
 		return { status: "failed", code: "RESPONSE_TOO_LARGE", message: `response exceeded ${maxBytes} bytes.` };
@@ -42,17 +47,16 @@ export async function readLimitedResponseBody(
 	try {
 		return await waitWithSignal<ResponseBodyReadResult>(signal, async () => {
 			const chunks: Uint8Array[] = [];
-			let total = 0;
 			while (true) {
 				const { done, value } = await reader.read();
 				signal.throwIfAborted();
 				if (done) break;
-				total += value.byteLength;
-				if (total > maxBytes) return tooLarge(reader);
+				budget.remaining -= value.byteLength;
+				if (budget.remaining < 0) return tooLarge(reader);
 				chunks.push(value);
-				onProgress?.(total);
+				onProgress?.(maxBytes - budget.remaining);
 			}
-			const bytes = new Uint8Array(total);
+			const bytes = new Uint8Array(maxBytes - budget.remaining);
 			let offset = 0;
 			for (const chunk of chunks) {
 				bytes.set(chunk, offset);

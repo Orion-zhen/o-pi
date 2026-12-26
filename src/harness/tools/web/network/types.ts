@@ -7,23 +7,26 @@ export interface ValidatedUrl {
 	fragment: string;
 }
 
-export interface HttpFetchSuccess {
-	status: "success";
+export interface HttpResponseSummary {
 	requestedUrl: string;
 	finalUrl: string;
-	/** 留给内容选区，HTTP 请求不发送 fragment。 */
-	fragment: string;
 	httpStatus: number;
-	headers: WebHttpHeaders;
-	body: Uint8Array;
-	/** 明确不会返回直接图片时，只读响应头并取消正文。 */
-	bodyOmitted?: "skipped_image_body";
 	authenticated: boolean;
 	redirectCount: number;
 	downloadedBytes: number;
 }
 
-export type HttpFetchResult = HttpFetchSuccess | { status: "failed"; details: WebFetchFailureDetails };
+export interface HttpFetchSuccess {
+	response: HttpResponseSummary;
+	/** 留给内容选区，HTTP 请求不发送 fragment。 */
+	fragment: string;
+	headers: WebHttpHeaders;
+	body: Uint8Array;
+	/** 明确不会返回直接图片时，只读响应头并取消正文。 */
+	bodyOmitted?: "skipped_image_body";
+}
+
+export type HttpFetchResult = HttpFetchSuccess | WebFetchFailureDetails;
 
 export interface WebHttpHeaders {
 	get(name: string): string | null;

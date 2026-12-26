@@ -47,7 +47,7 @@ export function bindWorkspaceExecution(session: WorkspaceSession, { workspace, h
 	const files = createFileTools(register, appendEntry, target.files);
 	const keepObservations = (reason: SessionStartReason | "quit") => reason === "reload" || session.canResume;
 	bindSkillTool(register, appendEntry, session.resources);
-	const closeWeb = createWebTools(register);
+	const closeWeb = createWebTools(register, target.site.saveTempFile);
 	const subagent = child ? undefined : bindSubagent(register, {
 		...port, loadout: session.loadout, get pause() { return session.suspension.signal; },
 		resumeRun: id => session.activeBatch.resumeRun(id),

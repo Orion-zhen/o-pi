@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import pLimit from "p-limit";
 import { TREE_SITTER_LANGUAGES } from "../../src/harness/platform/syntax-tree/grammars.ts";
 import { appWorkers, bundle } from "./bundle.mjs";
@@ -43,6 +44,8 @@ export async function localAssets(root, platform) {
 	if (platform.os !== "win32" && platform.os !== "android") files.push([path.join(root, "assets/sudo-askpass.sh"), "assets/sudo-askpass.sh"]);
 	for (const name of ["README.md", "configs/models.example.jsonc"]) files.push([path.join(root, name), name]);
 	files.push([require.resolve("quickjs-wasi/quickjs.wasm"), "wasm/quickjs.wasm"]);
+	files.push([fileURLToPath(import.meta.resolve("linkedom/worker")), "workers/linkedom.js"]);
+	files.push([path.join(root, "src/harness/tools/web/render/page.js"), "workers/page.js"]);
 	return under("resources", files);
 }
 
@@ -64,9 +67,10 @@ export async function withWorkers(assets, runtime) {
 		workers.push([artifact, `resources/workers/${path.basename(source, ".ts")}.mjs`]);
 	}
 	const result = { ...assets, shared: [...shared, ...workers] };
-	if (runtime === "bun" || !local.length) return result;
-
-	result.local = [...local];
+	if (!local.length) return result;
+	const renderer = await bundle(path.join(root, "src/harness/tools/web/render/render-worker.ts"), runtime);
+	result.local = [...local, [renderer, "resources/workers/render-worker.mjs"]];
+	if (runtime === "bun") return result;
 	for (const [name, entry] of appWorkers()) result.local.push([await bundle(entry, "node"), `${name}.js`]);
 	return result;
 }

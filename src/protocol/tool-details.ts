@@ -45,7 +45,7 @@ export const toolDetails = {
 		results: arr(obj({ rank: num(), url: str(), title: str(), snippet: opt(str()), provider: opt(str()) }, { open: true })),
 	}, { open: true })).check,
 	webfetch: compile(obj({
-		status: lit("success"), scope: lit("static_response"), final_url: str(), title: opt(str()), preview: str(),
+		status: lit("success"), scope: oneOf(["static_response", "rendered"]), final_url: str(), title: opt(str()), preview: str(),
 		format: str(), completeness: oneOf(["complete", "partial"]), http_status: num(),
 		range: union([
 			obj({ kind: lit("read"), start: num(), end: num(), total: num(), next_offset: opt(num()) }, { open: true }),

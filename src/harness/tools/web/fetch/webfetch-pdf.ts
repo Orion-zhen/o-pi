@@ -7,7 +7,7 @@ import type { HttpFetchSuccess } from "../network/types.ts";
 import { responseMimeType } from "../network/response-body.ts";
 import type { SnapshotCache, SnapshotKey } from "./snapshot-cache.ts";
 import { emptySelection, selectText, type FetchIntent, type TextSelection, type TextWindow } from "./text-selection.ts";
-import { failureResult, preview, responseLocation, successContent } from "./webfetch-result.ts";
+import { failureResult, preview, responseDetails, successContent } from "./webfetch-result.ts";
 
 const MAX_IMAGE_PAGES = 20;
 const MAX_TEXT_PAGES = 500;
@@ -28,44 +28,47 @@ export async function executePdfFetch(
 ): Promise<WebFetchResult> {
 	const response = resource.response;
 	const failure = (code: "INVALID_ARGUMENT" | "UNSUPPORTED_CONTENT_TYPE" | "CONVERSION_FAILED" | "ABORTED" | "TIMEOUT", message: string) => failureResult({
-		status: "failed", error: { code, message }, ...responseLocation(response), duration_ms: Date.now() - options.startedAt,
+		status: "failed", error: { code, message }, ...responseDetails(response), duration_ms: Date.now() - options.startedAt,
 	});
 	if (intent.mode === "source") return failure("UNSUPPORTED_CONTENT_TYPE", "PDF has no text source. Use readable or image mode.");
 	const deadline = AbortSignal.timeout(options.config.webfetch.timeout_seconds * 1000);
 	const signal = options.context.signal === undefined ? deadline : AbortSignal.any([deadline, options.context.signal]);
+	let result;
 	try {
-		return await withPdf(resource.bytes, signal, async (document) => {
+		result = await withPdf(resource.bytes, signal, async (document) => {
 			const ranges = selectPages(pages, document.pageCount);
-			if (typeof ranges === "string") return failure("INVALID_ARGUMENT", ranges);
+			if (typeof ranges === "string") return ranges;
 			const count = ranges.reduce((sum, range) => sum + range.end - range.start + 1, 0);
-			if (intent.mode !== "image" && count > MAX_TEXT_PAGES) return failure("INVALID_ARGUMENT", `PDF text selection exceeds ${MAX_TEXT_PAGES} pages. Set pages to a smaller range.`);
+			if (intent.mode !== "image" && count > MAX_TEXT_PAGES) return `PDF text selection exceeds ${MAX_TEXT_PAGES} pages. Set pages to a smaller range.`;
 			const output = intent.mode === "image"
 				? await renderPages(document, ranges, resource.textPages)
 				: await extractText(document, ranges, resource.textPages, intent);
-			signal.throwIfAborted();
-			const { media, selection, omissions, textPages } = output;
-			const previous = snapshot === "hit" ? resource : undefined;
-			const stored = textPages !== previous?.textPages && options.snapshots.setPdf(cacheKey, { ...resource, textPages }, previous);
-			const details: WebFetchSuccessDetails = {
-				status: "success", scope: "static_response", page_kind: "pdf", text_source: media ? "metadata" : "pdf",
-				completeness: media ? "complete" : "partial", omissions,
-				...responseLocation(response),
-				...(document.metadata.title ? { title: document.metadata.title } : {}),
-				content_type: "application/pdf", format: media ? "image" : "text",
-				pdf: { total_pages: document.pageCount, ...output.pages },
-				downloaded_bytes: response.downloadedBytes, total_chars: selection.range.total, range: selection.range,
-				authenticated: response.authenticated, redirect_count: response.redirectCount,
-				snapshot: snapshot === "hit" ? "hit" : stored ? "created" : snapshot,
-				deferred_fragments: { discovered: 0, resolved: 0, limited: false },
-				media: { discovered: media ? count : 0, returned: media?.length ?? 0 },
-				duration_ms: Date.now() - options.startedAt, preview: preview(selection.text),
-			};
-			return { content: successContent(details, selection.text), details, ...(media ? { media } : {}) };
+			return { ...output, count, title: document.metadata.title, total: document.pageCount };
 		});
 	} catch (error) {
 		if (signal.aborted) return failure(options.context.signal?.aborted ? "ABORTED" : "TIMEOUT", "PDF processing was aborted.");
 		return failure("CONVERSION_FAILED", error instanceof Error ? error.message : String(error));
 	}
+	if (typeof result === "string") return failure("INVALID_ARGUMENT", result);
+
+	const { media, selection, omissions, textPages, count, title, total } = result;
+	const previous = snapshot === "hit" ? resource : undefined;
+	const stored = textPages !== previous?.textPages && options.snapshots.setPdf(cacheKey, { ...resource, textPages }, previous);
+	const details: WebFetchSuccessDetails = {
+		status: "success", scope: "static_response", page_kind: "pdf", text_source: media ? "metadata" : "pdf",
+		completeness: media ? "complete" : "partial", omissions,
+		...responseDetails(response),
+		...(title && { title }),
+		file: await options.context.saveFile(resource.bytes, "pdf"),
+		content_type: "application/pdf", format: media ? "image" : "text",
+		pdf: { total_pages: total, ...result.pages },
+		downloaded_bytes: response.downloadedBytes, total_chars: selection.range.total, range: selection.range,
+		snapshot: snapshot === "hit" ? "hit" : stored ? "created" : snapshot,
+		deferred_fragments: { discovered: 0, resolved: 0, limited: false },
+		media: { discovered: media ? count : 0, returned: media?.length ?? 0 },
+		duration_ms: Date.now() - options.startedAt, preview: preview(selection.text),
+	};
+	return { content: successContent(details, selection.text), details, ...(media && { media }) };
 }
 
 interface PdfOutput {

@@ -5,6 +5,7 @@ import { defaultCookiePath } from "../../../../src/harness/tools/web/config.ts";
 import { createWebFetchRuntime } from "../../../../src/harness/tools/web/fetch/webfetch-runtime.ts";
 import type { WebHttpFetch } from "../../../../src/harness/tools/web/network/types.ts";
 import { httpResponse } from "../../../helpers/http.ts";
+import { textOnly } from "./fetch-fixture.ts";
 import { useTestConfigs } from "../../../helpers/lifecycle.ts";
 
 const configFile = useTestConfigs();
@@ -22,7 +23,7 @@ beforeEach(async () => {
 });
 
 function read(url = origin) {
-	return runtime.fetch({ url }, { acceptsImages: false });
+	return runtime.fetch({ url }, textOnly);
 }
 
 describe("webfetch cookies", () => {

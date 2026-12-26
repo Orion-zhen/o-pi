@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import type { Server } from "node:net";
+import { join } from "node:path";
 import { beforeEach, onTestFinished } from "vitest";
 
+import { hostSite } from "../../../../src/harness/workspace/site.ts";
 import { preflightWebFetch } from "../../../../src/harness/tools/web/fetch/approval-preflight.ts";
 import { createWebTools } from "../../../../src/harness/tools/web/register.ts";
 import { useTestConfigs } from "../../../helpers/lifecycle.ts";
@@ -29,10 +32,13 @@ export async function approved(url: string, extra: Record<string, unknown> = {})
 export function useWebTools() {
 	const configFile = useTestConfigs();
 	let tools: CapturedTool[];
+	let sessionId: string;
 	beforeEach(() => {
+		sessionId = randomUUID();
+		onTestFinished(() => rm(join(hostSite.temporaryDirectory, "o-pi", "webfetch", sessionId), { recursive: true, force: true }));
 		const { registered, register } = captureTools();
 		tools = registered;
-		return createWebTools(register);
+		return createWebTools(register, hostSite.saveTempFile);
 	});
 	function configure(config: unknown) {
 		return writeFile(configFile("web-tools"), JSON.stringify(config));
@@ -40,7 +46,9 @@ export function useWebTools() {
 	function execute(name: "websearch" | "webfetch", params: Record<string, unknown>, vision = false) {
 		const tool = tools.find(tool => tool.name === name);
 		if (!tool) throw new Error(`缺少工具 ${name}`);
-		return tool.execute(name, params, undefined, undefined, { model: { input: vision ? ["text", "image"] : ["text"] } });
+		return tool.execute(name, params, undefined, undefined, {
+			model: { input: vision ? ["text", "image"] : ["text"] }, sessionManager: { getSessionId: () => sessionId },
+		});
 	}
 	return { configure, execute };
 }

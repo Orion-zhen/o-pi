@@ -11,7 +11,7 @@ export const fetchDetails: WebFetchSuccessDetails = {
 	status: "success", scope: "static_response", page_kind: "article", text_source: "readability", completeness: "partial",
 	omissions: [{ kind: "interactive_content", reason: "client_rendered" }],
 	requested_url: "https://react.dev/learn", final_url: "https://react.dev/learn", http_status: 200, title: "React 文档",
-	format: "markdown", downloaded_bytes: 4096, total_chars: 6000,
+	content_type: "text/html", format: "markdown", downloaded_bytes: 4096, total_chars: 6000,
 	range: { kind: "read", start: 0, end: 2000, total: 6000, has_more: true, next_offset: 2000 },
 	authenticated: false, redirect_count: 0, snapshot: "created", deferred_fragments: { discovered: 0, resolved: 0, limited: false },
 	media: { discovered: 0, returned: 0 }, duration_ms: 250,

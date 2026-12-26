@@ -23,7 +23,7 @@ export interface NativeOperationOptions {
 export interface NativeAtomicReplaceOptions extends NativeOperationOptions {
 	readonly mode?: number;
 	/** 临时文件关闭后、重命名前调用。 */
-	readonly beforeCommit: () => Promise<void>;
+	readonly beforeCommit?: () => Promise<void>;
 }
 
 export interface PreviewSource {

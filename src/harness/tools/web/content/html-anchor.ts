@@ -4,7 +4,7 @@ import type { WebFetchFailureDetails } from "../core/types.ts";
 const HEADINGS = "h1, h2, h3, h4, h5, h6";
 const INACTIVE = 'head, script, style, template, noscript, [hidden], [aria-hidden="true"]';
 
-/** 按真实锚点缩小静态 DOM，不生成标题 slug，也不保留整页副本。 */
+/** 按真实锚点缩小 DOM，不生成标题 slug，也不保留整页副本。 */
 export function selectHtmlAnchor(document: Document, fragment: string): { document: Document; anchor: string } | WebFetchFailureDetails {
 	let anchor: string;
 	try {
@@ -66,5 +66,5 @@ function headingLevel(heading: Element): number {
 }
 
 function missingAnchor(): WebFetchFailureDetails {
-	return { status: "failed", error: { code: "ANCHOR_NOT_FOUND", message: "No static anchor target. Retry without the fragment to read the page." } };
+	return { status: "failed", error: { code: "ANCHOR_NOT_FOUND", message: "No anchor target. Retry without the fragment to read the page." } };
 }

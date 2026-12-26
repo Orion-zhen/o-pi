@@ -2,13 +2,10 @@ import { readFile } from "node:fs/promises";
 
 import { describe, expect, it } from "vitest";
 
-import { convertContent } from "../../../../src/harness/tools/web/content/content-converter.ts";
+import { expectFailure, fetchPage, success } from "./fetch-fixture.ts";
 
-const readability = { charThreshold: 500 };
-
-function convert(body: Buffer, path: string, type: string, mode: "readable" | "source" = "readable", media = true) {
-	const headers = new Headers({ "content-type": type });
-	return convertContent(body, headers, `https://example.com/${path}`, mode, readability, media);
+function readHtml(path: string, html: string, contentType = "text/html") {
+	return fetchPage(`https://example.com/${path}`, html, { contentType }).read();
 }
 
 function linkList(length: number, path: string, title: string) {
@@ -28,23 +25,17 @@ function fixture(name: string) {
 	return readFile(new URL(`./fixtures/webfetch/${name}`, import.meta.url), "utf8");
 }
 
-async function convertHtml(path: string, html: string, type = "text/html", media = true) {
-	const result = await convert(Buffer.from(html), path, type, "readable", media);
-	if ("status" in result) throw new Error(`${result.error.code}: ${result.error.message}`);
-	return result;
-}
-
 describe("webfetch content conversion", () => {
-	it("HTML 清理后转 Markdown，选择 article 并绝对化链接", async () => {
-		const result = await convertHtml("docs/page", `
-			<html><head><title>Doc</title><script>bad()</script></head>
-			<body><nav>nav</nav><article><h1>Title</h1><p>See <a href="/guide">guide</a>.</p>${"x".repeat(220)}</article></body></html>`, "text/html; charset=utf-8");
-		expect(result).toMatchObject({ format: "markdown", title: "Title", charset: "utf-8" });
-		expectText(result.text, { includes: ["# Title", "https://example.com/guide"], excludes: ["bad()", "nav"] });
+	it("文章转 Markdown 时使用脚本更新后的标题，清理导航并补全链接", async () => {
+		const result = await readHtml("docs/page", `
+			<html><body><nav>Navigation</nav><article><h1>Draft</h1><p>See <a href="/guide">guide</a>.</p></article>
+			<script>document.querySelector('h1').textContent = 'Published article'</script></body></html>`, "text/html; charset=utf-8");
+		expect(success(result)).toMatchObject({ scope: "rendered", format: "markdown", title: "Published article", charset: "utf-8" });
+		expectText(result.content, { includes: ["# Published article", "https://example.com/guide"], excludes: ["Draft", "Navigation"] });
 	});
 
 	it("用作者结构过滤头像链接，不依赖图片 URL 或 alt 关键词", async () => {
-		const result = await convertHtml("thread", `
+		const result = await readHtml("thread", `
 			<html><body><article>
 				<h1>Discussion</h1>
 				<section>
@@ -66,18 +57,18 @@ describe("webfetch content conversion", () => {
 				</a>
 				<a href="/guides/avatar-parsing">Avatar parsing guide</a>
 			</article></body></html>`);
-		expectText(result.text, {
+		expectText(result.content, {
 			includes: ["[Alice](https://example.com/user/alice)", "[Bob](https://example.com/people/bob)",
 				"[Dave](https://example.com/user/dave)", "https://example.com/assets/unknown.png"],
 			excludes: ["opaque-a.png", "opaque-b.png", "opaque-c.png", "opaque-d.png"],
 		});
-		expect(occurrences(result.text, "https://example.com/user/alice")).toBe(1);
-		expect(occurrences(result.text, "https://example.com/people/bob")).toBe(1);
-		expect(result.text).toContain("https://example.com/images/avatar-parsing.png");
+		expect(occurrences(result.content, "https://example.com/user/alice")).toBe(1);
+		expect(occurrences(result.content, "https://example.com/people/bob")).toBe(1);
+		expect(result.content).toContain("https://example.com/images/avatar-parsing.png");
 	});
 
 	it("对延迟正文应用同一头像过滤链", async () => {
-		const result = await convertHtml("thread", `
+		const result = await readHtml("thread", `
 			<html><body>
 				<main><h1>Deferred discussion</h1><div id="comments">Loading</div></main>
 				<template for="comments">
@@ -88,11 +79,11 @@ describe("webfetch content conversion", () => {
 					</section>
 				</template>
 			</body></html>`);
-		expectText(result.text, {
+		expectText(result.content, {
 			includes: ["Deferred comment body remains visible.", "[Carol](https://example.com/u/carol)"],
 			excludes: ["carol-photo.png"],
 		});
-		expect(occurrences(result.text, "https://example.com/u/carol")).toBe(1);
+		expect(occurrences(result.content, "https://example.com/u/carol")).toBe(1);
 	});
 
 	it.each([
@@ -101,8 +92,9 @@ describe("webfetch content conversion", () => {
 		["readable", "<root/>", "application/xml", "xml"],
 		["readable", "plain body", "text/plain", "text"],
 	] as const)("%s 模式保留 %s 原文", async (mode, body, contentType, format) => {
-		const result = await convert(Buffer.from(body), "content", contentType, mode);
-		expect(result).toMatchObject({ format, text: body });
+		const result = await fetchPage("https://example.com/content", body, { contentType }).read({ mode });
+		expect(success(result).format).toBe(format);
+		expect(result.content).toContain(body);
 	});
 
 	it.each([
@@ -110,16 +102,16 @@ describe("webfetch content conversion", () => {
 		["application/octet-stream", {}, { includes: ["Body"], excludes: ["<html>"] }],
 	] as const)(".html URL 在 readable 模式下即使响应头误报 %s 也抽取正文", async (contentType, metadata, text) => {
 		const html = "<html><head><title>Doc</title></head><body><nav>nav</nav><article><h1>Title</h1><p>Body</p></article></body></html>";
-		const result = await convertHtml("docs/page.html", html, contentType);
-		expect(result).toMatchObject({ format: "markdown", contentType, ...metadata });
-		expectText(result.text, text);
+		const result = await readHtml("docs/page.html", html, contentType);
+		expect(success(result)).toMatchObject({ format: "markdown", content_type: contentType, ...metadata });
+		expectText(result.content, text);
 	});
 
 	it.each([
 		["含 NUL 的二进制响应", Buffer.from([65, 0, 66]), "text/plain"],
 		["非法 Content-Type header", Buffer.from("x"), "bad header"],
 	] as const)("拒绝%s", async (_, body, contentType) => {
-		expect(await convert(body, "a.txt", contentType)).toMatchObject({ status: "failed", error: { code: "UNSUPPORTED_CONTENT_TYPE" } });
+		expectFailure(await fetchPage("https://example.com/a.txt", body, { contentType }).read(), "UNSUPPORTED_CONTENT_TYPE");
 	});
 
 	it.each([
@@ -136,17 +128,17 @@ describe("webfetch content conversion", () => {
 			includes: ["# Primary media post"], excludes: ["Competing prose"],
 		},
 	])("$name 时回退到 main", async ({ head, outside, includes, excludes }) => {
-		const result = await convertHtml("post", `
+		const result = await readHtml("post", `
 			<html>${head}<body>
 				<main><h1>Primary media post</h1><img src="/media.jpg" alt="Primary media"></main>
 				${outside}
 			</body></html>`);
-		expect(result).toMatchObject({ format: "markdown", title: "Primary media post" });
-		expectText(result.text, { includes, excludes });
+		expect(success(result)).toMatchObject({ format: "markdown", title: "Primary media post" });
+		expectText(result.content, { includes, excludes });
 	});
 
 	it("延迟长文被 Readability 选为正文时仍合并原始主内容", async () => {
-		const result = await convertHtml("post", `
+		const result = await readHtml("post", `
 			<html><body>
 				<main>
 					<h1>Original media post</h1>
@@ -157,67 +149,28 @@ describe("webfetch content conversion", () => {
 					<section><h2>Replies</h2><p>${"Long deferred discussion. ".repeat(80)}</p></section>
 				</template>
 			</body></html>`);
-		expect(result.title).toBe("Original media post");
-		expectText(result.text, { includes: ["# Original media post", "Long deferred discussion"], excludes: ["Loading replies"] });
+		expect(success(result).title).toBe("Original media post");
+		expectText(result.content, { includes: ["# Original media post", "Long deferred discussion"], excludes: ["Loading replies"] });
 	});
 
 	it("基础帖子与 template[for] 评论分区保留，并清理通用交互控件", async () => {
-		const result = await convertHtml("discussion", await fixture("deferred-template.html"));
-		expectText(result.text, {
+		const result = await readHtml("discussion", await fixture("deferred-template.html"));
+		expectText(result.content, {
 			includes: ["# Image discussion", "Original post summary.", "Legitimate similarly named content.", "https://example.com/post.jpg", "## Deferred content", "First useful deferred comment."],
 			excludes: ["Loading comments", "Join the conversation", "Newest", "Unmatched ordinary template content.", "Unsafe composer"],
 		});
 	});
 
 	it("展开声明式 Shadow DOM，包括受深度限制的嵌套内容", async () => {
-		const result = await convertHtml("components", await fixture("declarative-shadow-dom.html"));
-		expectText(result.text, { includes: ["Stable light DOM introduction.", "## Deferred content", "Visible declarative shadow content.", "Nested declarative shadow detail."] });
+		const result = await readHtml("components", await fixture("declarative-shadow-dom.html"));
+		expectText(result.content, { includes: ["Stable light DOM introduction.", "## Deferred content", "Visible declarative shadow content.", "Nested declarative shadow detail."] });
 	});
 
 	it("提取 body noscript fallback，并过滤危险节点与跟踪像素", async () => {
-		const result = await convertHtml("fallback", await fixture("noscript-fallback.html"));
-		expectText(result.text, {
+		const result = await readHtml("fallback", await fixture("noscript-fallback.html"));
+		expectText(result.content, {
 			includes: ["# Static fallback", "Useful fallback article body.", "https://example.com/diagram.png"],
 			excludes: ["tracking.gif", "bad()", "Unsafe form", "frame.example"],
-		});
-	});
-
-	it("为缺失、重复和循环 template 目标记录稳定跳过原因", async () => {
-		const result = await convertHtml("bounded", `
-			<html><body>
-				<main><h1>Bounded declarations</h1><div id="slot">Loading</div></main>
-				<template for="slot"><p>Resolved once</p></template>
-				<template for="slot"><p>Duplicate</p></template>
-				<template for="missing"><p>Missing</p></template>
-				<div id="cycle"><template for="cycle"><p>Cycle</p></template></div>
-			</body></html>`);
-		expect(result.analysis.deferredFragments).toEqual({ discovered: 4, resolved: 1, limited: false });
-		expectText(result.text, { includes: ["Resolved once"], excludes: ["Duplicate", "Missing", "Cycle"] });
-	});
-
-	it("拒绝歧义或无效声明，并在延迟根内展开 linked template 与 noscript", async () => {
-		const result = await convertHtml("diagnostics", `
-			<html>
-				<head><noscript><p>Head fallback must stay ignored.</p></noscript></head>
-				<body>
-					<main><h1>Declaration diagnostics</h1><div id="ambiguous"></div><div id="ambiguous"></div></main>
-					<template for=""><p>Empty target</p></template>
-					<template for="ambiguous"><p>Ambiguous target</p></template>
-					<template for="unused" shadowrootmode="open"><p>Conflicting declaration</p></template>
-					<template shadowrootmode="invalid"><p>Invalid shadow mode</p></template>
-					<template shadowrootmode="open">
-						<section>
-							<div id="nested">Loading nested</div>
-							<template for="nested"><p>Nested linked content.</p></template>
-							<noscript><p>Nested noscript content.</p></noscript>
-						</section>
-					</template>
-				</body>
-			</html>`);
-		expect(result.analysis.deferredFragments).toEqual({ discovered: 7, resolved: 3, limited: false });
-		expectText(result.text, {
-			includes: ["Nested linked content.", "Nested noscript content."],
-			excludes: ["Loading nested", "Head fallback must stay ignored.", "Empty target", "Ambiguous target", "Conflicting declaration", "Invalid shadow mode"],
 		});
 	});
 
@@ -226,67 +179,35 @@ describe("webfetch content conversion", () => {
 			{ length: 70 },
 			(_, index) => `<x-fragment><template shadowrootmode="open"><p>Fragment ${index}</p></template></x-fragment>`,
 		).join("");
-		const result = await convertHtml("limits", `<html><body><main><h1>Limits</h1></main>${manyShadows}</body></html>`);
-		expect(result.text).toContain("Fragment 0");
-		expect(result.text).not.toContain("Fragment 69");
-		expect(result.analysis.deferredFragments.limited).toBe(true);
+		const result = await readHtml("limits", `<html><body><main><h1>Limits</h1></main>${manyShadows}</body></html>`);
+		expect(result.content).toContain("Fragment 0");
+		expect(result.content).not.toContain("Fragment 69");
+		expect(success(result).deferred_fragments.limited).toBe(true);
 	});
 
 	it("超过声明式嵌套深度时删除更深内容并标记上限", async () => {
 		const nested = `${'<x-depth><template shadowrootmode="open">'.repeat(10)}
 			<p>Too deeply nested</p>
 			${"</template></x-depth>".repeat(10)}`;
-		const result = await convertHtml("depth", `<html><body><main><h1>Depth limit</h1></main>${nested}</body></html>`);
-		expect(result.text).not.toContain("Too deeply nested");
-		expect(result.analysis.deferredFragments.limited).toBe(true);
-	});
-
-	it("统一正文、srcset 和标准元数据候选，去重后选择正文主图而非 logo 或头像", async () => {
-		const result = await convertHtml("report", `
-			<html><head>
-				<meta property="og:image" content="/hero-1280.webp">
-				<meta property="og:image:width" content="1280">
-				<meta property="og:image:height" content="720">
-			</head><body>
-				<header><img src="/brand-logo.png" width="320" height="80" alt="Company logo"></header>
-				<article>
-					<h1>Field report</h1>
-					<p>${"Verified report body. ".repeat(30)}</p>
-					<picture>
-						<source srcset="/hero-640.webp 640w, /hero-1280.webp 1280w" type="image/webp">
-						<img src="/hero-fallback.jpg" srcset="/hero-small.jpg 480w, /hero-large.jpg 1600w"
-							width="1280" height="720" alt="Field report overview">
-					</picture>
-					<img class="author-avatar" src="/profile.png" width="160" height="160" alt="Author avatar">
-				</article>
-			</body></html>`);
-		expect(result.analysis.primaryMedia).toEqual({ url: "https://example.com/hero-1280.webp" });
+		const result = await readHtml("depth", `<html><body><main><h1>Depth limit</h1></main>${nested}</body></html>`);
+		expect(result.content).not.toContain("Too deeply nested");
+		expect(success(result).deferred_fragments.limited).toBe(true);
 	});
 
 	it("普通页面只有 logo 或头像时不选择主图", async () => {
-		const result = await convertHtml("about", `
+		const { read, requests } = fetchPage("https://example.com/about", `
 			<html><body><main>
 				<h1>Organization profile</h1>
 				<p>${"Organization reference text. ".repeat(20)}</p>
 				<img class="site-logo" src="/logo.png" width="400" height="100" alt="Organization logo">
 				<img class="profile-avatar" src="/avatar.jpg" width="192" height="192" alt="User avatar">
-			</main></body></html>`);
-		expect(result.analysis.primaryMedia).toBeUndefined();
-	});
-
-	it("media.mode=off 时跳过 HTML 图片候选且不产生媒体遗漏", async () => {
-		const result = await convertHtml("image", `<main><h1>Image page</h1><p>Stable page body.</p><img src="/cover.jpg" width="1200" height="800"></main>`, "text/html", false);
-		expect(result.analysis).toMatchObject({
-			pageKind: "image",
-			textSource: "semantic",
-			omissions: [],
-			deferredFragments: { discovered: 0, resolved: 0, limited: false },
-		});
-		expect(result.analysis.primaryMedia).toBeUndefined();
+			</main></body></html>`, { contentType: "text/html", mediaMode: "on" });
+		expect(success(await read()).media.discovered).toBe(0);
+		expect(requests).toHaveLength(1);
 	});
 
 	it("解析 JSON-LD 对象、数组和 @graph，只提取已知字段", async () => {
-		const result = await convertHtml("watch/42", `
+		const result = await readHtml("watch/42", `
 			<html><head>
 				<title>Fallback title</title>
 				<script type="application/ld+json">
@@ -308,35 +229,35 @@ describe("webfetch content conversion", () => {
 					]
 				</script>
 			</head><body></body></html>`);
-		expect(result.title).toBe("Structured video");
-		expectText(result.text, { includes: ["# Structured video", "Structured description"] });
+		expect(success(result).title).toBe("Structured video");
+		expectText(result.content, { includes: ["# Structured video", "Structured description"] });
 	});
 
 	it("无效或超限 JSON-LD 产生通用遗漏，SPA 空壳回退到标准元数据", async () => {
 		const oversized = JSON.stringify({ "@type": "Article", articleBody: "x".repeat(300_000) });
-		const result = await convertHtml("app", `
+		const result = await readHtml("app", `
 			<html><head>
 				<title>Shell title</title>
 				<meta name="description" content="Shell description">
 				<meta property="og:title" content="Shell Open Graph title">
 				<script type="application/ld+json">{"broken":</script>
 				<script type="application/ld+json">${oversized}</script>
-			</head><body><div id="app"></div><script src="/app.js"></script></body></html>`);
-		expect(result).toMatchObject({ title: "Shell Open Graph title", format: "markdown" });
-		expectText(result.text, { includes: ["# Shell Open Graph title", "Shell description"] });
-		expect(result.analysis.omissions).toContainEqual({ kind: "structured_data", reason: "invalid_or_limited" });
+			</head><body><div id="app"></div><script src="https://cdn.example.com/app.js"></script></body></html>`);
+		expect(success(result)).toMatchObject({ title: "Shell Open Graph title", format: "markdown" });
+		expectText(result.content, { includes: ["# Shell Open Graph title", "Shell description"] });
+		expect(success(result).omissions).toContainEqual({ kind: "structured_data", reason: "invalid_or_limited" });
 	});
 
 	it("大型商品列表的结构化数据超限时保留正文并标记遗漏", async () => {
 		const items = Array.from({ length: 520 }, (_, i) => ({ "@type": "Product", name: `Book ${i}` }));
-		const result = await convertHtml("catalog", `<html><head><script type="application/ld+json">${JSON.stringify(items)}</script></head>
+		const result = await readHtml("catalog", `<html><head><script type="application/ld+json">${JSON.stringify(items)}</script></head>
 			<body><main><h1>Catalog</h1><p>Available books</p></main></body></html>`);
-		expect(result.text).toContain("Available books");
-		expect(result.analysis.omissions).toContainEqual({ kind: "structured_data", reason: "invalid_or_limited" });
+		expect(result.content).toContain("Available books");
+		expect(success(result).omissions).toContainEqual({ kind: "structured_data", reason: "invalid_or_limited" });
 	});
 
 	it("标题优先级为正文标题、标准元数据标题、document title", async () => {
-		const withHeading = await convertHtml("article", `
+		const withHeading = await readHtml("article", `
 				<head>
 					<title>Document</title>
 					<meta property="og:title" content="Open Graph">
@@ -354,20 +275,16 @@ describe("webfetch content conversion", () => {
 					<p>${"Body ".repeat(120)}</p>
 				</article></body>
 			`);
-		expect(withHeading).toMatchObject({ title: "Article heading" });
-		expect(withHeading.analysis).toMatchObject({ pageKind: "article", textSource: "readability" });
+		expect(success(withHeading)).toMatchObject({ title: "Article heading", page_kind: "article", text_source: "readability" });
 
-		const metadataOnly = await convertHtml("shell", `
+		const metadataOnly = await readHtml("shell", `
 				<head>
 					<title>Document</title>
 					<meta property="og:title" content="Open Graph">
 					<script type="application/ld+json">{"@type":"Article","headline":"Structured"}</script>
 				</head><body></body>
 			`);
-		expect(metadataOnly).toMatchObject({
-			title: "Open Graph",
-			analysis: { textSource: "metadata" },
-		});
+		expect(success(metadataOnly)).toMatchObject({ title: "Open Graph", text_source: "metadata" });
 	});
 
 	it.each([
@@ -375,13 +292,13 @@ describe("webfetch content conversion", () => {
 		["body fallback after unique h1 signal", '<div><h1>Heading source</h1><img src="/cover.jpg" alt="Detailed cover"></div>', "body"],
 		["body", "<body><p>Short body fallback without a semantic container.</p></body>", "body"],
 	] as const)("记录 %s 正文来源", async (_, html, expected) => {
-		const result = await convertHtml("source", html);
-		expect(result.analysis.textSource).toBe(expected);
+		const result = await readHtml("source", html);
+		expect(success(result).text_source).toBe(expected);
 	});
 
 	it("媒体页拒绝导航推荐正文，返回标题、描述和作者元数据", async () => {
 		const recommendations = linkList(60, "recommended", "Recommended video");
-		const result = await convertHtml("video/42", `
+		const result = await readHtml("video/42", `
 			<html><head>
 				<title>Generic video portal</title>
 				<meta property="og:type" content="video.other">
@@ -396,16 +313,15 @@ describe("webfetch content conversion", () => {
 				<div class="video-info"><h1>How the renderer works</h1><span>12K views</span></div>
 				<section class="recommendations"><h2>Recommended</h2><ul>${recommendations}</ul></section>
 			</body></html>`);
-		expect(result).toMatchObject({ title: "How the renderer works" });
-		expectText(result.text, {
+		expect(success(result)).toMatchObject({ title: "How the renderer works", page_kind: "video" });
+		expectText(result.content, {
 			includes: ["# How the renderer works", "A focused explanation of the rendering pipeline.", "**Author:** Alice", "**Published:** 2026-07-22"],
 			excludes: ["Recommended video"],
 		});
-		expect(result.analysis).toMatchObject({ pageKind: "video", primaryMedia: { url: "https://example.com/cover.jpg" } });
 	});
 
 	it("按语义候选质量选择 itemprop articleBody，不混入链接列表", async () => {
-		const result = await convertHtml("article", `
+		const result = await readHtml("article", `
 			<html><body>
 				<section class="toolbar"><a href="/one">One</a><a href="/two">Two</a></section>
 				<div itemprop="articleBody">
@@ -414,12 +330,12 @@ describe("webfetch content conversion", () => {
 				</div>
 				<aside><ul>${'<li><a href="/related">Related item</a></li>'.repeat(80)}</ul></aside>
 			</body></html>`);
-		expectText(result.text, { includes: ["Substantive paragraph with evidence."], excludes: ["Related item", "[One]"] });
+		expectText(result.content, { includes: ["Substantive paragraph with evidence."], excludes: ["Related item", "[One]"] });
 	});
 
 	it("无合格 DOM 候选时先使用 JSON-LD articleBody 和 transcript，再放弃 body 链接农场", async () => {
 		const links = linkList(80, "item", "Trending item");
-		const result = await convertHtml("report", `
+		const result = await readHtml("report", `
 			<html><head>
 				<script type="application/ld+json">
 					{
@@ -431,7 +347,7 @@ describe("webfetch content conversion", () => {
 					}
 				</script>
 			</head><body><div class="trending"><ul>${links}</ul></div></body></html>`);
-		expectText(result.text, {
+		expectText(result.content, {
 			includes: ["# Structured report", "The structured article body contains the verified findings.", "The structured transcript contains supporting remarks."],
 			excludes: ["Trending item", "Structured report summary."],
 		});
@@ -439,25 +355,25 @@ describe("webfetch content conversion", () => {
 
 	it("section 仅按规范化相等和包含关系去重 description 与 transcript", async () => {
 		const repeated = "A stable description already present in the article body.";
-		const result = await convertHtml("deduplicated", `
+		const result = await readHtml("deduplicated", `
 			<html><head>
 				<meta name="description" content="${repeated}">
 				<script type="application/ld+json">
 					{"@type":"Article","headline":"Deduplicated article","description":"${repeated}","transcript":"${repeated}"}
 				</script>
 			</head><body><article><h1>Deduplicated article</h1><p>${repeated}</p></article></body></html>`);
-		expect(occurrences(result.text, repeated)).toBe(1);
+		expect(occurrences(result.content, repeated)).toBe(1);
 	});
 
 	it("已有短段落正文时 metadata description 不补写到正文", async () => {
-		const result = await convertHtml("short", `
+		const result = await readHtml("short", `
 			<html><head><meta name="description" content="Metadata summary must remain supplemental."></head>
 			<body><article><h1>Short article</h1><p>Brief but complete body.</p></article></body></html>`);
-		expectText(result.text, { includes: ["Brief but complete body."], excludes: ["Metadata summary must remain supplemental."] });
+		expectText(result.content, { includes: ["Brief but complete body."], excludes: ["Metadata summary must remain supplemental."] });
 	});
 
 	it("选中正文继续保留 GFM 表格、代码块和绝对链接", async () => {
-		const result = await convertHtml("reference", `
+		const result = await readHtml("reference", `
 			<html><body><article>
 				<h1>Technical reference</h1>
 				<p>${"Technical introduction. ".repeat(30)}</p>
@@ -465,14 +381,14 @@ describe("webfetch content conversion", () => {
 				<pre><code class="language-ts">const mode = "safe";</code></pre>
 				<p>Read the <a href="/guide">complete guide</a>.</p>
 			</article><aside>${"Unrelated sidebar. ".repeat(100)}</aside></body></html>`);
-		expectText(result.text, {
+		expectText(result.content, {
 			includes: ["| Name | Value |", "```", 'const mode = "safe";', "[complete guide](https://example.com/guide)"],
 			excludes: ["Unrelated sidebar"],
 		});
 	});
 
 	it("没有 Readability、语义根、主标题或结构化正文时使用 body fallback", async () => {
-		const result = await convertHtml("plain", `<html><body><div>${"Plain fallback body text. ".repeat(20)}</div></body></html>`);
-		expect(result.text).toContain("Plain fallback body text.");
+		const result = await readHtml("plain", `<html><body><div>${"Plain fallback body text. ".repeat(20)}</div></body></html>`);
+		expect(result.content).toContain("Plain fallback body text.");
 	});
 });

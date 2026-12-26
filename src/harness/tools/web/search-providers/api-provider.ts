@@ -56,7 +56,7 @@ export async function searchApiProvider(options: ResolvedApiProvider, params: No
 			return searchFailure(code, sanitizeError(error, options.key));
 		}
 		const body = await readLimitedResponseBody(response, {
-			maxBytes: options.config.response_bytes, signal,
+			budget: { remaining: options.config.response_bytes }, signal,
 			onProgress(receivedBytes) {
 				context.onUpdate({ content: `Downloading ${receivedBytes} bytes...`, details: { status: "progress", phase: "downloading", received_bytes: receivedBytes } });
 			},

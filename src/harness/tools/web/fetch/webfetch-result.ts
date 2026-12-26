@@ -1,16 +1,18 @@
 import type { WebFetchFailureDetails, WebFetchResult, WebFetchSuccessDetails } from "../core/types.ts";
-import type { WebFetchPage } from "../content/types.ts";
+import type { HttpResponseSummary } from "../network/types.ts";
 import { errorContent } from "../core/runtime-errors.ts";
 import { escapeXml } from "../network/url-utils.ts";
 
-export function responseLocation({ requestedUrl, finalUrl, httpStatus }: WebFetchPage["response"]) {
-	return { requested_url: requestedUrl, final_url: finalUrl, http_status: httpStatus };
+export function responseDetails({ requestedUrl, finalUrl, httpStatus, authenticated, redirectCount }: HttpResponseSummary) {
+	return { requested_url: requestedUrl, final_url: finalUrl, http_status: httpStatus, authenticated, redirect_count: redirectCount };
 }
 
 export function successContent(details: WebFetchSuccessDetails, text: string): string {
 	const partialReasons = [...new Set(details.omissions.map((item) => item.reason))];
 	const attrs = [
 		`kind="${details.page_kind}"`,
+		details.file && `file="${escapeXml(details.file)}"`,
+		details.image && `image="${escapeXml(details.image)}"`,
 		details.pdf !== undefined ? `pages="${details.pdf.pages}/${details.pdf.total_pages}"` : undefined,
 		details.pdf?.next_pages !== undefined ? `next_pages="${details.pdf.next_pages}"` : undefined,
 		details.range.kind === "find" ? `matches="${details.range.matches}"` : undefined,

@@ -9,6 +9,7 @@ import type { WebHttpFetch, WebHttpResponse } from "../../../../src/harness/tool
 import { createWebToolsRuntime } from "../../../../src/harness/tools/web/runtime.ts";
 import { type ApiProvider, apiResponse, requestGate } from "./search-fixture.ts";
 import { mockWebToolsConfig } from "./config-fixture.ts";
+import { textOnly } from "./fetch-fixture.ts";
 import { httpResponse } from "../../../helpers/http.ts";
 import { useTestConfigs, preserveEnv, useTempDir } from "../../../helpers/lifecycle.ts";
 
@@ -20,7 +21,6 @@ vi.mock("undici/index.js", async (importOriginal) => ({
 }));
 
 const params = { query: "official pi docs", limit: 1 };
-const textOnly = { acceptsImages: false };
 const runtimes: WebToolsRuntime[] = [];
 const temp = useTempDir("o-pi-web-runtime-");
 const configFile = useTestConfigs();

@@ -66,6 +66,7 @@ export type RecordRequest = [op: "list", path: string] | ProjectResourceRequest;
 
 export type Request =
 	| [op: "realpath", path: string]
+	| [op: "save-temp-file", name: string, base64: string]
 	| [op: "preview-stat", name: string]
 	| [op: "preview-read", name: string, version: string, offset: number, length: number]
 	| [op: "project-config", file: string]

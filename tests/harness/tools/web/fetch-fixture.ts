@@ -17,12 +17,17 @@ export interface PageOptions {
 	mediaMode?: MediaMode;
 }
 
+export const textOnly: WebFetchExecutionContext = {
+	acceptsImages: false,
+	saveFile: async (_data, extension) => `/tmp/page.${extension}`,
+};
+
 export function fetchPage(url: string, source: PageSource, { contentType = "text/plain", acceptsImages = true, mediaMode }: PageOptions = {}) {
 	const requests: string[] = [];
 	const respond: WebHttpFetch = typeof source === "function" ? source : async () => httpResponse(200, source, { "content-type": contentType });
 	const { webfetch } = defaultWebToolsConfig();
 	if (mediaMode !== undefined) webfetch.media.mode = mediaMode;
-	const context: WebFetchExecutionContext = { acceptsImages };
+	const context = { ...textOnly, acceptsImages };
 	const snapshots = new SnapshotCache();
 	const read = (params: Partial<WebFetchParams> = {}) => executeWebFetch({ url, ...params }, {
 		fetchImpl(target, init) {

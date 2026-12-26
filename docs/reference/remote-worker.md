@@ -26,7 +26,7 @@ worker 不监听端口，随工作区连接关闭而退出。断线时，已发�
 | Shell | 模型在远端运行命令，默认使用 `bash`。远端 `PATH` 中有 `pwsh` 或 `powershell` 时，可手动启用 `powershell`。内置 `!` 始终运行远端 Bash，不随模型工具选择而改变。两者的环境和日志位置见 [Shell 工具](harness/tools/shell.md#执行环境)。 |
 | 子代理 | 在宿主调用模型，在远端读写文件、运行命令。任务可指定工作区内的子目录。worker 解析真实路径，拒绝工作区外的目录，包括指向外部的符号链接。最终正文直接返回，不写入远端结果文件。 |
 | 语言服务器 | 合并宿主用户和工作区项目的 [LSP 配置](harness/workspace/lsp-configuration.md)，worker 启动语言服务器或连接 TCP 服务，在远端处理文档和诊断。 |
-| [网页工具](harness/tools/web.md) | `websearch`、`webfetch` 从宿主发出请求。 |
+| [网页工具](harness/tools/web.md) | `websearch`、`webfetch` 从宿主发出请求。`webfetch` 将[需要保存的内容](harness/tools/webfetch.md#临时文件)传给 worker，返回远端临时文件路径。 |
 | [MCP](harness/tools/mcp.md#配置) | 全局服务在宿主启动或连接。受信任项目的 `.pi/mcp.json` 定义的服务在远端启动 stdio 进程或建立 HTTP 连接。 |
 | 审批与遥测 | 宿主按[审批规则](harness/tools/approval-rules.md)检查远端操作，在本机请求确认。模型 Shell 执行时复用审批时准备的命令、工作目录和环境设置。遥测记录写在宿主，worker 计算 Git 提交、工作树状态和差异哈希，不为遥测回传 diff。 |
 

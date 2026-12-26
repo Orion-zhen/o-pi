@@ -3,7 +3,7 @@
 | 工具 | 用途 |
 | --- | --- |
 | [websearch](websearch.md) | 查询公开网页索引，返回标题、URL 和摘要 |
-| [webfetch](webfetch.md) | 读取 HTTP(S) 静态响应、图片和 PDF |
+| [webfetch](webfetch.md) | 读取 HTTP(S) 网页、文本、图片和 PDF |
 
 默认配置见 [`web-tools.jsonc`](../../../../configs/defaults/web-tools.jsonc)，用户覆盖为 `~/.pi/agent/configs/web-tools.jsonc`。字段由 [`web-tools.schema.json`](../../../../configs/schemas/web-tools.schema.json) 校验。
 

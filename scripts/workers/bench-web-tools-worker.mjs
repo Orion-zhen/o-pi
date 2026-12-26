@@ -27,11 +27,12 @@ async function runToolBenchmark(toolMode) {
 			? response(JSON.stringify({ grounding: { generic: [{ title: "Pi docs", url: "https://example.com/", snippets: ["Pi coding agent documentation and reference."] }] } }), "application/json")
 			: response("hello benchmark");
 	try {
+		const { hostSite } = await loadTypeScript("src/harness/workspace/site.ts");
 		const started = performance.now();
 		const { createWebTools } = await loadTypeScript("src/harness/tools/web/register.ts");
 		const { workspaceRegistrar } = await loadTypeScript("src/harness/tools/register.ts");
 		const register = workspaceRegistrar(tool => tools.set(tool.name, tool), { registerTool() {}, prepared() {} });
-		close = createWebTools(register);
+		close = createWebTools(register, hostSite.saveTempFile);
 		const registered = performance.now();
 		const tool = tools.get(toolMode === "search" ? "websearch" : "webfetch");
 		if (tool === undefined) throw new Error(`${toolMode} was not registered`);
@@ -40,11 +41,10 @@ async function runToolBenchmark(toolMode) {
 			: toolMode === "fetch-image-skip"
 				? { url: "https://example.com/direct.png" }
 				: { url: "https://example.com/", mode: "source" };
-		const context = toolMode === "search"
-			? {}
-			: toolMode === "fetch-image-skip"
-				? { hasUI: false, model: { api: "openai-completions", input: ["text", "image"] } }
-				: { hasUI: false };
+		const context = {
+			sessionManager: { getSessionId: () => "benchmark" },
+			model: { input: toolMode === "fetch-image-skip" ? ["text", "image"] : ["text"] },
+		};
 		const first = await tool.execute(`${toolMode}-cold`, params, undefined, undefined, context);
 		const firstCompleted = performance.now();
 		const warm = await tool.execute(`${toolMode}-warm`, params, undefined, undefined, context);
@@ -69,9 +69,12 @@ async function runToolBenchmark(toolMode) {
 async function runHtmlBenchmark(scenario) {
 	const html = htmlFixture(scenario);
 	const started = performance.now();
-	const module = await loadTypeScript("src/harness/tools/web/content/html-content-converter.ts");
+	const { parseHTML } = await import("linkedom");
+	const { htmlToMarkdown } = await loadTypeScript("src/harness/tools/web/content/html-content-converter.ts");
 	const imported = performance.now();
-	const result = module.htmlToMarkdown(html, "https://example.com/page", "text/html", { charThreshold: 500 }, "utf-8", true);
+	const result = htmlToMarkdown({ document: parseHTML(html).document, scripts: "none" }, {
+		finalUrl: "https://example.com/page", mime: "text/html", charset: "utf-8", charThreshold: 500, mediaEnabled: true,
+	});
 	const completed = performance.now();
 	if ("status" in result || result.text.length === 0) throw new Error(`HTML benchmark ${scenario} did not produce content`);
 	console.log(JSON.stringify({

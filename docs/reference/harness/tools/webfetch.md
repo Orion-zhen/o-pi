@@ -18,7 +18,17 @@ webfetch({
 | `source` | 解码后的响应源码文本 |
 | `image` | 图片直链、网页主图或 PDF 页面图片 |
 
-`image` 不接受 `find` 和 `offset`。网页读取范围是静态响应，JavaScript 生成和交互后加载的内容可能缺失。
+`image` 不接受 `find` 和 `offset`。`source` 始终读取原始响应，不执行脚本。
+
+## 网页脚本
+
+`readable` 和 `image` 只在 HTML 包含可执行的内联脚本或允许加载的同源脚本时，才启动独立线程中的 QuickJS 沙箱。渲染完成后，从最终 DOM 定位锚点、提取正文和选择主图。
+
+- 支持内联脚本、同源外部脚本、ES 模块、基本 DOM 操作、页面就绪事件和定时回调。
+- `fetch` 和 `XMLHttpRequest` 只支持同源 GET。脚本和数据请求按最终页面地址解析，重定向也限同源。宿主按[网络与 Cookie 规则](web.md#网络配置)发送请求，不向脚本提供 Cookie 文件、宿主文件或其他工具。
+- 每页最多发起 8 次资源读取，共用 4 MiB 下载额度。渲染最多 8 秒。若 `limits.response_bytes` 或 `timeout_seconds` 更小，采用较小值。QuickJS 内存上限为 64 MiB。
+
+沙箱不计算布局，不模拟滚动或点击。依赖跨源资源、浏览器专有 API 或登录验证的内容仍可能缺失。
 
 ## 结果与续读
 
@@ -30,9 +40,19 @@ Page content.
 
 `offset` 从 0 开始，按转换后文本的 UTF-16 位置切片。字符预算来自 `webfetch.limits.default_output_chars`。继续读取时保留 URL、模式、页范围和查找词，并把 `next` 原样传回 `offset`。
 
-`partial` 表示静态响应中检测到的遗漏，例如 iframe、客户端空壳、未解析声明、主图失败或视频本体。文本续读用 `next` 表示，与内容遗漏分开。
+`partial` 表示检测到的内容遗漏，例如 iframe、客户端空壳、未解析声明、主图失败或视频本体。文本续读用 `next` 表示，与内容遗漏分开。
 
-`details` 包含 `scope: "static_response"`、页面类型、正文来源、范围和遗漏。只在发生跳转时显示不同的最终 URL。
+`details.scope` 为 `static_response` 或 `rendered`，后者表示经过脚本渲染，不保证内容完整。`details` 还包含页面类型、正文来源、范围和遗漏。只在发生跳转时显示不同的最终 URL。
+
+## 临时文件
+
+`file` 是工作区所在机器上的绝对路径，可直接传给 `read`。
+
+- PDF 保存完整原文件，即使只读取指定页或查看页面图片。
+- 图片保存下载的原图。随正文返回的网页主图路径记在 `image`。
+- 其他内容仅在转换后的文本超过 `default_output_chars`（默认 20,000）时保存。保存当前模式和锚点选区的完整文本，不受 `find` 和 `offset` 影响。
+
+文件位于 `<tmp>/o-pi/webfetch/<session-id>/`。相同内容复用路径，内容变化后另存。会话关闭不删除文件，长期保留请复制到其他目录。
 
 ## 页内查找
 
@@ -48,7 +68,7 @@ webfetch({ url: "https://example.com/docs#authentication", find: "token" })
 
 ## HTML 锚点
 
-`readable` 和 `image` 支持 URL fragment，按静态 HTML 的 `id` 或 `<a name>` 定位。
+`readable` 和 `image` 支持 URL fragment，按 HTML 的 `id` 或 `<a name>` 定位。
 
 标题选区包含子章节，直到下一个同级或更高层级标题。其他元素读取自身子树。正文清理和链接绝对化仍生效。找不到目标时返回 `ANCHOR_NOT_FOUND`，可去掉 fragment 读取整页。
 
