@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SessionEntry } from "../../../../src/harness/session/history/types.ts";
 import { compile } from "@earendil-works/pi-schema";
 
@@ -9,6 +9,7 @@ import { localSession } from "../../../../src/harness/runtime/workspace-bindings
 import { createTestSession } from "../../../helpers/session-manager.ts";
 import { shellOutputDirectory } from "../../../../src/harness/platform/storage/paths.ts";
 import { loadShellToolsConfig } from "../../../../src/harness/tools/shell/runtime/config.ts";
+import * as processTree from "../../../../src/harness/tools/shell/runtime/process-tree.ts";
 import { loadedSkill, outputLog, registeredShellTool, runBash, useShellWorkspace } from "./fixture.ts";
 import { preserveEnv } from "../../../helpers/lifecycle.ts";
 
@@ -206,8 +207,15 @@ describe("bash tool execution", () => {
 	});
 
 	it.skipIf(process.platform === "win32")("shell 已退出但后台持续输出导致超时，保留退出码和退出时间", async () => {
-		const result = await runBash(temp.path, "(for i in {1..100}; do printf 'background\\n'; sleep 0.05; done) & exit 7", { timeout: 0.5 });
-		expect(result.details).toMatchObject({ status: "timed_out", exit_code: 7, shell_exit_after_seconds: expect.any(Number) });
+		const track = processTree.trackDetachedChildPid;
+		using _track = vi.spyOn(processTree, "trackDetachedChildPid").mockImplementationOnce(pid => {
+			track(pid);
+			// 登记进程期间，Shell 已在运行。
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+		});
+		const result = await runBash(temp.path, "(for i in {1..100}; do printf 'background\\n'; sleep 0.05; done) & sleep 0.1; exit 7", { timeout: 0.5 });
+		expect(result.details).toMatchObject({ status: "timed_out", exit_code: 7 });
+		expect(result.details.shell_exit_after_seconds).toBeGreaterThanOrEqual(0.1);
 		expect(result.structuredContent).toMatchObject({
 			status: "timed_out", exit_code: 7, shell_exit_after_seconds: result.details.shell_exit_after_seconds,
 		});

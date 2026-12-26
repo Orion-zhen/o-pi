@@ -22,7 +22,7 @@ export function exitStatus(code: number | null, signal: NodeJS.Signals | null) {
 }
 
 export async function spawnShell({ shell, command, cwd, env }: ShellCommand, signal: AbortSignal | undefined,
-	wait: (child: ShellChild) => Promise<number>) {
+	wait: (child: ShellChild, startedAt: number) => Promise<number>) {
 	signal?.throwIfAborted();
 	const { executable, args, transport } = shell;
 	const options = {
@@ -32,10 +32,12 @@ export async function spawnShell({ shell, command, cwd, env }: ShellCommand, sig
 	const child = transport === "stdin"
 		? spawn(executable, args, { ...options, stdio: "pipe" })
 		: spawn(executable, transport === "argv" ? [...args, command] : args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
+	// 按 Pi 12bc72fe 从 spawn 返回时计时，进程登记也占用超时预算。
+	const startedAt = performance.now();
 	if (child.pid) trackDetachedChildPid(child.pid);
 	let code: number;
 	try {
-		[code] = await Promise.all([wait(child), child.stdin && pipeline([command], child.stdin)]);
+		[code] = await Promise.all([wait(child, startedAt), child.stdin && pipeline([command], child.stdin)]);
 	} catch (error) {
 		signal?.throwIfAborted();
 		if (child.pid && child.exitCode === null && child.signalCode === null) killProcessTree(child.pid);

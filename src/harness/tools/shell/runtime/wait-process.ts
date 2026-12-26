@@ -11,9 +11,8 @@ export class ShellTimeoutError extends Error {
 
 /** 正常等 close 收齐输出。后台进程仍占用管道时，退出后连续静默 100 ms 即结束。 */
 export function runShell(command: ShellCommand, onData: (data: Buffer) => void, signal?: AbortSignal, timeout?: number) {
-	return spawnShell(command, signal, async child => {
+	return spawnShell(command, signal, async (child, startedAt) => {
 		const { promise, resolve, reject } = Promise.withResolvers<number | null>();
-		const startedAt = performance.now();
 		let idle: NodeJS.Timeout | undefined;
 		let exitedAfter: number | undefined;
 		let expired: number | undefined;
@@ -21,7 +20,7 @@ export function runShell(command: ShellCommand, onData: (data: Buffer) => void, 
 		const deadline = timeout === undefined ? undefined : setTimeout(() => {
 			expired = timeout;
 			stop();
-		}, timeout * 1000);
+		}, timeout * 1000 - (performance.now() - startedAt));
 		const exit = (code: number | null) => {
 			if (expired === undefined) exitedAfter = Math.round((performance.now() - startedAt) / 100) / 10;
 			idle = setTimeout(() => resolve(code), EXIT_STDIO_GRACE_MS);

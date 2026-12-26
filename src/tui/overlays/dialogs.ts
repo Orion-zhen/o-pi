@@ -7,7 +7,7 @@ import { bold, plain, type Theme } from "../ui/theme.ts";
 export function authText(event: AuthEvent) {
 	switch (event.type) {
 		case "auth_url": return [event.instructions, event.url].filter(Boolean).join("\n");
-		case "device_code": return `${event.verificationUri}\n验证码  ${event.userCode}`;
+		case "device_code": return `${event.verificationUriComplete ?? event.verificationUri}\n验证码  ${event.userCode}`;
 		case "info": return [event.message, ...event.links?.map(link => link.url) ?? []].join("\n");
 		case "progress": return event.message;
 	}

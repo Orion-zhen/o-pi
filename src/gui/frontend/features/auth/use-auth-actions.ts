@@ -25,12 +25,14 @@ export function useAuthActions(closePanel: () => void) {
 	const receive = (event: ClientEvent) => {
 		if (event.type === "dialogs" && event.value.length) browser.waitForInput();
 		if (event.type !== "auth") return;
-		if (!event.value) { finish(); return; }
-		setAuth(event.value);
-		const url = event.value.type === "auth_url" ? event.value.url
-			: event.value.type === "device_code" ? event.value.verificationUri : undefined;
-		if (event.value.type === "device_code") setDeviceCode(event.value.userCode);
-		if (url) { setAuthUrl(url); void browser.open(url).catch((error: unknown) => setError(String(error))); }
+		const { value } = event;
+		if (!value) { finish(); return; }
+		setAuth(value);
+		if (value.type !== "auth_url" && value.type !== "device_code") return;
+		const url = value.type === "auth_url" ? value.url : value.verificationUriComplete ?? value.verificationUri;
+		if (value.type === "device_code") setDeviceCode(value.userCode);
+		setAuthUrl(url);
+		void browser.open(url).catch((error: unknown) => setError(String(error)));
 	};
 	const login = useCallback((method: LoginMethod, dispatch: () => Promise<unknown>): Promise<void> => {
 		if (pending.current) return pending.current;

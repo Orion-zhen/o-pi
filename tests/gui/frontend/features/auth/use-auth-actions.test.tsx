@@ -38,16 +38,21 @@ async function openSession() {
 	return { send: commands.session.send, receive: commands.auth.receive, dispatch, pending, open, closePanel, target };
 }
 
-it("弹窗被拦截后可手动认证，进度更新保留设备码和链接，认证结束后隐藏", async () => {
+const github = "https://github.com/login/device";
+const radius = "https://radius.example/pair?code=1234";
+
+it.each([
+	{ provider: "github-copilot", links: { verificationUri: github }, expected: github },
+	{ provider: "radius", links: { verificationUri: "https://radius.example/pair", verificationUriComplete: radius }, expected: radius },
+])("$provider 弹窗被拦截后可手动认证，进度更新保留设备码和链接，认证结束后隐藏", async ({ provider, links, expected }) => {
 	const { send, receive, pending, open } = await openSession();
-	await act(() => { void send({ action: "login", provider: "github-copilot", type: "oauth" }); });
-	const verificationUri = "https://github.com/login/device";
-	await act(() => receive({ type: "auth", value: { type: "device_code", userCode: "1234", verificationUri } }));
+	await act(() => { void send({ action: "login", provider, type: "oauth" }); });
+	await act(() => receive({ type: "auth", value: { type: "device_code", userCode: "1234", ...links } }));
 	await act(() => receive({ type: "auth", value: { type: "progress", message: "Enabling models..." } }));
 	expect(open).toHaveBeenCalledOnce();
 	expect(document.body.textContent).toContain("1234");
 	expect(document.body.textContent).toContain("Enabling models...");
-	expect(document.querySelector("a")?.getAttribute("href")).toBe(verificationUri);
+	expect(document.querySelector("a")?.getAttribute("href")).toBe(expected);
 	await act(() => receive({ type: "auth", value: null }));
 	expect(document.querySelector(".auth-banner")).toBeNull();
 	await act(async () => pending.resolve());
