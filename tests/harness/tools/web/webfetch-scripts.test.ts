@@ -25,6 +25,17 @@ it("读取 React 流式正文，续读复用渲染后的快照，源码保留占
 	expect((await read({ mode: "source" })).content).toContain("Loading...");
 });
 
+it("每次渲染使用当前配置的沙箱内存上限", async () => {
+	const { read, webfetch } = fetchPage(page, `<html><body><main>内存不足</main><script>
+		const data = new ArrayBuffer(24 * 1024 * 1024);
+		document.querySelector('main').textContent = '加载完成';
+	</script></body></html>`, { contentType: "text/html" });
+	expect(webfetch.limits.render_memory_mib).toBe(256);
+	expect((await read()).content).toContain("加载完成");
+	webfetch.limits.render_memory_mib = 16;
+	expect((await read()).content).toContain("内存不足");
+});
+
 it("从同源模块加载的文章中读取锚点", async () => {
 	const { read } = fetchPage(`${page}#article`, async url => {
 		if (url.href === page) return httpResponse(200, `<html><body><main></main><script type="module">

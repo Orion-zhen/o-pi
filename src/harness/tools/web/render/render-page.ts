@@ -14,6 +14,7 @@ export interface RenderInput {
 	html: string;
 	scripts: PageScript[];
 	deadline: number;
+	memoryLimit: number;
 	buffer: SharedArrayBuffer;
 }
 
@@ -53,10 +54,11 @@ export async function parsePage(html: string, response: HttpResponseSummary, opt
 
 async function renderPage(html: string, scripts: PageScript[], base: URL, response: HttpResponseSummary, options: HttpClientOptions) {
 	const { webfetch } = options.config;
-	const duration = Math.min(8000, webfetch.timeout_seconds * 1000);
+	const duration = webfetch.timeout_seconds * 1000;
 	const deadline = Date.now() + duration;
 	const timeout = AbortSignal.timeout(duration);
 	const signal = options.context.signal ? AbortSignal.any([options.context.signal, timeout]) : timeout;
+	const memoryLimit = webfetch.limits.render_memory_mib * 1024 * 1024;
 	const maxBytes = Math.min(4 * 1024 * 1024, webfetch.limits.response_bytes);
 	const budget = { remaining: maxBytes };
 	let requests = 0;
@@ -95,7 +97,7 @@ async function renderPage(html: string, scripts: PageScript[], base: URL, respon
 			});
 			worker.once("error", reject);
 			worker.once("exit", code => reject(new Error(`Page renderer exited with code ${code}.`)));
-			worker.postMessage({ url: base.href, html, scripts, deadline, buffer } satisfies RenderInput);
+			worker.postMessage({ url: base.href, html, scripts, deadline, memoryLimit, buffer } satisfies RenderInput);
 		}));
 		response.downloadedBytes += maxBytes - budget.remaining;
 		return rendered;

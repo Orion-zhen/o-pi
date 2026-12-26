@@ -26,7 +26,9 @@ webfetch({
 
 - 支持内联脚本、同源外部脚本、ES 模块、基本 DOM 操作、页面就绪事件和定时回调。
 - `fetch` 和 `XMLHttpRequest` 只支持同源 GET。脚本和数据请求按最终页面地址解析，重定向也限同源。宿主按[网络与 Cookie 规则](web.md#网络配置)发送请求，不向脚本提供 Cookie 文件、宿主文件或其他工具。
-- 每页最多发起 8 次资源读取，共用 4 MiB 下载额度。渲染最多 8 秒。若 `limits.response_bytes` 或 `timeout_seconds` 更小，采用较小值。QuickJS 内存上限为 64 MiB。
+- 每页最多发起 8 次资源读取，共用 4 MiB 下载额度。若 `webfetch.limits.response_bytes` 更小，采用较小值。
+- 渲染阶段单独计时，超时由 `webfetch.timeout_seconds` 设置，默认 30 秒。
+- `web-tools.jsonc` 中的 `webfetch.limits.render_memory_mib` 设置每个 QuickJS 渲染沙箱的内存上限，默认 256 MiB。
 
 沙箱不计算布局，不模拟滚动或点击。依赖跨源资源、浏览器专有 API 或登录验证的内容仍可能缺失。
 

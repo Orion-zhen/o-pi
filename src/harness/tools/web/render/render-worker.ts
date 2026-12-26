@@ -13,7 +13,7 @@ const lib = readFileSync(packaging === "source"
 	: join(installationRoot(), "workers/linkedom.js"), "utf8");
 const page = readFileSync(packaging === "source" ? new URL("./page.js", import.meta.url) : join(installationRoot(), "workers/page.js"), "utf8");
 
-port.once("message", async ({ url, html, scripts, deadline, buffer }: RenderInput) => {
+port.once("message", async ({ url, html, scripts, deadline, memoryLimit, buffer }: RenderInput) => {
 	const header = new Int32Array(buffer, 0, 2);
 	const decoder = new TextDecoder();
 	function get(request: string) {
@@ -32,7 +32,7 @@ port.once("message", async ({ url, html, scripts, deadline, buffer }: RenderInpu
 	}
 
 	using vm = await QuickJS.create({
-		wasm: readFileSync(getQuickJSWasmPath()), memoryLimit: 64 * 1024 * 1024,
+		wasm: readFileSync(getQuickJSWasmPath()), memoryLimit,
 		interruptHandler: () => Date.now() >= deadline,
 		moduleLoader: {
 			normalize: (base, name) => name === "linkedom/worker" ? name : new URL(name, base).href,
