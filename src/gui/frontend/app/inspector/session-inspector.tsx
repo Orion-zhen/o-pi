@@ -1,5 +1,5 @@
 import { SubagentTranscript } from "./subagent-transcript.tsx";
-import { useId, useRef, type Ref } from "react";
+import { useId, useLayoutEffect, useRef, type Ref } from "react";
 import { Tabs } from "radix-ui";
 import { ChevronLeft } from "lucide-react";
 import { IconButton } from "@/ui/controls/icon-button.tsx";
@@ -70,6 +70,11 @@ export function SessionInspector({ session, inspector, workspace, locate }: {
 	const highlightId = useId();
 	const { selectTab, sessionTab, content, preview, overlay } = inspector;
 	const active = content.kind;
+	const tabList = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const list = tabList.current;
+		if (list && list.scrollWidth > list.clientWidth) list.querySelector('[data-state="active"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+	}, [active]);
 	return <Tabs.Root asChild value={active} onValueChange={(value) => {
 		if (value === "file" || value === "child") selectTab(value);
 		else {
@@ -82,7 +87,7 @@ export function SessionInspector({ session, inspector, workspace, locate }: {
 			<AnimatePresence initial={false}>{overlay && <Fade className="flex">
 				<IconButton label="收起会话信息" onClick={inspector.dismissOverlay}><ChevronLeft /></IconButton>
 			</Fade>}</AnimatePresence>
-			<Tabs.List data-focus-entry aria-label="会话信息" className="session-tab-list">
+			<Tabs.List ref={tabList} data-focus-entry aria-label="会话信息" className="session-tab-list">
 				<AnimatePresence initial={false} mode="popLayout">
 					{tabs.map(({ id, title }) => <InspectorTab key={id} id={id} title={title} active={active === id} highlightId={highlightId} disabled={session.state === "offline" && id !== "tree"} />)}
 					{inspector.child && <InspectorTab key="child" id="child" title="子会话" active={active === "child"} highlightId={highlightId} />}

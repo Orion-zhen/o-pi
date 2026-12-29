@@ -3,7 +3,7 @@
 .media-toolbar input { inline-size: 7ch; padding-inline: var(--space-1); text-align: center; font-variant-numeric: tabular-nums; }
 .media-zoom { display: inline-flex; align-items: center; gap: var(--space-1); }
 .media-zoom input { inline-size: 9ch; }
-@media (any-pointer: coarse) {
+@media (pointer: coarse) and (hover: none) {
 	.media-toolbar :is(button, input) { min-block-size: var(--touch-target); min-inline-size: var(--touch-target); }
 }
 .media-details { margin-inline-start: auto; color: var(--muted-foreground); font-size: var(--text-small); }

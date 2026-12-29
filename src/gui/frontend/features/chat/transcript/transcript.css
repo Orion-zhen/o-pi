@@ -152,12 +152,12 @@ pre { margin-block: var(--space-3); white-space: pre-wrap; overflow-wrap: anywhe
 	.message-footer { column-gap: 0; }
 	.message-actions-slot { flex: 1; min-inline-size: 0; }
 	.message-actions { margin-block-start: var(--space-1); min-inline-size: 0; }
-	@media (any-pointer: coarse) { .message-actions { min-block-size: var(--touch-target); } }
 	.message-actions .entry-actions { flex-wrap: wrap; max-inline-size: 100%; }
 	.reply-metrics { display: none; }
 	.reply-metrics-trigger { display: inline-flex; margin-block-start: var(--space-1); margin-inline-start: auto; color: var(--muted-foreground); }
 
-	@media (pointer: coarse) {
+	@media (pointer: coarse) and (hover: none) {
+		.message-actions { min-block-size: var(--touch-target); }
 		.transcript { scrollbar-gutter: auto; }
 		.message { line-height: 1.6; }
 		.message-identity { --identity-gap: var(--space-2); row-gap: var(--space-2); }

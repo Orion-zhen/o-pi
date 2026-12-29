@@ -6,7 +6,7 @@
 	}
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) and (hover: none) {
 	:is([data-slot="button"], [data-slot="switch"], [data-slot="toggle-group-item"], [data-slot="select-trigger"],
 		[data-slot="select-item"], [data-slot="dropdown-menu-item"], [data-slot="input"], [data-slot="textarea"],
 		[role="radiogroup"] > label, label:has(> [data-slot="checkbox"])) {
@@ -19,10 +19,10 @@
 .overlay-list-row:has(> .row-actions) { grid-template-columns: minmax(0, 1fr) auto; }
 .overlay-list-row > .row-actions { grid-area: 1 / 2; background: transparent; }
 .row-menu-trigger { display: none; }
-@media (hover: hover) and (not (any-pointer: coarse)) {
+@media (hover: hover) {
 	.overlay-list-row:not(:hover, :focus-within) > .row-actions:has(> .row-menu-trigger[aria-expanded="false"]) { inline-size: 0; overflow: clip; }
 }
-@media (any-pointer: coarse), (hover: none) {
+@media (hover: none) {
 	.overlay-list-row > .row-actions { opacity: 1; pointer-events: auto; }
 	.row-actions:has(> .row-menu-trigger) > .row-action-button { display: none; }
 	.row-menu-trigger { display: inline-flex; }

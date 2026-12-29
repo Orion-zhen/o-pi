@@ -10,6 +10,9 @@
 .tree-label { flex: 0 1 auto; min-width: 0; max-width: 20%; padding-inline: var(--space-1); border-radius: var(--radius-sm); background: var(--secondary); color: var(--muted-foreground); font-size: var(--text-caption); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tree-row > .entry-actions { margin-inline-start: auto; max-inline-size: 100%; justify-content: flex-end; flex-wrap: wrap; }
 .tree-empty { color: var(--muted-foreground); font-size: var(--text-small); }
-@media (any-pointer: coarse) {
-	.tree-jump { min-block-size: var(--touch-target); }
+@media (pointer: coarse) and (hover: none) {
+	.tree-row { flex-wrap: nowrap; gap: 0; padding: 0; font-size: var(--text-ui); }
+	.tree-jump { display: flex; align-items: center; gap: var(--space-1); flex-basis: 0; min-block-size: var(--touch-target); }
+	.tree-graph { height: auto; }
+	.tree-role { min-inline-size: 2em; font-size: var(--text-small); }
 }

@@ -57,9 +57,9 @@ test.describe("触屏侧栏", () => {
 			await page.route("**/api/query", route => route.request().postData()?.includes('"query":"usage"') ? route.fulfill({ json: usageReport }) : route.fallback());
 			await page.getByRole("button", { name: "菜单", exact: true }).tap();
 			const toolbar = page.getByRole("toolbar", { name: "侧栏工具" });
-			await expectRow(toolbar, 5, 44);
+			await expectRow(toolbar, 5, 40);
 			await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-			await expectRow(toolbar, 3, 88);
+			await expectRow(toolbar, 3, 80);
 			await toolbar.getByRole("button", { name: "更多侧栏工具" }).tap();
 			await expect(page.getByRole("menuitem", { name: "模型" })).toBeEnabled();
 			await expect(page.getByRole("menuitem", { name: "重载资源" })).toBeDisabled();

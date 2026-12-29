@@ -65,7 +65,7 @@
 .settings-tool-options label:has(:disabled) { cursor: not-allowed; color: var(--muted-foreground); }
 .settings-tool-options label:not(:has(:disabled)):is(:hover, :focus-within) { background: var(--accent); }
 .settings-tool-options :is(.settings-description, .settings-empty) { grid-column: 1 / -1; }
-@media (pointer: coarse) { .settings-tool-options label { min-block-size: var(--touch-target); } }
+@media (pointer: coarse) and (hover: none) { .settings-tool-options label { min-block-size: var(--touch-target); } }
 .settings-list-preview { flex: 1 1 8ch; min-inline-size: 8ch; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-small); }
 .settings-list-count { flex-shrink: 0; color: var(--muted-foreground); font-size: var(--text-small); white-space: nowrap; }
 .settings-list-editor textarea { field-sizing: fixed; block-size: 7lh; max-block-size: 35dvh; min-block-size: 3lh; resize: none; font-family: var(--font-mono); }

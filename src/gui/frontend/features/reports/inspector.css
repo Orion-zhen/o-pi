@@ -95,6 +95,6 @@
 	.report-ranking[data-inline="true"] .report-meter { grid-area: 1 / 2; }
 	.report-ranking[data-inline="true"] meter { margin: 0; block-size: 0.85em; background: transparent; }
 }
-@media (pointer: coarse) {
+@media (pointer: coarse) and (hover: none) {
 	.inspector-report :is(.disclosure-trigger, .report-picker button) { min-block-size: var(--touch-target); }
 }

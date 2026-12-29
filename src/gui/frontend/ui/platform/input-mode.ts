@@ -1,4 +1,18 @@
+import { useSyncExternalStore } from "react";
+
 let touch: boolean | undefined;
+const touchQuery = "(pointer: coarse) and (hover: none)";
+const touchLayout = () => window.matchMedia(touchQuery).matches;
+
+function subscribeLayout(change: () => void) {
+	const media = window.matchMedia(touchQuery);
+	media.addEventListener("change", change);
+	return () => media.removeEventListener("change", change);
+}
+
+export function useTouchLayout() {
+	return useSyncExternalStore(subscribeLayout, touchLayout, () => false);
+}
 
 export function trackInputMode() {
 	window.addEventListener("pointerdown", event => { touch = event.pointerType === "touch"; }, true);
@@ -8,7 +22,7 @@ export function trackInputMode() {
 }
 
 export function isTouchInput(): boolean {
-	return touch ?? window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+	return touch ?? touchLayout();
 }
 
 export function modifierKey(): "⌘" | "Ctrl" {

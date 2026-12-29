@@ -109,6 +109,7 @@
 	--space-8: calc(var(--space-1) * 8);
 	--radius-full: calc(infinity * 1px);
 	--touch-target: 2.75rem;
+	@media (pointer: coarse) and (hover: none) { --touch-target: 2.5rem; }
 	--dropdown-visible-items: 16;
 	--content-inset: clamp(0.875rem, 2.5vw, 2rem);
 	--conversation-width: 140ch;

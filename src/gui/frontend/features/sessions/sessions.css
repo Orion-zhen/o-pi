@@ -44,7 +44,7 @@ button[data-confirming="true"] { color: var(--destructive); }
 	.history-session time { display: none; }
 	.history-session { padding-inline: var(--space-2); }
 }
-@media (any-pointer: coarse) {
+@media (pointer: coarse) and (hover: none) {
 	.history-session { padding-block: 0.5em; }
 	.history-session-row > .row-actions { margin-block: 0; }
 	button.session-name, input.session-name { min-block-size: var(--touch-target); min-inline-size: var(--touch-target); }

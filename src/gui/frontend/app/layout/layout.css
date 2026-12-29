@@ -25,7 +25,7 @@
 	min-inline-size: calc(var(--rail) + var(--span) * (var(--minimum) - var(--rail)));
 	max-inline-size: var(--maximum);
 }
-@media (any-pointer: coarse) {
+@media (pointer: coarse) and (hover: none) {
 	.sidebar { --preferred: max(5 * var(--touch-target) + 2 * var(--space-3) + 4 * var(--space-1), 16cqi); }
 }
 .sidebar .sidebar-expanded { inline-size: var(--expanded-width); }
@@ -65,6 +65,6 @@ body[data-gui-resizing] :is(.sidebar, .session-sidebar, .workbench-sections, .tr
 @container conversation (width < 40em) {
 	.conversation-resize-track { display: none; }
 }
-@media (pointer: coarse) {
+@media (pointer: coarse) and (hover: none) {
 	.conversation-resize-track { display: none; }
 }

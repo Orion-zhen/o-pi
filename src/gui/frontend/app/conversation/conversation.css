@@ -17,7 +17,7 @@
 	.topbar { padding-inline: var(--space-3); gap: var(--space-1); }
 }
 .app[data-columns="single"] .topbar { padding-block: var(--space-2); }
-@media (pointer: coarse) {
+@media (pointer: coarse) and (hover: none) {
 	.app[data-columns="single"] .topbar {
 		padding-block: var(--space-1);
 		.session-name { font-weight: 600; }

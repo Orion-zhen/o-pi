@@ -16,7 +16,6 @@
 .subagent-reader { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
 .subagent-reader-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-block-end: 1px solid var(--divider); }
 .subagent-reader-bar button { color: var(--link); }
-@media (any-pointer: coarse) { .session-tab-list > button { min-block-size: var(--touch-target); } }
 .subagent-reader-scroll { overflow: hidden auto; overflow-anchor: none; overscroll-behavior: contain; padding: var(--space-4); }
 .app:not([data-columns="wide"]) .session-sidebar-header { padding-block: var(--space-2); }
 @container viewport (height < 32rem) {
@@ -25,4 +24,10 @@
 @container (inline-size < 26em) {
 	.session-sidebar-header { gap: var(--space-1); padding-inline: var(--space-2); }
 	.session-tab-list > button { padding-inline: 0.6em; }
+}
+@media (pointer: coarse) and (hover: none) {
+	.app[data-columns] .session-sidebar-header { padding-block: var(--space-1); }
+	.session-tab-list { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+	.session-tab-list > button { flex-shrink: 0; min-block-size: var(--touch-target); padding-block: var(--space-1); white-space: nowrap; }
+	.session-tab-body:has(.session-tree) { padding: var(--space-1) var(--space-2); }
 }

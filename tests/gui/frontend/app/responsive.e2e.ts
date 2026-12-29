@@ -89,7 +89,7 @@ test.describe("触摸与键鼠混合输入", () => {
 			await expect(actions).toHaveCount(6);
 			await expect.poll(() => actions.evaluateAll(buttons => buttons.every(button => {
 				const box = button.getBoundingClientRect();
-				return box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= innerWidth;
+				return box.width >= 40 && box.height >= 40 && box.left >= 0 && box.right <= innerWidth;
 			}))).toBe(true);
 			await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
 			await reply.getByRole("button", { name: "编辑标签" }).tap();

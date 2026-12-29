@@ -40,7 +40,7 @@
 .composer[data-compact="true"] {
 	--action-size: max(var(--touch-target), 2 * var(--text-ui));
 	--tool-size: max(var(--space-8), 2 * var(--text-ui));
-	@media (any-pointer: coarse) { --tool-size: var(--action-size); }
+	@media (pointer: coarse) and (hover: none) { --tool-size: var(--action-size); }
 	--tool-offset: calc((var(--action-size) - var(--tool-size)) / 2);
 	--tool-padding: calc(var(--space-2) - var(--tool-offset));
 	--composer-radius: max(var(--radius-xl), var(--action-size) / 2);
@@ -137,6 +137,6 @@
 .history-menu-list { flex: 1 1 auto; min-block-size: 0; max-block-size: calc(var(--dropdown-visible-items) * (1lh + 1.25em)); overflow: hidden auto; overscroll-behavior: contain; }
 .history-menu [role="menuitem"] { overflow-wrap: anywhere; white-space: pre-wrap; }
 .history-menu-search { flex-shrink: 0; padding-block-start: var(--space-2); margin-block-start: var(--space-2); border-block-start: thin solid var(--border); }
-@media (any-pointer: coarse) {
+@media (pointer: coarse) and (hover: none) {
 	.composer-tools :is(.message-behavior, [data-slot="select-trigger"]), .suggestions button, .history-menu [role="menuitem"] { min-block-size: var(--touch-target); }
 }
