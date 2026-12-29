@@ -3,10 +3,12 @@
 .report-intro, .report-group h3, .report-summary, .report-error, .report-distribution h4 {
 	display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-2);
 }
+.report-intro { align-items: center; }
 .report-intro h2 { font-size: var(--text-heading); font-weight: 600; }
 .report-intro p { flex-basis: 100%; }
 .report-group h3 { margin: 0 var(--space-1) var(--space-2); font-weight: 600; }
 .report-group small { font-size: var(--text-caption); font-weight: 400; color: var(--muted-foreground); }
+:is(.report-group h3, .report-summary) small { font-size: inherit; }
 .report-group-body { background: var(--control-surface); border-radius: var(--radius-lg); overflow: clip; }
 .report-block, .report-context, .report-group-body > .report-metrics { padding: var(--space-3); }
 .report-group-body > .report-composition { padding: 0 var(--space-3) var(--space-3); }
@@ -48,6 +50,7 @@
 
 .report-context { display: flex; align-items: center; flex-wrap: wrap; }
 .report-capacity { display: flex; flex-direction: column; flex: 1 1 9em; min-inline-size: 0; }
+.report-capacity strong small { vertical-align: middle; }
 .report-ring { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; aspect-ratio: 1; min-inline-size: 0; color: var(--report-color); transition: color var(--motion-duration-2) var(--motion-ease); }
 .report-ring > * { grid-area: 1 / 1; }
 .report-ring strong { color: var(--foreground); font-size: var(--text-heading); font-weight: 600; }

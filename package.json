@@ -52,6 +52,7 @@
 		"esbuild": "latest",
 		"flubber": "latest",
 		"jiti": "latest",
+		"jsdom": "latest",
 		"mdast-util-from-markdown": "latest",
 		"micromark-util-types": "latest",
 		"tailwindcss": "latest",

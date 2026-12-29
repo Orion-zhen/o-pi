@@ -1,15 +1,5 @@
 import { act } from "react";
-import { assert, beforeEach, vi } from "vitest";
-import { useReactFixture } from "../../helpers/react-fixture.ts";
-
-export function useFormFixture() {
-	const render = useReactFixture();
-	beforeEach(() => {
-		vi.stubGlobal("HTMLFormElement", window.HTMLFormElement);
-		vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
-	});
-	return render;
-}
+import { assert } from "vitest";
 
 export function button(label: string, root: ParentNode = document) {
 	return root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);

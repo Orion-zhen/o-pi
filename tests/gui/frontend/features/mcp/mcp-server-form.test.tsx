@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
-import { useFormFixture } from "../../forms/form-fixture.ts";
+import { useReactFixture } from "../../../helpers/react-fixture.ts";
 import { McpServerForm } from "../../../../../src/gui/frontend/features/mcp/mcp-server-form.tsx";
 import { analyzeMcpDraft, importMcpServers } from "../../../../../src/gui/frontend/features/mcp/mcp-draft.ts";
 
-const render = useFormFixture();
+const render = useReactFixture();
 async function renderServer(content: string) {
 	const [server] = importMcpServers(content);
 	if (!server || "raw" in server) throw new Error("服务未导入");

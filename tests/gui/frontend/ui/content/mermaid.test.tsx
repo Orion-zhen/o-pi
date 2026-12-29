@@ -23,7 +23,6 @@ function view(text: string, streaming = false) {
 
 beforeEach(() => {
 	engine.mockReset().mockResolvedValue(url);
-	vi.stubGlobal("MutationObserver", window.MutationObserver);
 	vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 	vi.stubGlobal("getComputedStyle", () => ({ fontFamily: "system-ui", fontSize: "16px" }));
 });

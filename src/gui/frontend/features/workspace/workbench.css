@@ -33,14 +33,16 @@
 .files-toggle > svg[data-open="true"] { transform: rotate(90deg); }
 .git-branch { display: flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; flex-grow: 1; inline-size: 0; min-inline-size: 1em; max-inline-size: max-content; overflow: clip; font-size: var(--text-caption); color: var(--muted-foreground); }
 .git-branch > svg { inline-size: 1em; block-size: 1em; flex-shrink: 0; }
-.git-branch > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-files-heading > button { font-size: var(--text-small); }
+.git-branch .crossfade-content { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-files-heading button { font-size: var(--text-small); }
 .file-changes-toggle { gap: var(--space-1); font-variant-numeric: tabular-nums; }
 .file-changes-toggle[aria-pressed="true"] { background: var(--selected); color: var(--selected-foreground); }
 .workspace-files-scroll { overflow: hidden auto; flex: 1; overscroll-behavior: contain; padding: 0 var(--space-3) var(--space-2); }
-.workspace-tree, .workspace-tree ul, .workspace-changes { list-style: none; margin: 0; padding: 0; }
+.workspace-tree, .workspace-changes { position: relative; list-style: none; margin: 0; padding: 0; }
 .workspace-tree { outline-offset: -2px; }
 .file-entry-row { border-radius: var(--radius-sm); }
+.file-entry-row:not(:has(:focus-visible)) { transition: background-color var(--motion-duration-1) var(--motion-ease); }
+.file-row:not(:focus-visible) :is(.file-name, .git-status) { transition: color var(--motion-duration-1) var(--motion-ease); }
 .file-entry-row:where(:has(> .file-row:is([aria-selected="true"], [aria-pressed="true"]))) { background: var(--selected); }
 .file-entry-row .row-action-button { padding: 0.3em 0.4em; font-size: var(--text-small); border-radius: var(--radius-sm); }
 .file-row { display: flex; align-items: center; gap: var(--space-1); inline-size: 100%; min-inline-size: 0; padding: 0.375em var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-small); text-align: left; color: var(--foreground); }

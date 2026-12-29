@@ -39,7 +39,7 @@ describe("流式历史分组", () => {
 		await clickButton(".reply-activity > .disclosure-trigger");
 		expect(document.querySelector(".activity-summary")?.textContent).toContain("已暂停");
 		expect(document.querySelector(".reply-outcome")?.textContent).toBe("已暂停");
-		expect(document.querySelector(".reply-counts")?.textContent).toBe("1 次工具调用");
+		expect(document.querySelector(".reply-counts")?.textContent).toBe("工具调用 1");
 		expect(document.querySelector(".activity-error")).toBeNull();
 	});
 

@@ -1,22 +1,14 @@
 import { act, createElement, type ReactNode } from "react";
 import { MotionConfig } from "motion/react";
 import { createRoot, type Root } from "react-dom/client";
-import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, vi } from "vitest";
 
 /** 每个用例拥有独立 DOM，卸载完成后再恢复全局对象。 */
 export function useReactFixture(cleanup?: () => void) {
 	let root: Root;
 	beforeEach(() => {
-		const { window, document } = parseHTML("<html><body></body></html>");
-		vi.stubGlobal("window", window);
-		vi.stubGlobal("document", document);
-		vi.stubGlobal("Element", window.Element);
-		vi.stubGlobal("HTMLElement", window.HTMLElement);
-		vi.stubGlobal("SVGElement", window.SVGElement);
+		document.documentElement.replaceWith(document.implementation.createHTMLDocument().documentElement);
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-		vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 16));
-		vi.stubGlobal("cancelAnimationFrame", clearTimeout);
 		vi.stubGlobal("ResizeObserver", class {
 			observe() {}
 			unobserve() {}

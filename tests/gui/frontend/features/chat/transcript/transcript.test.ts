@@ -85,8 +85,8 @@ describe("工具语义呈现", () => {
 	});
 
 	it.each([
-		["subagent aborted", "已停止", "1 个子代理 · 1 次工具调用"],
-		["subagent timed out", "执行失败", "1 个子代理 · 1 次工具调用 · 1 次失败"],
+		["subagent aborted", "已停止", ["子代理 1", "工具调用 1"]],
+		["subagent timed out", "执行失败", ["子代理 1", "工具调用 1", "失败 1"]],
 	] as const)("子任务中断时卡片保留部分输出，回复统计区分取消和失败：%s", async (error, state, counts) => {
 		const args = { profile: "scout", task: "检查项目" };
 		const call = { type: "toolCall", name: "subagent", id: "delegate", arguments: args } as const;
@@ -95,7 +95,7 @@ describe("工具语义呈现", () => {
 		const snapshot = source({ messages: [assistant([call]), { role: "toolResult", toolCallId: call.id,
 			toolName: call.name, isError: true, timestamp: 101, content: [{ type: "text", text: error }], details }] });
 		await render(createElement(Transcript, { source: snapshot }));
-		expect(document.querySelector(".reply-activity .reply-counts")?.textContent).toBe(counts);
+		expect([...document.querySelectorAll(".reply-activity .reply-counts > span")].map(item => item.textContent)).toEqual(counts);
 		await clickButton(".reply-activity > .disclosure-trigger");
 		expect(document.querySelector(".subagent-task-state")?.textContent).toBe(state);
 		expect(document.querySelector(".subagent-error")?.textContent).toBe(error);

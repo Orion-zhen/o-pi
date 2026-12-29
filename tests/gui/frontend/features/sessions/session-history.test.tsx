@@ -9,11 +9,7 @@ import { useReactFixture } from "../../../helpers/react-fixture.ts";
 
 const render = useReactFixture();
 const setError = vi.fn();
-beforeEach(() => {
-	setError.mockClear();
-	vi.stubGlobal("CustomEvent", window.CustomEvent);
-	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
-});
+beforeEach(() => { setError.mockClear(); });
 const item = { path: "/sessions/one.jsonl", cwd: "/project", title: "原标题", modified: "2026-09-19T00:00:00.000Z" };
 function History({ send, close, sessions, state, unread = false, connected = true }: {
 	send: GlobalSend; close: () => void; sessions?: typeof item[]; state?: SessionReadState["state"] | undefined; unread?: boolean; connected?: boolean;

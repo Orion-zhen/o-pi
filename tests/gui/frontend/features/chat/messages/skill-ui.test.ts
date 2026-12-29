@@ -71,6 +71,6 @@ describe("技能语义展示", () => {
 		] }) }));
 		const summary = document.querySelector(".assistant-reply button[aria-expanded]");
 		expect(summary?.getAttribute("aria-expanded")).toBe("false");
-		expect(summary?.textContent).toContain("1 个技能");
+		expect(summary?.textContent).toContain("技能 1");
 	});
 });

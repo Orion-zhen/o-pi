@@ -1,22 +1,34 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { clickButton, useChatFixture } from "../../../../helpers/render.ts";
+import { modelFixture } from "../../../../../helpers/snapshot-fixture.ts";
 import { Transcript } from "../../../../../../src/gui/frontend/features/chat/transcript/transcript.tsx";
 import { assistant, call, manualSkill, result, source, text, thinking, user } from "../../../../../helpers/transcript-fixtures.ts";
 
 const mount = useChatFixture();
 
 describe("回复末尾活动标记", () => {
-	it.each([
-		["等待首个事件", source({ messages: [user], streaming: true })],
-		["生成工具参数", source({ messages: [user], streamingMessage: assistant([call], "pending"), streaming: true })],
-		["工具已完成但模型尚未继续输出", source({ messages: [user, assistant([call]), result], streaming: true })],
-		["流式正文", source({ messages: [user], streamingMessage: assistant([text("回答中")], "pending"), streaming: true })],
-	])("%s 时在回复末尾显示活动标记", async (_, snapshot) => {
-		await mount(createElement(Transcript, { source: snapshot }));
-		const indicator = document.querySelector('.assistant-reply [role="status"][aria-label="正在处理"]');
-		expect(indicator?.textContent).toBe("正在处理");
-		expect(document.querySelector(".assistant-reply")?.textContent).toMatch(/正在处理$/);
+	it("思考、工具调用和正文输出时底栏都显示当前请求的模型", async () => {
+		const request = { ...assistant([thinking, call]), responseModel: "actual" };
+		const models = [modelFixture({ name: "Original" })];
+		const show = async (value: Parameters<typeof source>[0]) => {
+			await mount(createElement(Transcript, { source: source({ streaming: true, models, messages: [user], ...value }) }));
+			return document.querySelector('.reply-breathing:not([aria-hidden="true"])');
+		};
+		expect((await show({}))?.textContent).toBe("正在处理");
+		const pending = { ...request, stopReason: "pending" as const };
+		const indicator = await show({ streamingMessage: { ...pending, content: [thinking] } });
+		expect(indicator?.querySelector("strong")?.textContent).toBe("Original → actual");
+		expect(indicator?.getAttribute("aria-label")).toBe("Original → actual 正在思考");
+		expect((await show({ streamingMessage: pending }))?.getAttribute("aria-label")).toBe("Original → actual 正在调用工具");
+		const messages = [user, request, result];
+		expect((await show({ messages }))?.getAttribute("aria-label")).toBe("Original → actual 正在处理");
+		const next = { ...assistant([thinking], "pending"), model: "next" };
+		expect((await show({ messages, streamingMessage: next }))?.getAttribute("aria-label")).toBe("next 正在思考");
+		const writing = await show({ messages, streamingMessage: { ...next, content: [thinking, text("回答中")] } });
+		expect(writing?.getAttribute("aria-label")).toBe("next 正在处理");
+		expect(writing?.querySelector(":not([inert]) > strong")?.textContent).toBe("next");
+		expect(document.querySelector(".reply-answer .message-identity strong")?.textContent).toBe("next");
 	});
 
 	it("重试时失败片段留在过程里，成功后只展示恢复的正文", async () => {
@@ -38,8 +50,8 @@ describe("回复末尾活动标记", () => {
 			await mount(createElement(Transcript, { source: snapshot }));
 			return document.querySelector(".reply-breathing")?.textContent;
 		};
-		expect(await status(Date.now() + 8000)).toMatch(/分支总结失败，\d+ 秒后重试 · 2\/3/);
-		expect(await status(null)).toBe("正在重新总结分支 · 2/3");
+		expect(await status(Date.now() + 8000)).toMatch(/分支总结失败，\d+ 秒后重试 2\/3/);
+		expect(await status(null)).toBe("正在重新总结分支 2/3");
 	});
 
 	it.each(["stop", "aborted", "error"] as const)("结束状态 %s 不保留活动标记", async (reason) => {
@@ -60,7 +72,7 @@ describe("整轮处理过程折叠", () => {
 		const messages = snapshot.messages.map(m => m.role === "toolResult" ? { ...m, pruned: true } : m);
 		await mount(createElement(Transcript, { source: { ...snapshot, messages } }));
 		expect(document.querySelector(".reply-process-trigger")?.textContent).toContain("已裁剪");
-		expect(document.querySelectorAll(".reply-activity .pruned-text-active")).toHaveLength(2);
+		expect(document.querySelector(".reply-activity .pruned-text-active")?.textContent).toContain("2 次工具调用");
 		await mount(createElement(Transcript, { source: snapshot }));
 		expect(document.querySelector(".reply-process-trigger")?.textContent).not.toContain("已裁剪");
 		expect(document.querySelector(".pruned-text-active")).toBeNull();
@@ -83,8 +95,10 @@ describe("整轮处理过程折叠", () => {
 		expect(document.querySelector(".reply-process-trigger")?.getAttribute("aria-expanded")).toBe("true");
 		expect([...document.querySelectorAll(".assistant-reply article")].map(article => article.textContent))
 			.toEqual(["先检查组件", "接下来检查样式", "检查完成", "没有发现问题"]);
-		expect([...document.querySelectorAll(".reply-activity .reply-counts")].map(counts => counts.textContent))
-			.toEqual(["3 段思考 · 2 次工具调用", "1 段思考 · 1 次工具调用"]);
+		expect([...document.querySelectorAll(".reply-process-trigger .reply-counts > span")].map(item => item.textContent))
+			.toEqual(["思考 4", "工具调用 3"]);
+		expect([...document.querySelectorAll(".reply-activity .reply-counts")].map(counts => [...counts.children].map(item => item.textContent)))
+			.toEqual([["3 段思考", "2 次工具调用"], ["1 段思考", "1 次工具调用"]]);
 		expect(document.querySelector('.reply-activity > [aria-expanded="true"]')).toBeNull();
 	});
 

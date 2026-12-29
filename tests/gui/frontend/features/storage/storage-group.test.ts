@@ -1,11 +1,12 @@
 import { act, createElement } from "react";
-import { button, click, named, useFormFixture } from "../../forms/form-fixture.ts";
+import { button, click, named } from "../../forms/form-fixture.ts";
+import { useReactFixture } from "../../../helpers/react-fixture.ts";
 import { describe, expect, it, vi } from "vitest";
 import type { StorageEntry, StorageGroup } from "../../../../../src/protocol/storage.ts";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { StorageGroupView } from "../../../../../src/gui/frontend/features/storage/storage-group.tsx";
 
-const renderRoot = useFormFixture();
+const renderRoot = useReactFixture();
 const entry = (name: string, bytes: number, blocked: string | null = null): StorageEntry => ({
 	id: crypto.randomUUID(), name, path: `/storage/${name}`, bytes, files: null, modified: 0, blocked,
 });

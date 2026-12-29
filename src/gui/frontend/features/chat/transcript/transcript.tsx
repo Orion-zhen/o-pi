@@ -16,8 +16,9 @@ interface InlineNotice { group: NoticeGroup; live: boolean; clear(ids: string[])
 type Row = TranscriptRow | ({ kind: "notices"; key: string } & InlineNotice);
 const noEntries: (string | undefined)[] = [];
 
-export const Transcript = memo(function Transcript({ source, entryIds = noEntries, notices }: {
+export const Transcript = memo(function Transcript({ source, entryIds = noEntries, notices, animateInitial }: {
 	source: TranscriptSource;
+	animateInitial?: boolean;
 	entryIds?: (string | undefined)[];
 	notices?: { groups: NoticeGroup[]; tail: number; clear(ids: string[]): void } | undefined;
 }) {
@@ -32,7 +33,7 @@ export const Transcript = memo(function Transcript({ source, entryIds = noEntrie
 		}
 		return rows;
 	}, [replies, notices]);
-	const initialCount = useRef(rows.length);
+	const initialCount = useRef(animateInitial ? 0 : rows.length);
 	if (!rows.length) return null;
 	return <TranscriptNavigation>
 		<AnimatePresence initial={false} presenceAffectsLayout={false}>{rows.map((row, index) =>
@@ -48,7 +49,7 @@ const TimelineRow = memo(function TimelineRow({ row, index, animate, entryIds }:
 	return <NavigableRow index={index} animate={animate}>
 		<AnimatePresence initial={false} presenceAffectsLayout={false}>
 			{row.kind === "message" ? <Message key={row.key} value={row.message} entryId={entryIds[row.messageIndex]} />
-				: row.kind === "reply" ? <Reply key={row.key} reply={row} entryIds={entryIds} />
+				: row.kind === "reply" ? <Reply key={row.key} reply={row} entryIds={entryIds} animate={animate} />
 				: <InlineNotices key={row.group.latestId} group={row.group} live={row.live} clear={row.clear} />}
 		</AnimatePresence>
 	</NavigableRow>;
@@ -63,14 +64,15 @@ function rowLastIndex(row: TranscriptRow): number {
 	return row.kind === "message" ? row.messageIndex : row.messageIndices.at(-1) ?? -1;
 }
 
-const Reply = memo(function Reply({ reply, entryIds }: { reply: TranscriptReply; entryIds: (string | undefined)[] }) {
+const Reply = memo(function Reply({ reply, entryIds, animate }: { reply: TranscriptReply; entryIds: (string | undefined)[]; animate: boolean }) {
 	const running = reply.state === "running";
-	const { lastAnswer } = reply;
+	const { lastAnswer, compacting, pausing } = reply;
 	const outcome = reply.state === "paused" ? "已暂停" : reply.state === "failed" ? "回复失败" : reply.state === "stopped" ? "已停止" : reply.state === "continued" ? "已接续" : "未收到完整回复";
 	return <section className="assistant-reply" style={replyTiming} data-state={reply.state} data-entry-ids={reply.messageIndices.map((index) => entryIds[index]).filter(Boolean).join(" ")}>
 		<ReplyContent reply={reply} entryIds={entryIds} />
-		<AnimatePresence initial={false}>
-			{running ? <ReplyBreathing key="breathing" pausing={reply.pausing} compacting={reply.compacting} />
+		<AnimatePresence initial={animate && running}>
+			{running ? <ReplyBreathing key="breathing" pausing={pausing} compacting={compacting}
+				model={compacting ? undefined : reply.lastAssistant?.model} activity={reply.process.active} />
 				: <Reveal key="result">
 					{reply.lastAssistant && !lastAnswer && <MessageIdentity name={reply.lastAssistant.model} timestamp={reply.lastAssistant.timestamp} />}
 					{reply.state !== "completed" && <div className="reply-outcome" role={reply.state === "failed" ? "alert" : "status"}>

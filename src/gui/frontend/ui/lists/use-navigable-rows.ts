@@ -11,7 +11,7 @@ export function useNavigableRows<T extends object>(items: readonly T[], keyOf: (
 	const list = useVirtualRows(items, keyOf, estimate, threshold, tabStop);
 	const pending = useRef<string | undefined>(undefined);
 	const { root, virtualizer } = list;
-	const buttonAt = useCallback((index: number) => root.current?.querySelector<HTMLButtonElement>(`[data-index="${index}"] [data-list-entry]`), [root]);
+	const buttonAt = useCallback((index: number) => root.current?.querySelector<HTMLButtonElement>(`[data-index="${index}"]:not([inert]) [data-list-entry]`), [root]);
 	useLayoutEffect(() => {
 		if (pending.current === undefined) return;
 		if (pending.current !== lastKey || remembered < 0) { pending.current = undefined; return; }

@@ -48,11 +48,12 @@ describe("当前轮次中的稳定内容", () => {
 			liveTools: [{ toolCallId: call.id, output: undefined }] }));
 		expect(document.querySelector(".reply-metrics")?.textContent).toContain("输出 42");
 		expect(document.querySelector(".activity-summary")?.textContent).toContain("执行中");
+		expect(document.querySelector(".reply-breathing")?.getAttribute("aria-label")).toBe("test 正在调用工具");
 		await render(source({ messages: [user, ended, { ...result, isError: true,
 			content: [{ type: "text", text: "读取失败" }], details: { error: { code: "FAILED", message: "读取失败" } } }], streaming: true }));
 		expect(document.querySelector(".activity-error")?.textContent).toBe("读取失败");
 		expect(document.querySelector(".activity-summary")?.textContent).toContain("执行失败");
-		expect(document.querySelector(".reply-counts")?.textContent).toContain("1 次失败");
+		expect(document.querySelector(".reply-counts")?.textContent).toContain("失败 1");
 	});
 
 	it("同一轮追加工具调用后，已完成正文的速度与工具展开状态保持不变", async () => {

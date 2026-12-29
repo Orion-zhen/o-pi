@@ -1,9 +1,10 @@
-import { useCallback, useId, useRef, type CSSProperties } from "react";
+import { useCallback, useId, useRef, useState, type CSSProperties } from "react";
 import { ChevronRight, FileDiff, FoldVertical, GitBranch, Plus, RefreshCw, Search } from "lucide-react";
 import { Toolbar } from "radix-ui";
-import { AnimatePresence } from "motion/react";
-import { Crossfade, Fade } from "@/ui/motion/animated.tsx";
+import { AnimatePresence, motion } from "motion/react";
+import { Crossfade, Fade, InlineFade, Reveal } from "@/ui/motion/animated.tsx";
 import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
+import { controlShift } from "@/ui/motion/transitions.ts";
 import type { Navigation } from "../use-gui.ts";
 import { SessionHistory, type SessionHistoryView } from "@/features/sessions/session-history.tsx";
 import type { useFilePane } from "@/features/workspace/use-workbench.ts";
@@ -20,6 +21,7 @@ export function SidebarWorkbench({ gui, close, history, files }: {
 	close: () => void; history: SessionHistoryView; files: ReturnType<typeof useFilePane>;
 }) {
 	const tabHighlight = useId();
+	const [refreshRotation, setRefreshRotation] = useState(0);
 	const ratio = gui.layout.values.files ?? 55;
 	const sections = useRef<HTMLDivElement>(null);
 	const { workbench } = gui;
@@ -70,24 +72,31 @@ export function SidebarWorkbench({ gui, close, history, files }: {
 					<Toolbar.Button asChild><Button variant="ghost" className="files-toggle hover:bg-transparent active:bg-transparent" aria-label={filesOpen ? "收起文件区" : "展开文件区"} aria-expanded={filesOpen}
 						onClick={files.toggleFiles}>
 						<ChevronRight data-open={filesOpen} /><span>文件</span>
-						{git && <Hint content={git.branch}><span className="git-branch">
-							<GitBranch aria-hidden="true" /><span>{git.branch}</span>
-						</span></Hint>}
+						<AnimatePresence initial={false}>{git && <Hint content={git.branch}><InlineFade className="git-branch">
+							<GitBranch aria-hidden="true" /><Crossfade value={git.branch} />
+						</InlineFade></Hint>}</AnimatePresence>
 					</Button></Toolbar.Button>
-					{git && <ToolbarIconButton label="显示文件变更" size="icon-sm" className="file-changes-toggle" aria-pressed={files.onlyChanges}
-						onClick={files.toggleChanges}><FileDiff /><Crossfade value={String(git.changes.length)} /></ToolbarIconButton>}
-					<ToolbarIconButton label="刷新文件" size="icon-sm" disabled={!workbench.canRead} onClick={workbench.refresh}><RefreshCw /></ToolbarIconButton>
+					<AnimatePresence initial={false}>{git && <InlineFade className="inline-flex">
+						<ToolbarIconButton label="显示文件变更" size="icon-sm" className="file-changes-toggle" aria-pressed={files.onlyChanges}
+							onClick={files.toggleChanges}><FileDiff /><Crossfade value={String(git.changes.length)} animateWidth /></ToolbarIconButton>
+					</InlineFade>}</AnimatePresence>
+					<ToolbarIconButton label="刷新文件" size="icon-sm" disabled={!workbench.canRead}
+						onClick={() => { setRefreshRotation(angle => angle + 360); workbench.refresh(); }}>
+						<motion.span className="inline-flex" animate={{ rotate: refreshRotation }} transition={controlShift}><RefreshCw /></motion.span>
+					</ToolbarIconButton>
 					<ToolbarIconButton label="折叠全部目录" size="icon-sm" disabled={gui.workspaceMissing || !!changes || !workbench.expanded.size} onClick={workbench.collapseAll}><FoldVertical /></ToolbarIconButton>
 				</Toolbar.Root>
 				<div className="workspace-files-content" inert={!filesOpen} aria-hidden={!filesOpen}>
-					{!gui.workspaceMissing && workbench.git.state === "error" && <p className="file-hint" role="alert">Git: {workbench.git.message}</p>}
-					<div className="workspace-files-scroll" data-list-scroll>
+					<AnimatePresence initial={false}>{!gui.workspaceMissing && workbench.git.state === "error" && <Reveal>
+						<p className="file-hint" role="alert"><Crossfade value={`Git: ${workbench.git.message}`} /></p>
+					</Reveal>}</AnimatePresence>
+					<motion.div layoutScroll className="workspace-files-scroll" data-list-scroll>
 						<AnimatePresence initial={false} mode="wait"><Fade key={gui.workspaceMissing ? "unavailable" : changes ? "changes" : "tree"}>
 						{gui.workspaceMissing ? <p className="file-hint" role="status">工作目录不可用</p> : !gui.cwd ? <p className="file-hint">请先选择工作区</p> : changes
 							? <WorkspaceChanges cwd={gui.cwd} setError={gui.setError} canRead={workbench.canRead} git={changes} selected={workbench.preview?.path} referenceFile={referenceFile} openFile={openFile} />
 							: <WorkspaceTree cwd={gui.cwd} setError={gui.setError} workbench={workbench} referenceFile={referenceFile} openFile={openFile} />}
 						</Fade></AnimatePresence>
-					</div>
+					</motion.div>
 				</div>
 			</section>
 		</div>

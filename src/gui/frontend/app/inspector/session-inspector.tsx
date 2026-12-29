@@ -10,6 +10,7 @@ import { AnimatedBackground } from "@/ui/motion/animated-background.tsx";
 import { TransitionPanel } from "@/ui/motion/transition-panel.tsx";
 import { useSectionEntrance } from "@/ui/motion/startup-entrance.tsx";
 import type { Navigation } from "../use-gui.ts";
+import { WorkspaceFileLinks } from "../workspace-file-links.tsx";
 import type { useInspector, InspectorTabId, SessionTab } from "./use-inspector.ts";
 import type { SessionView } from "@/features/sessions/session-state.ts";
 import { SessionTree } from "@/features/sessions/session-tree.tsx";
@@ -61,7 +62,7 @@ function SessionContent({ tab, session, locate }: { tab: SessionTab; session: Se
 export function SessionInspector({ session, inspector, workspace, locate }: {
 	session: SessionView;
 	inspector: ReturnType<typeof useInspector>;
-	workspace: Pick<Navigation, "cwd" | "setError" | "referenceFile">;
+	workspace: Pick<Navigation, "cwd" | "setError" | "referenceFile" | "openFile" | "workspaceQuery">;
 	locate: (entryId: string) => void;
 }) {
 	const root = useRef<HTMLDivElement>(null);
@@ -107,11 +108,13 @@ export function SessionInspector({ session, inspector, workspace, locate }: {
 		{preview && <Tabs.Content value="file" forceMount asChild>
 			<Fade animate={{ opacity: active === "file" ? 1 : 0 }} data-active={active === "file"} inert={active !== "file"} aria-hidden={active !== "file"} className="session-tab-body" data-file="true">
 			<AnimatePresence initial={false} mode="wait"><Fade key={preview.path} className="file-preview-frame">
-			<FilePreviewPanel cwd={workspace.cwd} setError={workspace.setError} preview={preview} referenceFile={workspace.referenceFile} close={() => {
-				inspector.closeFile();
-				if (overlay) return;
-				requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>('[role="tab"][data-state="active"]')?.focus({ preventScroll: true }));
-			}} />
+			<WorkspaceFileLinks workspace={workspace} session={session} documentPath={preview.path}>
+				<FilePreviewPanel cwd={workspace.cwd} setError={workspace.setError} preview={preview} referenceFile={workspace.referenceFile} close={() => {
+					inspector.closeFile();
+					if (overlay) return;
+					requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>('[role="tab"][data-state="active"]')?.focus({ preventScroll: true }));
+				}} />
+			</WorkspaceFileLinks>
 			</Fade></AnimatePresence>
 			</Fade>
 		</Tabs.Content>}

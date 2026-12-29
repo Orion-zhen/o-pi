@@ -1,6 +1,8 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import { welcomeSvg } from "./scripts/welcome/plugin.ts";
+
+const frontend = "tests/gui/frontend/**/*.test.{ts,tsx}";
 
 export default defineConfig({
 	plugins: [welcomeSvg()],
@@ -11,7 +13,10 @@ export default defineConfig({
 		setupFiles: ["./tests/helpers/worker-setup.ts"],
 		...(process.env.OPI_TEST_PI === "1"
 			? { include: ["tests/pi/**/*.test.ts"] }
-			: { exclude: ["**/node_modules/**", "**/.git/**", "o-pet/**", "tests/pi/**"] }),
+			: { projects: [
+				{ extends: true, test: { name: "node", exclude: [...configDefaults.exclude, "o-pet/**", "tests/pi/**", frontend] } },
+				{ extends: true, test: { name: "frontend", include: [frontend], environment: "jsdom" } },
+			] }),
 		coverage: {
 			provider: "v8",
 			include: ["src/**/*.ts"],

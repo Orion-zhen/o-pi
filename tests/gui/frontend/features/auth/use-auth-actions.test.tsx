@@ -7,9 +7,9 @@ import { SessionViews } from "../../../../../src/gui/frontend/features/sessions/
 import { bindRequests, type HostConnection } from "../../../../../src/protocol/connection.ts";
 import type { PromptInput } from "../../../../../src/protocol/session-actions.ts";
 import { sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
-import { useFormFixture } from "../../forms/form-fixture.ts";
+import { useReactFixture } from "../../../helpers/react-fixture.ts";
 
-const render = useFormFixture();
+const render = useReactFixture();
 const prompt = (text: string): PromptInput => ({ action: "prompt", text, images: [], files: [], behavior: "steer" });
 
 async function openSession() {

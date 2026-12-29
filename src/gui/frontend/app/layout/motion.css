@@ -52,7 +52,7 @@
 	transition-timing-function: var(--motion-ease);
 }
 .composer-card { transition-timing-function: var(--motion-ease); }
-:is(.file-preview, .file-hint, .tool-note) { animation: fade-in var(--motion-duration-2) var(--motion-ease); }
+:is(.file-preview, .file-preview .file-hint, .tool-note) { animation: fade-in var(--motion-duration-2) var(--motion-ease); }
 .feedback-highlight {
 	position: absolute; inset: 0; z-index: 3; pointer-events: none;
 	border-radius: var(--radius-md); background: color-mix(in srgb, var(--ring) 8%, transparent);

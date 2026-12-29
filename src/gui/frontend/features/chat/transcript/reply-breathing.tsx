@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, type CSSProperties } from "react";
 import { animate, motion, transform, useMotionValue, useTransform } from "motion/react";
 import { Crossfade, Reveal } from "@/ui/motion/animated.tsx";
 import { useSummaryLabel } from "../../sessions/use-summary-label.ts";
-import type { TranscriptSource } from "../../../../../client/chat/items.ts";
+import type { TranscriptReply } from "../../../../../client/chat/replies.ts";
 import { breathingSegments } from "./breathing-segments.ts";
 import { ReplyStatusLabel } from "./reply-status-label.tsx";
 import { useReplyAnimation } from "./use-reply-animation.ts";
@@ -10,15 +10,11 @@ import "./reply-breathing.css";
 
 const segments = breathingSegments.map((paths) => transform([0, 1], paths));
 const segmentCount = segments.length;
-const duration = 12;
+const beatDuration = 0.75;
+const duration = segmentCount * beatDuration;
 const holdFraction = 0.16;
-const beatDuration = duration / segmentCount;
-const rotationDuration = beatDuration * 4;
-const breathingDuration = duration / 4;
-export const replyTiming: CSSProperties & Record<`--reply-${string}-duration`, string> = {
+export const replyTiming: CSSProperties & { "--reply-beat-duration": string } = {
 	"--reply-beat-duration": `${beatDuration}s`,
-	"--reply-rotation-duration": `${rotationDuration}s`,
-	"--reply-breathing-duration": `${breathingDuration}s`,
 };
 const beats = segments.flatMap((_, index) => [
 	{ value: index, time: index / segmentCount },
@@ -34,9 +30,15 @@ function shapeAt(progress: number): string {
 	return segment(progress - index);
 }
 
-export const ReplyBreathing = memo(function ReplyBreathing({ pausing, compacting }: Pick<TranscriptSource, "pausing" | "compacting">) {
+type BreathingProps = Pick<TranscriptReply, "pausing" | "compacting"> & {
+	model: string | undefined;
+	activity: TranscriptReply["process"]["active"];
+};
+
+export const ReplyBreathing = memo(function ReplyBreathing({ pausing, compacting, model, activity }: BreathingProps) {
 	const summary = useSummaryLabel(compacting);
-	const label = pausing ? "正在暂停" : summary ?? "正在处理";
+	const status = activity === "thinking" ? "正在思考" : activity === "tool" ? "正在调用工具" : "正在处理";
+	const label = pausing ? "正在暂停" : summary ?? status;
 	const { ref, playing } = useReplyAnimation<HTMLDivElement>();
 	const progress = useMotionValue(0);
 	const path = useTransform(progress, shapeAt);
@@ -50,12 +52,13 @@ export const ReplyBreathing = memo(function ReplyBreathing({ pausing, compacting
 		return () => animation.stop();
 	}, [progress, playing]);
 
-	return <Reveal ref={ref} className="reply-breathing" role="status" aria-label={label}>
+	return <Reveal ref={ref} className="reply-breathing" role="status" aria-label={model ? `${model} ${label}` : label}>
 		<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false">
 			<motion.path d={path} fill="currentColor" />
 		</svg>
-		<span aria-hidden="true">
-			<Crossfade value={pausing ? "pausing" : "running"}>
+		<span className="message-identity" aria-hidden="true">
+			<Crossfade animateWidth value={model ?? ""}>{model && <strong>{model}</strong>}</Crossfade>
+			<Crossfade value={summary && !pausing ? "summary" : label}>
 				<ReplyStatusLabel active>{label}</ReplyStatusLabel>
 			</Crossfade>
 		</span>

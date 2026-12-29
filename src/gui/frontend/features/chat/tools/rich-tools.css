@@ -24,11 +24,12 @@
 .subagent-avatar { display: grid; place-items: center; flex: none; inline-size: 1.8em; block-size: 1.8em; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--link) 9%, transparent); color: var(--link); }
 .subagent-avatar svg { inline-size: 1.1em; block-size: 1.1em; }
 .subagent-identity { display: flex; flex-wrap: wrap; align-items: last baseline; gap: 0 var(--space-2); min-inline-size: 0; }
-.subagent-model { min-inline-size: 0; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-caption); font-weight: 400; }
+.subagent-name :is(strong, h2), .subagent-model, .subagent-task-state { font-size: var(--text-small); }
+.subagent-model { min-inline-size: 0; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-weight: 400; }
 .subagent-model > .crossfade { vertical-align: baseline; }
 .subagent-name { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
-.subagent-name strong { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--text-ui); font-weight: 600; }
-.subagent-task-state { display: inline-flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; color: var(--muted-foreground); font-size: var(--text-caption); white-space: nowrap; }
+.subagent-name :is(strong, h2) { min-inline-size: 0; overflow-wrap: anywhere; font-weight: 600; }
+.subagent-task-state { display: inline-flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; color: var(--muted-foreground); white-space: nowrap; }
 .subagent-nav { flex: none; inline-size: 1em; block-size: 1em; color: var(--muted-foreground); }
 .subagent-nav svg { inline-size: 100%; block-size: 100%; }
 .subagent-task-description { margin-block-start: var(--space-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--text-ui); line-height: 1.5; }

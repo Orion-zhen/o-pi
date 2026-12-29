@@ -106,7 +106,7 @@ test("追加新轮次时保持置底，展开过程后暂停跟随", async ({ pa
 			contextEntryIds: entries.map((entry) => entry.id), streamingMessage } });
 		await expect(reader.locator(".reply-answer").last()).toContainText("追加的新轮次");
 		await expect.poll(distance).toBeLessThan(3);
-		const process = reader.getByRole("button", { name: /^思考与工具/ }).last();
+		const process = reader.getByRole("button", { name: /^本轮过程/ }).last();
 		await process.click();
 		await expect(process).toHaveAttribute("aria-expanded", "true");
 		await page.waitForTimeout(350);

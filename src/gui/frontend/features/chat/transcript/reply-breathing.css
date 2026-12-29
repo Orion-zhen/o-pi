@@ -4,7 +4,6 @@
 .reply-breathing {
 	display: flex;
 	align-items: center;
-	align-self: flex-start;
 	column-gap: 0.4em;
 	margin-block-start: 0.35em;
 	font-size: var(--text-body);
@@ -12,6 +11,11 @@
 	transform-origin: center;
 	pointer-events: none;
 }
+.reply-breathing .message-identity { flex: 1; container-type: inline-size; }
+.reply-breathing .crossfade-width { mask-image: linear-gradient(to left, transparent, black var(--identity-gap)); }
+.reply-breathing .crossfade-width > .crossfade { max-inline-size: 100cqi; }
+.reply-breathing .crossfade-content:empty { display: none; }
+.reply-breathing strong { display: block; padding-inline-end: var(--identity-gap); }
 .reply-breathing .reply-status-label { white-space: normal; }
 .reply-breathing > svg {
 	display: block;
@@ -22,7 +26,7 @@
 	overflow: visible;
 	transform-origin: center;
 	animation-name: reply-breathe, reply-turn;
-	animation-duration: var(--reply-breathing-duration), var(--reply-rotation-duration);
+	animation-duration: calc(4 * var(--reply-beat-duration));
 	animation-timing-function: ease-in-out, linear;
 	animation-iteration-count: infinite;
 	animation-play-state: paused;

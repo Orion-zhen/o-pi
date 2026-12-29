@@ -1,5 +1,5 @@
 import { act } from "react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { Send } from "../../../../../../src/gui/frontend/connection/connection.ts";
 import { ToolSelection } from "../../../../../../src/gui/frontend/features/chat/tools/tool-selection.tsx";
 import { click, named } from "../../../forms/form-fixture.ts";
@@ -7,9 +7,6 @@ import { useReactFixture } from "../../../../helpers/react-fixture.ts";
 import { sessionSnapshot } from "../../../../../helpers/snapshot-fixture.ts";
 
 const render = useReactFixture();
-beforeEach(() => {
-	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
-});
 const snapshot = { ...sessionSnapshot(), toolPreset: "vanilla" as const, toolDefaultsChanged: true };
 
 it("禁用时不提交预设，点击已选预设不取消或重复提交", async () => {

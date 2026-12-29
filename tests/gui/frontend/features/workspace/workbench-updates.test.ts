@@ -5,9 +5,10 @@ import type { WorkspaceEntry } from "../../../../../src/protocol/workspace.ts";
 import { useWorkbench } from "../../../../../src/gui/frontend/features/workspace/use-workbench.ts";
 import { WorkspaceTree } from "../../../../../src/gui/frontend/features/workspace/workspace-tree.tsx";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
-import { button, click, useFormFixture } from "../../forms/form-fixture.ts";
+import { button, click } from "../../forms/form-fixture.ts";
+import { useFileListFixture } from "./file-list-fixture.ts";
 
-const render = useFormFixture();
+const render = useFileListFixture();
 
 it("任务结束时不读取折叠目录，重新展开能看到深层新增文件", async () => {
 	const directory = (path: string): WorkspaceEntry => ({ path, name: path.split("/").at(-1) ?? path, kind: "directory" });

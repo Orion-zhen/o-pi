@@ -17,10 +17,7 @@ const renderRoot = useReactFixture(() => {
 	vi.useRealTimers();
 });
 const query = vi.fn<Query>();
-beforeEach(() => {
-	vi.stubGlobal("HTMLFormElement", window.HTMLFormElement);
-	query.mockReset();
-});
+beforeEach(() => { query.mockReset(); });
 
 async function composer(draft = "", shortcut?: GuiPreferences["send_shortcut"]) {
 	const preferences = shortcut && { send_shortcut: shortcut };
@@ -294,7 +291,6 @@ it("取回纯图片消息不覆盖草稿，相同图片可单独移除再发送"
 });
 
 it("队列默认按可用空间折叠，用户展开后新增消息不再自动收起", async () => {
-	vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
 	const clear = vi.fn();
 	const queue = { steering: [{ id: 1, text: "引导消息" }], followUp: [] };
 	const render = (compact: boolean, messages: ReturnType<typeof sessionSnapshot>["queue"] = queue) => renderRoot(

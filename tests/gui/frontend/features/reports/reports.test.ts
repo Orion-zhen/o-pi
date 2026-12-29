@@ -1,5 +1,6 @@
 import { createElement } from "react";
-import { click, useFormFixture } from "../../forms/form-fixture.ts";
+import { click } from "../../forms/form-fixture.ts";
+import { useReactFixture } from "../../../helpers/react-fixture.ts";
 import { renderWithTooltip as documentOf } from "../../../helpers/render.ts";
 import { describe, expect, it } from "vitest";
 import { StatsReport } from "../../../../../src/gui/frontend/features/reports/stats-report.tsx";
@@ -16,7 +17,7 @@ const usageActions = {
 };
 
 describe("报告指标切换", () => {
-	const render = useFormFixture();
+	const render = useReactFixture();
 
 	it("模型默认按 Token 排序，切换费用后未定价模型排在最后且不显示为免费", async () => {
 		await render(createElement(ModelUsage, { models: [...statsReport.byModel, {

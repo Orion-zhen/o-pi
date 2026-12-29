@@ -398,6 +398,7 @@ it.each(["success", "failure"] as const)("切换会话清除旧候选，旧检�
 	await click(badge());
 	await fixture.show({ sessionId: "second" });
 	expect(badge()?.textContent).toBe("检测中");
+	await click(document.querySelector<HTMLInputElement>('[aria-label="模型 ID"]'));
 	expect(document.querySelector('[role="listbox"]:not([aria-hidden="true"])')).toBeNull();
 	await act(async () => { current.resolve({ ...fixture.value, candidates: [{ id: "current" }] }); });
 	await act(async () => {

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { readFile } from "node:fs/promises";
 import { Resvg } from "@resvg/resvg-js";
 import { expect, it } from "vitest";

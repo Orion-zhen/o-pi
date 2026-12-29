@@ -1,5 +1,5 @@
 import { act } from "react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { EntryActions } from "../../../../../src/gui/frontend/features/sessions/entry-actions.tsx";
 import type { Send } from "../../../../../src/gui/frontend/connection/connection.ts";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
@@ -7,7 +7,6 @@ import { click, requireButton as button } from "../../forms/form-fixture.ts";
 import { useReactFixture } from "../../../helpers/react-fixture.ts";
 
 const render = useReactFixture();
-beforeEach(() => { vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style); });
 
 it("标签保存中禁止重复提交，失败保留编辑内容，重试成功后退出编辑", async () => {
 	const first = Promise.withResolvers<void>();

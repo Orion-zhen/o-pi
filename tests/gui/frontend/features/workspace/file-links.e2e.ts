@@ -9,7 +9,7 @@ let model: Awaited<ReturnType<typeof startModelServer>>;
 test.beforeEach(async ({ workspace: { cwd, agentDir, home } }) => {
 	await mkdir(path.join(cwd, "src"));
 	await writeFile(path.join(cwd, "src/main.ts"), "export const answer = 42;\n");
-	await writeFile(path.join(cwd, "README.md"), "# 文件链接预览\n");
+	await writeFile(path.join(cwd, "src/README.md"), "# 文件链接预览\n\n![配图](../diagram.svg)\n\n[实现](./main.ts)\n");
 	await writeFile(path.join(cwd, "引用 空格.md"), "中文和空格文件名\n");
 	await writeFile(path.join(cwd, "diagram.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900"><circle cx="450" cy="450" r="400"/></svg>');
 	await writeFile(path.join(home, "outside.txt"), "工作区外的文件\n");
@@ -17,7 +17,7 @@ test.beforeEach(async ({ workspace: { cwd, agentDir, home } }) => {
 	await writeFile(image, '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"></svg>');
 	const text = [
 		"[相对路径](src/main.ts#L42)",
-		`[绝对路径](${path.join(cwd, "README.md")}:1)`,
+		`[绝对路径](${path.join(cwd, "src/README.md")}:1)`,
 		`[文件 URI](${pathToFileURL(path.join(cwd, "引用 空格.md")).href})`,
 		"[不存在](missing.ts)",
 		"[上级文件](../outside.txt)",
@@ -65,7 +65,7 @@ test("聊天文件链接打开右侧文件预览，刷新后仍可用且网页�
 	const sidebar = page.getByRole("complementary", { name: "会话信息", exact: true });
 	for (const [label, name, content] of [
 		["相对路径", "main.ts", "export const answer = 42;"],
-		["绝对路径", "README.md", "# 文件链接预览"],
+		["绝对路径", "README.md", "文件链接预览"],
 		["文件 URI", "引用 空格.md", "中文和空格文件名"],
 		["上级文件", "outside.txt", "工作区外的文件"],
 	] as const) {
@@ -74,6 +74,15 @@ test("聊天文件链接打开右侧文件预览，刷新后仍可用且网页�
 		await expect(sidebar.getByRole("tab", { name: "文件", exact: true })).toHaveAttribute("aria-selected", "true");
 		await expect(sidebar.locator(".file-preview-path")).toHaveText(name);
 		await expect(sidebar.getByLabel("文件内容", { exact: true })).toContainText(content);
+		if (name === "README.md") {
+			await expect(sidebar.getByRole("heading", { name: content })).toBeVisible();
+			await expect(sidebar.getByRole("img", { name: "配图" })).toHaveJSProperty("naturalWidth", 900);
+			await sidebar.getByRole("radio", { name: "源码" }).click();
+			await expect(sidebar.getByLabel("文件内容")).toContainText("# 文件链接预览");
+			await sidebar.getByRole("radio", { name: "预览" }).click();
+			await sidebar.getByRole("link", { name: "实现" }).click();
+			await expect(sidebar.getByLabel("文件内容")).toContainText("export const answer = 42;");
+		}
 		expect(page.url()).toBe(url);
 		expect(page.context().pages()).toHaveLength(1);
 		if (label === "相对路径") await sidebar.getByRole("tab", { name: "会话统计", exact: true }).click();

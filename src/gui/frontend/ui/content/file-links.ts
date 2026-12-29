@@ -44,13 +44,13 @@ function linkTarget(href: string, windows: boolean) {
 	return target.replace(/\/{2,}/g, "/");
 }
 
-export function fileLinkResolver(cwd: string, homeDirectory: string) {
+export function fileLinkResolver(cwd: string, homeDirectory: string, documentPath = "") {
 	const remote = remoteLocation(cwd);
 	const root = remote?.path ?? cwd;
 	const windows = /^[a-z]:[/\\]/i.test(root);
 	const slash = (path: string) => windows ? path.replaceAll("\\", "/") : path;
 	const base = slash(root).replace(/\/+$/, "") + "/";
-	const baseUrl = fileLinkHref(base);
+	const baseUrl = new URL(fileLinkHref(slash(documentPath)), fileLinkHref(base));
 	const prefix = windows ? base.toLowerCase() : base;
 	return (href: string) => {
 		let target = linkTarget(href, windows);

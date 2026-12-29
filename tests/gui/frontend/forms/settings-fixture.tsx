@@ -1,19 +1,19 @@
 import { act, type ComponentProps, type ReactNode } from "react";
-import { beforeEach, expect, vi, type Mock } from "vitest";
+import { expect, vi, type Mock } from "vitest";
 import type { ConfigCommand } from "../../../../src/gui/frontend/connection/connection.ts";
 import { SettingsStateContext, useSettingsCoordinator } from "../../../../src/gui/frontend/forms/drafts.tsx";
 import { SettingsActions } from "../../../../src/gui/frontend/forms/settings-controls.tsx";
 import type { SourceEditor } from "../../../../src/gui/frontend/forms/source-editor.tsx";
 import { TooltipProvider } from "../../../../src/gui/frontend/ui/floating/tooltip.tsx";
-import { click, named, useFormFixture } from "./form-fixture.ts";
+import { useReactFixture } from "../../helpers/react-fixture.ts";
+import { click, named } from "./form-fixture.ts";
 
 vi.mock("../../../../src/gui/frontend/forms/source-editor.tsx", () => ({
 	SourceEditor: ({ label, value, disabled, onChange }: ComponentProps<typeof SourceEditor>) =>
 		<textarea aria-label={label} value={value} disabled={disabled} onInput={(event) => onChange(event.currentTarget.value)} />,
 }));
 
-export const renderSettingsRoot = useFormFixture();
-beforeEach(() => vi.stubGlobal("MutationObserver", window.MutationObserver));
+export const renderSettingsRoot = useReactFixture();
 
 function SettingsView({ children }: { children: ReactNode }) {
 	const state = useSettingsCoordinator();

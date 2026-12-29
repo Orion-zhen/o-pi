@@ -39,7 +39,7 @@ for (const text of ["", "先检查文件。"])
 		respond = (request) => request.messages.some((message) => message.role === "tool") ? answer.promise : tool.promise;
 		await page.getByRole("textbox", { name: "消息", exact: true }).fill("读取 example.txt 后总结");
 		await page.getByRole("button", { name: "发送", exact: true }).click();
-		const indicator = page.getByRole("status", { name: "正在处理", exact: true });
+		const indicator = page.getByRole("status", { name: /正在处理$/ });
 		await expect(indicator).toBeVisible();
 		const shape = indicator.locator("path");
 		const initial = await shape.getAttribute("d");
@@ -62,6 +62,7 @@ for (const text of ["", "先检查文件。"])
 			await expect(nested).toBeInViewport();
 			await expect.poll(() => animationStates(nested)).toEqual(["running"]);
 		}
+		await expect(indicator.locator("strong")).toHaveText("Test");
 		await indicator.scrollIntoViewIfNeeded();
 		await expect(indicator).toBeVisible();
 		const afterTool = await shape.getAttribute("d");
@@ -71,14 +72,18 @@ for (const text of ["", "先检查文件。"])
 		await expect(indicator).toHaveCount(0);
 	});
 
-test("流式正文期间显示活动标记，正文完成后移除", async ({ gui: { page } }) => {
+test("流式正文期间保留活动标记，正文完成后移除", async ({ gui: { page } }) => {
 	const chunks = ["检查结果：\n\n", ...Array.from({ length: 20 }, (_, index) => `第 ${index + 1} 项检查完成。\n\n`)];
 	respond = async () => ({ text: chunks.join(""), chunks, intervalMs: 100 });
 	await page.getByRole("textbox", { name: "消息", exact: true }).fill("逐项汇报检查结果");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
-	await expect(page.locator('.assistant-reply[data-state="running"] .reply-answer')).toContainText("第 1 项检查完成。");
-	const indicator = page.getByRole("status", { name: "正在处理", exact: true });
-	await expect(indicator).toBeVisible();
+	const answer = page.locator('.assistant-reply[data-state="running"] .reply-answer');
+	await expect(answer).toContainText("第 1 项检查完成。");
+	const indicator = page.getByRole("status", { name: "Test 正在处理", exact: true });
+	await expect(indicator.locator("strong")).toBeVisible();
+	const modelName = answer.locator(".message-identity strong");
+	await expect(modelName).toHaveText("Test");
+	expect((await modelName.boundingBox())?.x).toBe((await answer.locator("article").boundingBox())?.x);
 	await expect(page.locator('.assistant-reply[data-state="completed"] .reply-answer')).toContainText("第 20 项检查完成。");
 	await expect(indicator).toHaveCount(0);
 });
@@ -89,7 +94,7 @@ test("滚出视口暂停过程动画，返回后恢复且扫光不作用于回�
 	try {
 		await page.getByRole("textbox", { name: "消息", exact: true }).fill("用于滚动检查的历史内容。\n\n".repeat(80));
 		await page.getByRole("button", { name: "发送", exact: true }).click();
-		const indicator = page.getByRole("status", { name: "正在处理", exact: true });
+		const indicator = page.getByRole("status", { name: /正在处理$/ });
 		await expect.poll(() => animationStates(indicator)).toEqual(["running"]);
 		const reader = page.locator(".transcript");
 		await reader.evaluate((element) => { element.scrollTop = 0; });
@@ -114,7 +119,7 @@ test("页面隐藏时暂停，重新显示后恢复过程动画", async ({ gui: 
 	try {
 		await page.getByRole("textbox", { name: "消息", exact: true }).fill("等待检查页面可见性");
 		await page.getByRole("button", { name: "发送", exact: true }).click();
-		const indicator = page.getByRole("status", { name: "正在处理", exact: true });
+		const indicator = page.getByRole("status", { name: /正在处理$/ });
 		await expect.poll(() => animationStates(indicator)).toEqual(["running"]);
 		// 无头浏览器不切换系统窗口，在文档边界模拟后台标签页通知。
 		await page.evaluate(() => {
@@ -153,7 +158,7 @@ test("停止请求后移除活动标记", async ({ gui: { page } }) => {
 	respond = () => answer.promise;
 	await page.getByRole("textbox", { name: "消息", exact: true }).fill("稍等再回答");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
-	const indicator = page.getByRole("status", { name: "正在处理", exact: true });
+	const indicator = page.getByRole("status", { name: /正在处理$/ });
 	await expect(indicator).toBeVisible();
 	await page.getByRole("button", { name: "暂停", exact: true }).click();
 	await expect(page.getByText(/暂停中，等待当前操作完成/)).toBeVisible();

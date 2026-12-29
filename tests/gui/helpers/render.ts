@@ -17,7 +17,6 @@ export function useChatFixture(query: Query<PayloadQuery> = async () => { throw 
 	let memory: DisclosureMemory;
 	beforeEach(() => {
 		memory = new DisclosureMemory();
-		vi.stubGlobal("getComputedStyle", (element: HTMLElement) => element.style);
 		Object.defineProperty(window.HTMLElement.prototype, "getAnimations", { configurable: true, value: () => [] });
 	});
 	return (element: ReactNode) => render(createElement(PayloadQueryContext, { value: query },

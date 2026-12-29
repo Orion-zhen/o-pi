@@ -19,7 +19,8 @@
 .report-meter { overflow: clip; transform-origin: left center; }
 .report-bar :is(meter, small) { margin-block-start: var(--bar-gap); }
 .report-bar-label { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.25em 1em; overflow-wrap: anywhere; }
-.report-bar-label strong { color: var(--report-color); font-size: var(--text-caption); font-weight: 550; font-variant-numeric: tabular-nums; }
+.report-bar-label strong { color: var(--report-color); font-weight: 550; font-variant-numeric: tabular-nums; }
+:is(.report-group h3, .report-summary, .report-bar-label) .crossfade { vertical-align: baseline; }
 .report-bar small { color: var(--muted-foreground); font-size: var(--text-caption); line-height: 1.5; overflow-wrap: anywhere; }
 .report-bar meter { display: block; appearance: none; inline-size: 100%; block-size: 0.5em; border: 0; border-radius: var(--radius-full); corner-shape: round; background: var(--meter-track); }
 .report-bar meter::-webkit-meter-bar { border: 0; border-radius: var(--radius-full); corner-shape: round; background: transparent; box-shadow: none; }

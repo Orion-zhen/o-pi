@@ -3,10 +3,11 @@ import { expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../../../src/gui/frontend/ui/floating/tooltip.tsx";
 import { ModelManager } from "../../../../../src/gui/frontend/features/models/model-manager.tsx";
 import type { Send } from "../../../../../src/gui/frontend/connection/connection.ts";
-import { button, click, useFormFixture } from "../../forms/form-fixture.ts";
+import { button, click } from "../../forms/form-fixture.ts";
+import { useReactFixture } from "../../../helpers/react-fixture.ts";
 import { modelFixture, sessionSnapshot } from "../../../../helpers/snapshot-fixture.ts";
 
-const render = useFormFixture();
+const render = useReactFixture();
 function renderManager(snapshot: ReturnType<typeof sessionSnapshot>, send: Send) {
 	return render(<TooltipProvider><ModelManager snapshot={snapshot} send={send} disabled={false} /></TooltipProvider>);
 }

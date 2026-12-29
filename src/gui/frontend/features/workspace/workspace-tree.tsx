@@ -1,9 +1,10 @@
-import { memo, useMemo, type ComponentProps, type KeyboardEvent } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { Check, Copy } from "lucide";
 import { MorphIcon } from "morphicons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { fade, listDepth } from "@/ui/motion/transitions.ts";
+import { Crossfade, InlineFade, ListItem } from "@/ui/motion/animated.tsx";
+import { dismiss, fade, listDepth } from "@/ui/motion/transitions.ts";
 import { ReferenceFileButton } from "./reference-file-button.tsx";
 import { startupRow, useStartupLists, type StartupLists } from "@/ui/motion/startup-entrance.tsx";
 import { FileIcon } from "@/ui/icons/file-icon.tsx";
@@ -23,14 +24,50 @@ const isEntry = (row: TreeRow) => row.kind === "entry";
 
 type FileActions = { cwd: string; setError: (message: string) => void; openFile: (path: string) => void; referenceFile: (path: string) => boolean };
 
-function FileRow({ lists, cwd, path, file, hasActions, setError, referenceFile, children, ...button }: ComponentProps<"button"> & Omit<FileActions, "openFile"> & {
-	lists: StartupLists | null; path: string; file: boolean; hasActions: boolean;
+function FileList<T extends object>({ region, items, keyOf, ready, canFocus, children }: {
+	region: "files" | "changes"; items: readonly T[]; keyOf: (item: T) => string; ready: boolean; canFocus?: (item: T) => boolean;
+	children: (item: T, index: number, list: ReturnType<typeof useNavigableRows<T>>, startup: StartupLists | null) => ReactNode;
+}) {
+	const tree = region === "files";
+	// 始终使用虚拟布局，展开目录时沿用已测量的行高。
+	const list = useNavigableRows(items, keyOf, 32, 0, canFocus);
+	const entries = list.rows.filter(({ item }) => !canFocus || canFocus(item)).map(row => row.key);
+	const { lists: startup, ...interaction } = useStartupLists(region, ready, entries, list.root);
+	// 用完整列表判断增删。虚拟列表首次测量前没有挂载行，此时保留上次的键。
+	const keys = useMemo(() => new Set(items.map(keyOf)), [items, keyOf]);
+	const previous = useRef(keys);
+	useLayoutEffect(() => {
+		if (list.rows.length || !keys.size) previous.current = keys;
+	}, [keys, list.rows.length]);
+	return <ul ref={list.containerRef} style={list.style} className={tree ? "workspace-tree" : "workspace-changes"}
+		role={tree ? "tree" : undefined} aria-label={tree ? "工作区文件" : "工作区变更"} {...interaction}>
+		<AnimatePresence initial={Boolean(startup)} custom={keys}>
+			{!items.length && <ListItem key="" className="file-hint">没有文件变更</ListItem>}
+			{list.rows.map(({ item, key, index }) => <ListItem key={key} role={tree ? "none" : undefined} data-index={index}
+				ref={list.virtualizer.measureElement} style={{ ...list.rowStyle }} layoutDependency={items}
+				initial={startup?.rows.has(key) || previous.current.has(key) ? false : fade.initial} exit="exit"
+				variants={{ exit: (next: ReadonlySet<string>) => ({ opacity: 0, transition: next.has(key) ? { duration: 0 } : dismiss }) }}>
+				{children(item, index, list, startup)}
+			</ListItem>)}
+		</AnimatePresence>
+	</ul>;
+}
+
+function GitMarker({ change, descendants }: { change: GitChange | undefined; descendants?: number }) {
+	const value = change?.status ?? (descendants ? String(descendants) : "");
+	return <AnimatePresence initial={false}>{value && <InlineFade className={change ? "git-status" : "git-descendants"} aria-hidden="true">
+		<Crossfade value={value} />
+	</InlineFade>}</AnimatePresence>;
+}
+
+function FileRow({ startup, cwd, path, file, hasActions, setError, referenceFile, children, ...button }: ComponentProps<"button"> & Omit<FileActions, "openFile"> & {
+	startup: StartupLists | null; path: string; file: boolean; hasActions: boolean;
 }) {
 	const menu = useRowActionMenu(hasActions);
 	const clipboard = useClipboard();
 	const copy = () => clipboard.copy(path);
 	return <motion.div className="file-entry-row overlay-list-row" initial={false} animate={{ ...fade.animate, ...listDepth.visible }}
-		transition={{ duration: 0 }} {...startupRow(lists, path)}>
+		transition={{ duration: 0 }} {...startupRow(startup, path)}>
 		<button type="button" {...button} aria-label={path} {...menu.trigger}
 			{...(hasActions && nativeFileEvents(cwd, path, file, setError))}>{children}</button>
 		{hasActions && <div className="row-actions">
@@ -49,32 +86,23 @@ export const WorkspaceChanges = memo(function WorkspaceChanges({ git, selected, 
 	git: WorkspaceGit; selected: string | undefined; canRead: boolean;
 }) {
 	const changes = useMemo(() => [...git.changes].sort((a, b) => a.path.localeCompare(b.path)), [git]);
-	const list = useNavigableRows(changes, changeKey, 32);
-	const { lists, ...interaction } = useStartupLists("changes", true, list.rows.map(row => row.key), list.root);
-	return <ul ref={list.containerRef} style={list.style} className="workspace-changes" aria-label="工作区变更" {...interaction}>
-		{!changes.length && <li className="file-hint">没有文件变更</li>}
-		<AnimatePresence initial={Boolean(lists)}>{list.rows.map(({ item: change, index, key }) => <li key={key} data-index={index} ref={list.windowed ? list.virtualizer.measureElement : undefined} style={list.rowStyle}>
-			<FileRow lists={lists} {...actions} path={change.path} file hasActions={change.status !== "D"}
-				{...list.entryProps(index)} className="file-row file-change-row" data-status={change.status} aria-pressed={selected === change.path}
-				aria-description={gitStatusLabels[change.status]} disabled={!canRead} onClick={() => openFile(change.path)}>
-				<span className="git-status" aria-hidden="true">{change.status}</span>
-				<FileIcon name={change.path} kind="file" /><span className="file-name">{change.path}</span>
-			</FileRow>
-		</li>)}</AnimatePresence>
-	</ul>;
+	return <FileList region="changes" items={changes} keyOf={changeKey} ready>
+		{(change, index, list, startup) => <FileRow startup={startup} {...actions} path={change.path} file hasActions={change.status !== "D"}
+			{...list.entryProps(index)} className="file-row file-change-row" data-status={change.status} aria-pressed={selected === change.path}
+			aria-description={gitStatusLabels[change.status]} disabled={!canRead} onClick={() => openFile(change.path)}>
+			<GitMarker change={change} />
+			<FileIcon name={change.path} kind="file" /><span className="file-name">{change.path}</span>
+		</FileRow>}
+	</FileList>;
 });
 
 export const WorkspaceTree = memo(function WorkspaceTree({ workbench, openFile, ...actions }: FileActions & { workbench: WorkbenchView }) {
 	const git = workbench.git.state === "ready" ? workbench.git.value : null;
 	const index = useMemo(() => indexWorkspaceGit(git), [git]);
 	const rows = useMemo(() => workspaceTreeRows(workbench.directories, workbench.expanded, index), [workbench.directories, workbench.expanded, index]);
-	const list = useNavigableRows(rows, rowKey, 32, 100, isEntry);
-	const keys = list.rows.filter(({ item }) => item.kind === "entry").map(row => row.key);
-	const { lists, ...interaction } = useStartupLists("files", workbench.directories[""]?.state === "ready", keys, list.root);
-	return <ul ref={list.containerRef} style={list.style} className="workspace-tree" role="tree" aria-label="工作区文件" {...interaction}>
-		<AnimatePresence initial={Boolean(lists)}>{list.rows.map(({ item: row, key, index }) => {
-			const li = { role: "none", "data-index": index, ref: list.windowed ? list.virtualizer.measureElement : undefined, style: list.rowStyle };
-			if (row.kind === "hint") return <li key={key} {...li}><div className="file-hint" role={row.error ? "alert" : undefined}>{row.message}</div></li>;
+	return <FileList region="files" items={rows} keyOf={rowKey} ready={workbench.directories[""]?.state === "ready"} canFocus={isEntry}>
+		{(row, index, list, startup) => {
+			if (row.kind === "hint") return <div className="file-hint" role={row.error ? "alert" : undefined}><Crossfade value={row.message} /></div>;
 			const { entry, depth, state: { change, descendants, ignored } } = row;
 			const open = workbench.expanded.has(entry.path);
 			const directory = entry.kind === "directory";
@@ -96,18 +124,15 @@ export const WorkspaceTree = memo(function WorkspaceTree({ workbench, openFile, 
 					if (parent >= 0) list.focus(parent);
 				}
 			};
-			return <li key={key} {...li}>
-				<FileRow lists={lists} {...actions} path={entry.path} file={!directory} hasActions={!entry.virtual && change?.status !== "D"}
-					role="treeitem" disabled={!workbench.canRead} aria-level={depth + 1} aria-posinset={row.position} aria-setsize={row.siblings} aria-expanded={directory ? open : undefined}
-					aria-selected={workbench.preview?.path === entry.path} aria-description={state} className="file-row" data-ignored={ignored} data-status={change?.status}
-					style={{ paddingInlineStart: `min(${0.25 + depth}em, 20%)` }} {...navigation} onKeyDown={keyDown} onClick={() => directory ? toggle() : openFile(entry.path)}>
-					<ChevronRight className="file-chevron" data-directory={directory} data-open={open} aria-hidden="true" />
-					<FileIcon name={entry.name} kind={entry.kind} open={open} /><span className="file-name">{entry.name}</span>
-					{state && <span className="sr-only">{state}</span>}
-					{change && <span className="git-status" aria-hidden="true">{change.status}</span>}
-					{!change && descendants > 0 && <span className="git-descendants" aria-hidden="true">{descendants}</span>}
-				</FileRow>
-			</li>;
-		})}</AnimatePresence>
-	</ul>;
+			return <FileRow startup={startup} {...actions} path={entry.path} file={!directory} hasActions={!entry.virtual && change?.status !== "D"}
+				role="treeitem" disabled={!workbench.canRead} aria-level={depth + 1} aria-posinset={row.position} aria-setsize={row.siblings} aria-expanded={directory ? open : undefined}
+				aria-selected={workbench.preview?.path === entry.path} aria-description={state} className="file-row" data-ignored={ignored} data-status={change?.status}
+				style={{ paddingInlineStart: `min(${0.25 + depth}em, 20%)` }} {...navigation} onKeyDown={keyDown} onClick={() => directory ? toggle() : openFile(entry.path)}>
+				<ChevronRight className="file-chevron" data-directory={directory} data-open={open} aria-hidden="true" />
+				<FileIcon name={entry.name} kind={entry.kind} open={open} /><span className="file-name">{entry.name}</span>
+				{state && <span className="sr-only">{state}</span>}
+				<GitMarker change={change} descendants={descendants} />
+			</FileRow>;
+		}}
+	</FileList>;
 });

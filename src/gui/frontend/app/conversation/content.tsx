@@ -1,6 +1,4 @@
-import { fileResourceUrl } from "../../../shared/file-resource.ts";
-import { isRemoteLocation } from "../../../../harness/workspace/remote/connections/target.ts";
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { SessionStream } from "@/features/sessions/session-state.ts";
 import { AnimatePresence } from "motion/react";
 import type { useStartupMotion } from "../welcome/use-startup-motion.ts";
@@ -11,12 +9,9 @@ import { MessageActionsProvider } from "@/features/chat/messages/message-footer.
 import { Feedback } from "@/ui/feedback/feedback.tsx";
 import { Button } from "@/ui/controls/button.tsx";
 import { DisclosureMemoryContext } from "@/ui/layout/disclosure-memory.ts";
-import { FileLinksContext, fileLinkResolver } from "@/ui/content/file-links.ts";
+import { WorkspaceFileLinks } from "../workspace-file-links.tsx";
 import { Transcript } from "@/features/chat/transcript/transcript.tsx";
 import type { ConversationContent } from "./use-conversation.ts";
-import { useRemote } from "@/connection/use-remote.ts";
-import { ImagePreviewButton } from "@/ui/media/image-preview.tsx";
-import type { Query, WorkspaceQuery } from "../../../../protocol/queries.ts";
 import { PayloadQueryContext } from "@/connection/query-context.ts";
 import { idleTranscript, type TranscriptSource } from "../../../../client/chat/items.ts";
 import type { useTranscriptScroll } from "@/features/chat/transcript/use-transcript-scroll.ts";
@@ -49,39 +44,12 @@ export function ConversationPlaceholder({ content, setError }: {
 	</>;
 }
 
-function WorkspaceImage({ query, cwd, path, label, hint }: { query: Query<WorkspaceQuery>; cwd: string; path: string; label: string; hint: string }) {
-	const load = useCallback(async () => {
-		const { content } = await query({ query: "previewFile", cwd, path });
-		if (content.kind === "unavailable") throw new Error(content.reason);
-		return content.kind === "image" ? fileResourceUrl(content) : undefined;
-	}, [query, cwd, path]);
-	const { result } = useRemote(load);
-	if (result.state === "error") return <span role="alert">{result.message}</span>;
-	const src = result.state === "ready" ? result.value : undefined;
-	return <ImagePreviewButton src={src} alt={label} hint={hint}>
-		<img className="attachment" src={src} alt={label} loading="lazy" />
-	</ImagePreviewButton>;
-}
-
 const idleStream = new SessionStream(idleTranscript);
 
 export function SessionConversation({ navigation, editor, openFileLinksExternally, inspector, session, showWelcome, startup, clearLocation, transcript }: Props) {
 	const { snapshot: history, notices, send, query, view, located, entryId: target } = session;
 	const snapshot = session.state === "ready" ? session.snapshot : null;
-	const { cwd, openFile, setError, workspaceQuery } = navigation;
-	const homeDirectory = snapshot?.homeDirectory;
-	const fileLinks = useMemo(() => {
-		if (homeDirectory === undefined) return null;
-		const links = {
-			resolve: fileLinkResolver(cwd, homeDirectory),
-			renderImage: (path: string, label: string, hint: string) => <WorkspaceImage query={workspaceQuery} cwd={cwd} path={path} label={label} hint={hint} />,
-		};
-		const desktop = openFileLinksExternally && !isRemoteLocation(cwd) && window.opi;
-		if (!desktop) return { ...links, openFile };
-		return { ...links, openFile(path: string) {
-			void desktop.openFile(cwd, path).catch((error: unknown) => setError(`无法打开文件：${error instanceof Error ? error.message : String(error)}`));
-		} };
-	}, [cwd, homeDirectory, openFile, setError, openFileLinksExternally, workspaceQuery]);
+	const { setError } = navigation;
 	const stream = session.stream ?? idleStream;
 	const live = useSyncExternalStore(stream.subscribe, stream.read);
 	// 预览只切换展示内容，通知锚点始终属于当前会话。
@@ -91,6 +59,7 @@ export function SessionConversation({ navigation, editor, openFileLinksExternall
 		if (snapshot && display) return { ...snapshot, ...display, messages };
 		return { ...idleTranscript, models: snapshot?.models ?? idleTranscript.models, messages };
 	}, [snapshot, located, display]);
+	const [startedEmpty] = useState(showWelcome);
 	const count = located.contextCount;
 	const noticeGroups = useMemo(() => groupNotices(notices), [notices]);
 	const noticeTail = count + (live.streamingMessage ? 1 : 0);
@@ -106,11 +75,11 @@ export function SessionConversation({ navigation, editor, openFileLinksExternall
 			{(count > 0 || located.preview) && <Fade className="flex min-w-0 flex-col" key={located.preview ? `${history.sessionId}:${target}` : history.sessionId}
 				onAnimationComplete={() => { if (target) transcript.toEntry(target); }}>
 				{located.preview && <div className="toolbar" role="status">正在只读预览历史分支或已压缩消息<Button variant="outline" onClick={() => { clearLocation(); requestAnimationFrame(transcript.followLatest); }}>返回当前会话</Button></div>}
-				<FileLinksContext value={fileLinks}><DisclosureMemoryContext value={view.disclosures}>
+				<WorkspaceFileLinks workspace={navigation} session={session} openExternally={openFileLinksExternally}><DisclosureMemoryContext value={view.disclosures}>
 					<MessageActionsProvider entries={located.entriesById} root={transcript.scroll} visible={!inspector.open} send={snapshot ? send : undefined}>
-						<Transcript source={source} entryIds={located.entryIds} notices={inlineNotices} />
+						<Transcript source={source} entryIds={located.entryIds} notices={inlineNotices} animateInitial={startedEmpty} />
 					</MessageActionsProvider>
-				</DisclosureMemoryContext></FileLinksContext>
+				</DisclosureMemoryContext></WorkspaceFileLinks>
 			</Fade>}
 		</AnimatePresence>
 		{snapshot && !located.preview && snapshot.bashCommand !== null && <BashExecution command={snapshot.bashCommand} output={snapshot.bashOutput} />}
