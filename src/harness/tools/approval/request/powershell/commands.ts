@@ -7,7 +7,7 @@ import { temporaryFileVariable, variable, type Binding, type Environment, type F
 import { scalar } from "./state/values.ts";
 
 // 这些命令按 PowerShell 参数绑定，而非原生进程的 argv 解释冒号和逗号。
-export const modeledCmdlets = new Set(["get-command", "write-output", "get-item", "get-content", "set-content", "add-content", "out-file", "get-date", "get-childitem", "resolve-path", "join-path", "new-item", "set-location", "push-location", "pop-location", "remove-item", "select-object", "select-string", "sort-object", "where-object", "foreach-object", "out-string"]);
+export const modeledCmdlets = new Set(["invoke-webrequest", "invoke-restmethod", "iwr", "irm", "get-command", "write-output", "get-item", "get-content", "set-content", "add-content", "out-file", "get-date", "get-childitem", "resolve-path", "join-path", "new-item", "set-location", "push-location", "pop-location", "remove-item", "select-object", "select-string", "sort-object", "where-object", "foreach-object", "out-string"]);
 
 export function wordValues(word: Pick<PowerShellWord, "value" | "expression">, flow: Flow, env: Environment): Scalar[] {
 	if (word.value !== undefined) return [word.value];

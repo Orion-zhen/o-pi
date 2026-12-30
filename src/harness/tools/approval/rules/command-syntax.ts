@@ -1,5 +1,8 @@
 import { parseArgs } from "node:util";
 import type { ShellArg, ShellArgv } from "../types.ts";
+import type { CommandPath } from "./path-match.ts";
+import { analyzeTransfer, copyFiles } from "./transfer.ts";
+import { scriptInput } from "./script-input.ts";
 
 const apt = ["-o", "--option", "-c", "--config-file", "-t", "--target-release"];
 const rpm = ["-c", "--config", "--installroot", "--releasever", "--setopt"];
@@ -106,14 +109,28 @@ function* globalStarts(argv: ShellArgv, service: boolean): Generator<number> {
 	yield argv.length;
 }
 
+function fileOperands(program: string, args: ShellArg[]) {
+	if (/^(?:scp|rsync)(?:\.exe)?$/iu.test(program)) return copyFiles(args);
+	if (program.startsWith("cmd:")) return args.filter(arg => typeof arg !== "string" || !/^\/[a-z]+$/iu.test(arg));
+	if (program === "dd") return args.flatMap(arg => typeof arg === "string" && arg.startsWith("of=") ? [arg.slice(3)] : []);
+	return args;
+}
+
 const nestedPackages = new Set(["uv", "dnf", "yum", "brew"]);
 
-export function interpretCommand(argv: ShellArgv) {
+export function interpretCommand(argv: ShellArgv, filePaths: (args: readonly ShellArg[]) => CommandPath[]) {
 	const program = argv[0];
 	const options = packageOptions.get(program);
 	const service = program === "systemctl" || program === "launchctl";
+	const transfer = analyzeTransfer(argv);
+	const args = argv.slice(1);
+	const files = transfer ? transfer.files : fileOperands(program, args);
+	if (transfer) args.push(...transfer.outputs);
+	const paths = filePaths(files);
 	return {
-		argv, options: commandOptions(argv), service, packageManager: options !== undefined,
+		argv, transfer, input: scriptInput(argv), options: commandOptions(argv), service, packageManager: options !== undefined,
+		paths, allPaths: files === args ? paths : paths.concat(filePaths(args)),
+		unknownPath: files.some(arg => typeof arg !== "string" && arg.unresolved),
 		hasUnresolved: argv.some(arg => typeof arg === "object" && arg.unresolved),
 		starts: [...(options ? packageStarts(argv, 1, options) : globalStarts(argv, service))],
 		nestedOptions: nestedPackages.has(program) ? options : undefined,
@@ -137,11 +154,6 @@ const cleanFlags = new Set(["-d", "-f", "-i", "-n", "-q", "-x", "-X", "--dry-run
 /** 没有对应选项语法时，规则仍按连续参数匹配。 */
 function commandOptions(argv: ShellArgv) {
 	switch (argv[0]) {
-		case "curl": {
-			const end = argv.indexOf("--", 1);
-			return { kind: "prefix" as const, words: argv.slice(1, end < 0 ? undefined : end).filter((arg) => typeof arg === "string") };
-		}
-		case "wget": return { kind: "long" as const, names: optionTokens(argv, 1).map((t) => t.rawName) };
 		case "rm": case "chmod": case "chown": return { kind: "unordered" as const, names: optionTokens(argv, 1).filter((t) => !t.inlineValue).map((t) => t.rawName) };
 		case "pacman": return { kind: "clustered" as const, flags: optionTokens(argv, 1).filter((t) => /^-[A-Za-z]$/u.test(t.rawName)) };
 	}

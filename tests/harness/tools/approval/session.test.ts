@@ -126,7 +126,7 @@ describe("approval gate", () => {
 	windows.each(["skill://demo/notes.txt", "**/private-docs/notes.txt"])("审批可按技能逻辑地址或实际文件拦截 PowerShell 读取：%s", async (pattern) => {
 		await loadSkillFile("private-docs", "notes.txt", "private");
 		await setShellFacts({ private: {
-			action: "deny", reason: "禁止读取私有笔记", commands: { read: { command: ["Get-Content"], arg_globs: [pattern] } },
+			action: "deny", reason: "禁止读取私有笔记", commands: { read: { command: ["Get-Content"], path_globs: [pattern] } },
 		} });
 		const event = powershell("Get-Content 'skill://demo/notes.txt'", "skill-read");
 		expect(await setupGate().call(event)).toEqual({ block: true, reason: 'Blocked by Approval Gate rule "private": 禁止读取私有笔记' });
@@ -361,7 +361,7 @@ describe("approval gate", () => {
 	it("组合拒绝时不询问，只返回规则 ID 和配置原因", async () => {
 		const reason = "项目配置不得对外传输。";
 		await setTools({ shell: {
-			facts: { settings: { commands: { read: { command: ["cat"], arg_globs: ["**/.env.local"] } } } },
+			facts: { settings: { commands: { read: { command: ["cat"], path_globs: ["**/.env.local"] } } } },
 			combinations: { publish: { all: ["settings", "release"], action: "deny", reason } },
 		} });
 		const { call, approval } = setupGate();

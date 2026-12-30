@@ -2,6 +2,7 @@ import path from "node:path";
 import picomatch from "picomatch";
 import { ConfigError } from "../../../config/loader.ts";
 import { isFullyQualifiedPath } from "../../../platform/storage/paths.ts";
+import { ENV_AGENT_DIR } from "../../../platform/storage/agent-paths.ts";
 import type { ShellUnit, GeneratedFile, NumericFileName, PathGlob } from "../types.ts";
 import type { Match } from "./command-match.ts";
 
@@ -10,17 +11,18 @@ const globOptions = { dot: true, nonegate: true };
 interface GlobVariables {
 	paths: typeof path;
 	homeDirectory: string;
+	agentDirectory: string;
 	bindings: Array<[name: string, glob: PathGlob]>;
 }
 
 // 仅展开首个完整路径段。变量的值不再参与变量展开或 glob 解析。
-export function resolvePathGlobs(patterns: string[], use: "path" | "argument", { paths, homeDirectory, bindings }: GlobVariables): PathGlob[] {
+export function resolvePathGlobs(patterns: string[], { paths, homeDirectory, agentDirectory, bindings }: GlobVariables): PathGlob[] {
 	const result: PathGlob[] = [];
 	const flavor = paths.sep === "\\" ? "win32" : "posix";
 	for (const pattern of patterns) {
 		const head = /^(?:%[\w()]+%|\$\{(?:env:)?[A-Za-z_][\w()]*\}|\$(?:env:)?[A-Za-z_]\w*)(?=[/\\]|$)/iu.exec(pattern)?.[0];
 		if (head === undefined) {
-			result.push({ flavor, pattern: use === "path" ? pattern.replaceAll("\\", "/") : pattern });
+			result.push({ flavor, pattern: pattern.replaceAll("\\", "/") });
 			continue;
 		}
 		const windows = head.startsWith("%");
@@ -29,6 +31,7 @@ export function resolvePathGlobs(patterns: string[], use: "path" | "argument", {
 		const name = reference.replace(/^env:/iu, "");
 		const glob: PathGlob = { flavor, pattern: pattern.slice(head.length).replaceAll("\\", "/") || "/" };
 		if (name === "HOME") glob.directory = approvalGlobDirectory(name, homeDirectory, paths);
+		else if (name === ENV_AGENT_DIR) glob.directory = agentDirectory;
 		else bindings.push([name, glob]);
 		result.push(glob);
 	}
@@ -47,7 +50,7 @@ function withinDirectory(directory: string, value: string, paths: typeof path.po
 	if (relative !== ".." && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative)) return `/${relative.split(paths.sep).join("/")}`;
 }
 
-export function matchPathGlob({ directory, pattern, flavor }: PathGlob): (value: string) => boolean {
+function matchPathGlob({ directory, pattern, flavor }: PathGlob): (value: string) => boolean {
 	const matches = picomatch(pattern, { ...globOptions, windows: flavor === "win32" });
 	if (directory === undefined) return matches;
 	return value => {
@@ -61,7 +64,7 @@ export function matchesGuidValue(prefix: string, value: string): boolean {
 }
 
 /** 最后 32 个十六进制字符未知。只排除确定不相交的模式，不用展示模板匹配规则。 */
-export function mayMatchGuidGlob({ directory, pattern, flavor }: PathGlob, prefix: string): boolean {
+function mayMatchGuidGlob({ directory, pattern, flavor }: PathGlob, prefix: string): boolean {
 	const paths = path[flavor];
 	if (directory !== undefined) {
 		if (!isFullyQualifiedPath(prefix, paths)) return false;
@@ -122,9 +125,20 @@ export function matchShellPath(target: ShellUnit["target"], patterns: PathGlob[]
 		if (matchesExactPath(value, patterns)) return "definite";
 		return shape === "unmapped" && patterns.some(mayMatchWindowsPath) ? "possible" : "none";
 	}
-	const matches = "guidPrefix" in shape ? patterns.some(glob => mayMatchGuidGlob(glob, shape.guidPrefix))
+	return matchesShape(shape, patterns) ? "definite" : "none";
+}
+
+type PathShape = GeneratedFile | { guidPrefix: string };
+export type CommandPath = string | PathShape;
+
+function matchesShape(shape: PathShape, patterns: PathGlob[]) {
+	return "guidPrefix" in shape ? patterns.some(glob => mayMatchGuidGlob(glob, shape.guidPrefix))
 		: patterns.some(glob => matchesGeneratedFile(shape, glob));
-	return matches ? "definite" : "none";
+}
+
+export function matchCommandPaths(patterns: PathGlob[]) {
+	const globs = patterns.map(matchPathGlob);
+	return (file: CommandPath) => typeof file === "string" ? globs.some(matches => matches(file)) : matchesShape(file, patterns);
 }
 
 export function matchesExactPath(value: string, patterns: PathGlob[]): boolean {
@@ -142,7 +156,7 @@ function matchesGeneratedName(shape: GeneratedFile["name"], name: string, paths:
 	return !shape || matchesNumericName(name, shape, paths);
 }
 
-export function matchesGeneratedFile({ directory: parent, name }: GeneratedFile, { directory, pattern, flavor }: PathGlob): boolean {
+function matchesGeneratedFile({ directory: parent, name }: GeneratedFile, { directory, pattern, flavor }: PathGlob): boolean {
 	const paths = path[flavor];
 	const child = (dir: string) => name === "temporary" ? mayMatchTemporaryFile(pattern, dir, paths) : mayMatchChild(pattern, dir, name, paths);
 	if (directory === undefined) return child(parent);

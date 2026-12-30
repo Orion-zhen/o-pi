@@ -141,8 +141,9 @@
 			"anyOf": [
 				{ "$ref": "#/$defs/commandPrefix" },
 				{
-					"type": "object", "additionalProperties": false, "required": ["command", "arg_globs"],
-					"properties": { "command": { "$ref": "#/$defs/commandPrefix" }, "arg_globs": { "$ref": "#/$defs/globs" } }
+					"type": "object", "additionalProperties": false, "required": ["command"],
+					"oneOf": [{ "required": ["arg_globs"] }, { "required": ["path_globs"] }],
+					"properties": { "command": { "$ref": "#/$defs/commandPrefix" }, "arg_globs": { "$ref": "#/$defs/globs" }, "path_globs": { "$ref": "#/$defs/globs" } }
 				}
 			]
 		},
@@ -153,14 +154,18 @@
 				"command": { "$ref": "#/$defs/commandPrefix" },
 				"except": { "type": "array", "items": { "$ref": "#/$defs/commandPrefix" }, "description": "任一前缀确定匹配时，仅跳过当前候选的这条命令规则。空数组清除继承的例外。" },
 				"exact": { "type": "boolean" },
-				"arg_globs": { "$ref": "#/$defs/globs" },
+				"arg_globs": { "$ref": "#/$defs/globs", "description": "匹配前缀之后的参数文本。" },
+				"path_globs": { "$ref": "#/$defs/globs", "description": "匹配命令执行处解析出的文件路径。" },
 				"pipeline": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/pipelineStage" } },
 				"shell": { "$ref": "#/$defs/shellName" },
 				"platform": { "enum": ["linux", "darwin", "win32"] }
 			},
-			"not": { "required": ["exact", "arg_globs"], "properties": { "exact": { "const": true } } },
+			"not": { "anyOf": [
+				{ "required": ["arg_globs", "path_globs"] },
+				{ "required": ["exact"], "properties": { "exact": { "const": true } }, "anyOf": [{ "required": ["arg_globs"] }, { "required": ["path_globs"] }] }
+			] },
 			"if": { "required": ["pipeline"] },
-			"then": { "not": { "anyOf": [{ "required": ["command"] }, { "required": ["exact"] }, { "required": ["arg_globs"] }, { "required": ["except"] }] } }
+			"then": { "not": { "anyOf": [{ "required": ["command"] }, { "required": ["exact"] }, { "required": ["arg_globs"] }, { "required": ["path_globs"] }, { "required": ["except"] }] } }
 		},
 		"shellCombination": {
 			"type": "object",

@@ -38,7 +38,7 @@ it("文本读取参与组合规则，内容决定的分支和异常清理都参�
 
 it("切换 PowerShell 目录只影响 $PWD，不改变 .NET 相对路径的基准", async () => {
 	await setShellFacts({
-		private: { action: "deny", reason: "保护仓库根目录的报告", commands: { read: { command: ["Get-Content"], arg_globs: [path.join(temp.path, "report.txt").replaceAll("\\", "/")] } } },
+		private: { action: "deny", reason: "保护仓库根目录的报告", commands: { read: { command: ["Get-Content"], path_globs: [path.join(temp.path, "report.txt").replaceAll("\\", "/")] } } },
 	});
 	expect(await decide(`Set-Location reports; [IO.File]::ReadAllLines('report.txt')`)).toMatchObject({ kind: "deny", rule_name: "private" });
 	expect(await decide(`Set-Location reports; [IO.File]::ReadAllLines("$PWD/.npmrc")`)).toMatchObject(denyCredential);
@@ -148,17 +148,6 @@ it("管道中完整的确定匹配优先，可能匹配仍须保持阶段顺序"
 	expect((await decide(`${save} | ${maybe}`)).kind).toBe("allow");
 });
 
-it("Bun 从带空格的临时目录运行脚本时按展开后的路径审批", async () => {
-	const env = { TEMP: "C:\\Local Temp" };
-	const run = "$dir=Join-Path $env:TEMP reports; bun $dir/compare.ts";
-	expect((await decide(run, env)).kind).toBe("allow");
-	await setShellFacts({
-		runner: { action: "deny", reason: "禁止执行临时脚本", commands: { bun: { command: ["bun"], arg_globs: ["C:/Local Temp/reports/**"] } } },
-	});
-	expect(await decide(run, env)).toMatchObject({ kind: "deny", rule_name: "runner" });
-	expect(await decide("bun $env:TEMP/reports/compare.ts", env)).toMatchObject({ kind: "deny", rule_name: "runner" });
-});
-
 it("查询应用路径不影响临时目录变量，只在使用未知的联接目标时询问", async () => {
 	const env = { TEMP: temp.path };
 	const prepare = '$p="$env:TEMP/opi-start"; $app=Resolve-Path dist/desktop/app; New-Item -ItemType Directory "$p/copy" | Out-Null';
@@ -168,7 +157,7 @@ it("查询应用路径不影响临时目录变量，只在使用未知的联接�
 	const decision = await decide(unknown, env);
 	expect(decision).toMatchObject({ kind: "ask", items: [{ unit: { analysisNote: expect.stringMatching(/Unresolved argument .*: "\$app\/resources"$/u) } }] });
 
-	const rule = { action: "deny", reason: "保护联接路径", commands: { create: { command: ["New-Item"], arg_globs: ["**/copy/resources"] } } };
+	const rule = { action: "deny", reason: "保护联接路径", commands: { create: { command: ["New-Item"], path_globs: ["**/copy/resources"] } } };
 	await setShellFacts({ protected: rule });
 	for (const command of [unknown, `${prepare}; New-Item -ItemType Junction -Path alias -Target "$p/copy/resources"`]) {
 		expect(await decide(command, env)).toMatchObject({ kind: "deny", rule_name: "protected" });

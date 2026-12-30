@@ -23,13 +23,13 @@ export async function buildPowerShellApprovalRequest(command: string, call: { cw
 			for (const input of state.pending) {
 				const parsed = await parsePowerShell(input, signal);
 				if (parsed.kind === "invalid-script") {
-					return { tool: "powershell", cwd, detail: { command }, allowSessionMemory: false, pipelines: [], units: [{
+					return { tool: "powershell", cwd, homeDirectory: site.homeDirectory, detail: { command }, allowSessionMemory: false, pipelines: [], units: [{
 						action: "execute", target: { kind: "command", value: command }, effect_scope: "none", remember: false,
 					}] };
 				}
 				if (parsed.kind === "opaque") {
 					incomplete ??= parsed.reason;
-					if (parsed.commands?.length) pushUnit(state, { action: "execute", target: { kind: "command", value: input.code }, commands: parsed.commands, remember: false });
+					if (parsed.commands?.length) pushUnit(state, { action: "execute", target: { kind: "command", value: input.code }, commands: parsed.commands, directories: [cwd], remember: false });
 					continue;
 				}
 				allowSessionMemory &&= parsed.allowSessionMemory;
@@ -51,6 +51,6 @@ export async function buildPowerShellApprovalRequest(command: string, call: { cw
 			units.push({ action: "execute", target: { kind: "command", value: script }, ...(incomplete && { analysisFact: "shell.run-opaque-input", analysisNote: incomplete }), remember: false });
 		}
 	}
-	return { tool: "powershell", cwd, units, pipelines, detail: { command, ...(env.used.size && { environment: Object.fromEntries(env.used) }) },
+	return { tool: "powershell", cwd, homeDirectory: site.homeDirectory, units, pipelines, detail: { command, ...(env.used.size && { environment: Object.fromEntries(env.used) }) },
 		allowSessionMemory: allowSessionMemory && !env.used.size && !units.some(unit => unit.analysisFact) };
 }

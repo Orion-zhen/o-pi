@@ -38,7 +38,7 @@ Bash 中普通项目读写、查询、测试和构建通常直接执行。可静
 - 文件重定向产生独立的 `write_redirect` 单元。流合并和 `$null` 不算文件写入。相对目标按可能的文件系统位置分别检查。暂时无法确定位置时，已知路径仍可触发拒绝，但不能据此豁免未知目标。
 - `git status; git push` 中，推送可单独记为会话授权。依赖启动环境、包含未解析输入或经技能路径改写的调用不记忆。审批面板只列出分析用到的启动值，敏感值默认隐藏。两种 Shell 不共享授权。
 
-PowerShell 直接调用 `cmd /c` 时，可用 `command: ["cmd:{rd,rmdir}", "/s"]` 配合 `arg_globs` 匹配内层命令。开关不区分大小写，也不要求在路径之前。默认规则 `filesystem.delete-drive-root` 拒绝递归删除盘根。已识别 `/s` 但目标不确定时按可能命中询问，普通子目录不命中。这不是完整的 CMD 解释器，不展开 CMD 环境变量或复合脚本。
+PowerShell 直接调用 `cmd /c` 时，可用 `command: ["cmd:{rd,rmdir}", "/s"]` 配合 `path_globs` 匹配内层命令。开关不区分大小写，也不要求在路径之前。默认规则 `filesystem.delete-drive-root` 拒绝递归删除盘根。已识别 `/s` 但目标不确定时按可能命中询问，普通子目录不命中。这不是完整的 CMD 解释器，不展开 CMD 环境变量或复合脚本。
 
 支持的分支、位置和临时范围见 [PowerShell 分析](approval-rules.md#powershell-分析)。
 

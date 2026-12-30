@@ -1,3 +1,4 @@
+import { sensitiveValues } from "./rules/sensitive.ts";
 import type { ApprovalVariable } from "./review/dialog-types.ts";
 import type { ShellFactEvaluation } from "./rules/shell-facts.ts";
 import { stripTerminalSequences } from "../../platform/text/terminal.ts";
@@ -13,12 +14,6 @@ export function targetApprovalDetails(request: SingleTargetRequest) {
 
 export function approvalItemReason({ unit, reason }: ApprovalAskItem): string {
 	return approvalText("analysisNote" in unit && unit.analysisNote ? `${reason} ${unit.analysisNote}` : reason);
-}
-
-const sensitiveName = /TOKEN|SECRET|PASS(?:WORD|WD)?|CREDENTIAL|AUTH|(?:API|PRIVATE|ACCESS)_?KEY/iu;
-
-function sensitiveValues(environment: ShellApprovalRequest["detail"]["environment"]): string[] {
-	return Object.entries(environment ?? {}).flatMap(([name, value]) => sensitiveName.test(name) && value ? [value] : []);
 }
 
 export function hasSensitiveEnvironment(request: ShellApprovalRequest): boolean {

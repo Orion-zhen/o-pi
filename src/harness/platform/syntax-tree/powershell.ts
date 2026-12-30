@@ -2,7 +2,7 @@ import type { SyntaxNode } from "./types.ts";
 
 const scalarWrappers = new Set(["command_name_expr", "path_command_name", "array_literal_expression", "unary_expression", "string_literal", "integer_literal"]);
 const escapes: Readonly<Record<string, string>> = { a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
-const bareChar = /^[\p{L}\p{N}_./:\\%+=@*?-]$/u;
+const bareChar = /^[\p{L}\p{N}_./:\\%+=@*?~-]$/u;
 
 function decodeWord(text: string, quoted: boolean): string | undefined {
 	if (quoted ? !(text.startsWith('"') && text.endsWith('"')) : text.startsWith("@")) return;

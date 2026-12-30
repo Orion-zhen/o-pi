@@ -75,7 +75,8 @@ export function usePolicyFixture() {
 		},
 		withPathFact(glob: string, action: "ask" | "deny" = "deny") {
 			const policy = structuredClone(config);
-			const path_globs = resolvePathGlobs([glob], "path", { paths: hostSite.paths, homeDirectory: hostSite.homeDirectory, bindings: [] });
+			const { paths, homeDirectory, agentDirectory } = hostSite;
+			const path_globs = resolvePathGlobs([glob], { paths, homeDirectory, agentDirectory, bindings: [] });
 			policy.tools.shell.facts.protected = { path_globs, commands: [], action, reason: "protected" };
 			return policy;
 		},

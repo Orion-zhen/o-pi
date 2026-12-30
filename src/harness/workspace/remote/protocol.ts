@@ -30,6 +30,7 @@ export type FileControlOperation =
 export interface WorkspaceInfo {
 	readonly platform: NodeJS.Platform;
 	readonly homeDirectory: string;
+	readonly agentDirectory: string;
 	readonly root: string;
 	readonly temporaryDirectory: string;
 	readonly canonicalTemporaryDirectory?: string | undefined;

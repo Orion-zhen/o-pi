@@ -13,10 +13,10 @@
 					"remove": { "command": ["rm"] }, "reset": { "command": ["git", "reset", "--hard"] },
 					"clean": { "command": ["git", "clean", "-f"], "except": [["git", "clean", "{-n,--dry-run}"]] }
 				} },
-				"credential.read": { "action": "deny", "reason": "保护 npm 凭据", "commands": { "read": { "command": ["Get-Content"], "arg_globs": ["**/.npmrc"] } } },
+				"credential.read": { "action": "deny", "reason": "保护 npm 凭据", "commands": { "read": { "command": ["Get-Content"], "path_globs": ["**/.npmrc"] } } },
 				"history.read": { "action": "deny", "reason": "保护历史记录", "commands": { "history": { "command": ["Get-History"] } } },
-				"dotenv": { "commands": { "read": { "command": ["{cat,Get-Content}"], "arg_globs": ["**/.env", "**/.env.production"] } } },
-				"filesystem.delete-drive-root": { "action": "deny", "reason": "拒绝递归删除盘根", "commands": { "delete": { "shell": "powershell", "command": ["cmd:{rd,rmdir}", "/s"], "arg_globs": ["/", "[A-Za-z]:/"] } } },
+				"dotenv": { "commands": { "read": { "command": ["{cat,Get-Content}"], "path_globs": ["**/.env", "**/.env.production"] } } },
+				"filesystem.delete-drive-root": { "action": "deny", "reason": "拒绝递归删除盘根", "commands": { "delete": { "shell": "powershell", "command": ["cmd:{rd,rmdir}", "/s"], "path_globs": ["/", "[A-Za-z]:/"] } } },
 				"sudo": { "action": "ask", "reason": "确认提权", "commands": { "sudo": { "command": ["sudo"] } } },
 				"shell.run-opaque-input": { "action": "ask", "reason": "确认动态命令", "commands": {} }
 			},

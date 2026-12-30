@@ -1,7 +1,9 @@
-import { readFile, stat, utimes } from "node:fs/promises";
+import { join } from "node:path";
+import { readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 
+import { getAgentDir } from "../../../../src/harness/platform/storage/agent-paths.ts";
 import { fileResult } from "../../../../src/harness/tools/files/workspace/calls.ts";
 import { contentHash as sha256Version } from "../../../../src/harness/workspace/filesystem/services/text.ts";
 import { createCrudTestContext } from "./crud-fixtures.ts";
@@ -9,9 +11,18 @@ import { expectFailure, expectSuccess } from "./result-fixtures.ts";
 
 vi.mock(import("pdfjs-dist/legacy/build/pdf.mjs"), async (load) => ({ ...await load() }));
 
-const { external, seed, seedRead, read, useConfig } = createCrudTestContext();
+const { external, seed, seedRead, read, write, useConfig } = createCrudTestContext();
 
 describe("read", () => {
+	it("文件工具保护实际用户目录下的 auth.json，不影响项目同名文件", async () => {
+		const path = join(getAgentDir(), "auth.json");
+		await writeFile(path, "{}");
+		await useConfig({ blocked_path: [] });
+		expectFailure(await read({ path }), "PROTECTED_PATH");
+		expectFailure(await write({ path, content: "overwrite" }), "PROTECTED_PATH");
+		expectSuccess(await seedRead("auth.json", "{}"));
+	});
+
 	it("读到拼错的路径时仅建议可见的相似文件", async () => {
 		await seed("src/main.ts", "main");
 		await seed("src/maims.ts", "hidden");

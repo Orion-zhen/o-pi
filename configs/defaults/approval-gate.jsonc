@@ -46,6 +46,7 @@
 			}
 		},
 		"shell": {
+			// arg_globs 匹配参数文本，path_globs 匹配路径。
 			"default_action": "allow",
 			"facts": {
 				"filesystem.write-system-path": {
@@ -54,29 +55,45 @@
 					"commands": {
 						"file-operation": {
 							"command": ["{tee,cp,mv,install,rm,mkdir,touch,chmod,chown}"],
-							"arg_globs": ["/etc/**", "/usr/**", "/bin/**", "/sbin/**", "/System/**", "/Library/**", "/var/**"]
+							"path_globs": ["/etc/**", "/usr/**", "/bin/**", "/sbin/**", "/System/**", "/Library/**", "/var/**"]
 						}
 					}
 				},
-				// 重定向按目标路径匹配。cmdlet 按完整参数匹配，不区分路径参数和内容参数。
+				// 事实的 path_globs 检查写入目标。命令的 path_globs 检查按执行目录解析的路径。
 				"filesystem.write-windows-system-path": {
 					"shell": "powershell", "action": "ask", "reason": "Windows system path modification or file-operation argument",
 					"path_globs": ["%SystemRoot%/**", "%ProgramFiles%/**"],
 					"commands": {
 						"file-operation": {
 							"platform": "win32", "command": ["{Set-Content,Add-Content,Clear-Content,Out-File,New-Item,Remove-Item,Copy-Item,Move-Item}"],
-							"arg_globs": ["%SystemRoot%/**", "%ProgramFiles%/**"]
+							"path_globs": ["%SystemRoot%/**", "%ProgramFiles%/**"]
 						}
 					}
 				},
-				// 敏感信息读取与目录扫描。文件模式匹配整个参数，包括搜索词和紧贴选项的值。
+				// Pi 用户目录默认是 ~/.pi/agent，指定 --agent-dir 或 PI_CODING_AGENT_DIR 时跟随实际目录。
+				// * 检查所有已知参数路径，包括普通输入、输出参数和从选项中提取的上传文件。未知参数不算路径。
+				"credential.access-opi": {
+					"action": "deny",
+					"reason": "Shell access to opi credentials is blocked.",
+					"path_globs": ["$PI_CODING_AGENT_DIR/auth.json"],
+					"commands": {
+						"file-argument": { "command": ["*"], "path_globs": ["$PI_CODING_AGENT_DIR/auth.json"] }
+					}
+				},
+				// 检查请求正文和从管道上传的敏感环境变量，不检查普通认证头。独立于上传询问开关。
+				"credential.upload": {
+					"action": "deny",
+					"reason": "A request body contains a sensitive environment variable.",
+					"commands": {}
+				},
+				// 以下三组 read-file 检查读取命令的参数和 Bash 输入重定向 <。传输程序只检查上传的本地文件，不检查登录私钥和远端地址。
 				"credential.read": {
 					"action": "deny",
 					"reason": "Reading credential files can expose authentication secrets.",
 					"commands": {
 						"read-file": {
-							"command": ["{cat,head,tail,sed,awk,grep,base64,xxd,strings,Get-Content}"],
-							"arg_globs": [
+							"command": ["{cat,head,tail,sed,awk,grep,base64,xxd,strings,Get-Content,<,curl,curl.exe,wget,wget.exe,scp,rsync,Invoke-WebRequest,iwr,Invoke-RestMethod,irm}"],
+							"path_globs": [
 								"**/*.ssh/id_*",
 								"**/*.aws/credentials",
 								"**/*application_default_credentials.json",
@@ -99,8 +116,8 @@
 					"reason": "Shell history may contain credentials or private commands.",
 					"commands": {
 						"read-file": {
-							"command": ["{cat,head,tail,sed,awk,grep,base64,xxd,strings,Get-Content}"],
-							"arg_globs": ["**/*.bash_history", "**/*.zsh_history", "**/PSReadLine/ConsoleHost_history.txt"]
+							"command": ["{cat,head,tail,sed,awk,grep,base64,xxd,strings,Get-Content,<,curl,curl.exe,wget,wget.exe,scp,rsync,Invoke-WebRequest,iwr,Invoke-RestMethod,irm}"],
+							"path_globs": ["**/*.bash_history", "**/*.zsh_history", "**/PSReadLine/ConsoleHost_history.txt"]
 						},
 						"session-history": { "shell": "powershell", "command": ["{Get-History,h,history,ghy}"] }
 					}
@@ -118,12 +135,12 @@
 					"commands": {
 						// 只排除以 .env.example、.env.sample 或 .env.template 结尾的模板名。
 						"read-file": {
-							"command": ["{cat,head,tail,sed,awk,grep,base64,xxd,strings,Get-Content}"],
-							"arg_globs": ["**/*.env", "**/*.env.!(example|sample|template)", "**/*.config/codex/config.toml", "**/*.codexrc"]
+							"command": ["{cat,head,tail,sed,awk,grep,base64,xxd,strings,Get-Content,<,curl,curl.exe,wget,wget.exe,scp,rsync,Invoke-WebRequest,iwr,Invoke-RestMethod,irm}"],
+							"path_globs": ["**/*.env", "**/*.env.!(example|sample|template)", "**/*.config/codex/config.toml", "**/*.codexrc"]
 						},
 						"find-env-to-cat": {
 							"pipeline": [
-								{ "command": ["find"], "arg_globs": ["**/*.env!(.example|.sample|.template)", "**/*.env*/**"] },
+								{ "command": ["find"], "path_globs": ["**/*.env!(.example|.sample|.template)", "**/*.env*/**"] },
 								["xargs", "cat"]
 							]
 						}
@@ -144,9 +161,11 @@
 						"remote-connection": { "command": ["{ssh,nc,ncat,socat}"] },
 						"file-transfer": { "command": ["{scp,sftp}"] },
 						"remote-rsync": { "command": ["rsync"], "arg_globs": ["**/*:*", "**/*:*/**"] },
-						// curl 在 -- 之前按选项前缀匹配，包括 --data-binary 和紧贴短选项的值。
-						"curl-upload": { "command": ["curl", "{--data,--form,--upload-file,-F,-T,-d}"] },
-						"wget-upload": { "command": ["wget", "{--post-data,--post-file,--method}"] },
+						// 只检查 -- 前的选项，支持 --选项=值和 -d值。-H / --header 只检查该选项自己的值。
+						"curl-upload": { "command": ["{curl,curl.exe}", "{-d,--data,--data-ascii,--data-binary,--data-raw,--data-urlencode,-F,--form,--form-string,-T,--upload-file,--json,--url-query}"] },
+						"curl-header-file": { "command": ["{curl,curl.exe}", "{-H,--header}"], "arg_globs": ["@*", "@*/**"] },
+						"wget-upload": { "command": ["{wget,wget.exe}", "{--post-data,--post-file,--body-data,--body-file,--method}"] },
+						"powershell-upload": { "command": ["{Invoke-WebRequest,iwr,Invoke-RestMethod,irm}", "{-Body,-Form,-InFile}"] },
 						"git-push": { "command": ["git", "push"] },
 						"container-push": { "command": ["{docker,podman}", "push"] },
 						"container-image-push": { "command": ["{docker,podman}", "image", "push"] },
@@ -170,7 +189,7 @@
 				"filesystem.delete-drive-root": {
 					"action": "deny", "reason": "Recursive deletion targets a drive root.",
 					"commands": {
-						"cmd-recursive": { "shell": "powershell", "command": ["cmd:{rd,rmdir}", "/s"], "arg_globs": ["/", "[A-Za-z]:/"] }
+						"cmd-recursive": { "shell": "powershell", "command": ["cmd:{rd,rmdir}", "/s"], "path_globs": ["/", "[A-Za-z]:/"] }
 					}
 				},
 				// 分析器另识别后台递归管道。
@@ -181,20 +200,38 @@
 						"rm-root": { "command": ["rm", "{-r,-R,--recursive}", "{-f,--force}", "/"] },
 						"chmod-root": { "command": ["chmod", "{-R,--recursive}", "777", "/"] },
 						"chown-root": { "command": ["chown", "{-R,--recursive}", "/"] },
-						"device-overwrite": { "command": ["dd"], "arg_globs": ["of=/dev/**"] },
+						// dd 只检查 of= 指定的输出路径，不匹配 if= 输入路径。
+						"device-overwrite": { "command": ["dd"], "path_globs": ["/dev/**"] },
 						"format": { "command": ["{mkfs,mkfs.*}"] }
 					}
 				},
-				// 管道按顺序匹配，两个阶段之间可以有其他命令。
+				// 管道阶段按顺序匹配，中间可以有其他命令。解释器后的 - 表示从标准输入执行脚本。
+				// Python 和 Node 可省略 -，指定脚本、模块或内联代码时不匹配。Bun 和 Deno 需要显式 -，PowerShell 需要 -Command - 或 -File -。
+				// 分析器还检查脚本位置上的下载替换，例如 bash <(curl …) 和 sh -c "$(wget …)"。
 				"shell.run-downloaded-script": {
 					"action": "deny",
-					"reason": "Downloaded content must not be piped directly into a shell.",
+					"reason": "Downloaded content must not be executed directly.",
 					"commands": {
-						"download-to-shell": { "pipeline": [["{curl,wget}"], ["{sh,bash,zsh,fish}"]] },
-						"download-to-expression": {
-							"shell": "powershell",
-							"pipeline": [["{Invoke-RestMethod,irm,Invoke-WebRequest,iwr,curl,wget}"], ["{Invoke-Expression,iex}"]]
-						}
+						"download-to-shell": { "pipeline": [["{curl,wget,curl.exe,wget.exe,Invoke-RestMethod,irm,Invoke-WebRequest,iwr}"], ["{sh,bash,zsh,fish,dash,ksh}"]] },
+						"download-to-interpreter": { "pipeline": [["{curl,wget,curl.exe,wget.exe,Invoke-RestMethod,irm,Invoke-WebRequest,iwr}"], ["{python*,node,nodejs,ruby,perl,php,bun,deno,pwsh,powershell}{,.exe}", "-"]] },
+						"download-to-expression": { "shell": "powershell", "pipeline": [["{curl,wget,curl.exe,wget.exe,Invoke-RestMethod,irm,Invoke-WebRequest,iwr}"], ["{Invoke-Expression,iex}"]] }
+					}
+				},
+				"shell.run-decoded-script": {
+					"action": "deny",
+					"reason": "Decoded content must not be piped into an interpreter.",
+					"commands": {
+						"decode-to-script": { "pipeline": [{ "command": ["{base64,base64.exe,gbase64}"], "arg_globs": ["-d", "-D", "--decode"] }, ["{sh,bash,zsh,fish,dash,ksh,Invoke-Expression,iex}"]] },
+						"decode-to-interpreter": { "pipeline": [{ "command": ["{base64,base64.exe,gbase64}"], "arg_globs": ["-d", "-D", "--decode"] }, ["{python*,node,nodejs,ruby,perl,php,bun,deno,pwsh,powershell}{,.exe}", "-"]] }
+					}
+				},
+				// 除 PowerShell 编码命令外，分析器还检查解释器的 -c / -e / --eval 内联代码。
+				// 同时出现 exec 或 eval 与 b64decode、atob 或 Buffer.from(..., 'base64') 时询问。只解码不触发。
+				"shell.run-encoded-command": {
+					"action": "ask",
+					"reason": "This command may execute encoded script content.",
+					"commands": {
+						"encoded-command": { "command": ["{pwsh,powershell,pwsh.exe,powershell.exe}"], "arg_globs": ["-[eE]", "-[eE][cC]", "-[eE][nN][cC]*"] }
 					}
 				},
 				"package.change": {

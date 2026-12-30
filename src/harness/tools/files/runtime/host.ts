@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { hostSite } from "../../../workspace/site.ts";
 import type { FilesystemPathAccess } from "../../../workspace/filesystem/contracts/access.ts";
 import type { FsOperationContext } from "../../../workspace/filesystem/contracts/result.ts";
 import type { WorkspaceFileSystem } from "../../../workspace/filesystem/contracts/workspace.ts";
@@ -50,9 +52,10 @@ export class FileToolsHost {
 		if (options.signal?.aborted) return operationAborted();
 
 		let observation: FileObservations;
+		const { filesystem } = options.config;
 		const opened = await this.filesystem.open({
 			cwd: options.cwd,
-			policy: options.config.filesystem,
+			policy: { ...filesystem, blockedPaths: [...filesystem.blockedPaths, join(hostSite.agentDirectory, "auth.json")] },
 			...(options.pathAccess === undefined ? {} : { pathAccess: options.pathAccess }),
 			...(options.signal === undefined ? {} : { context: { signal: options.signal } }),
 			onCommitted: (receipt) => { observation.remember(receipt.target, receipt); },

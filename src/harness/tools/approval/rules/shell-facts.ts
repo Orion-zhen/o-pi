@@ -1,4 +1,5 @@
-import { interpretCommand, type CommandView } from "./command-syntax.ts";
+import { analyzeShell } from "./shell-analysis.ts";
+import type { CommandView } from "./command-syntax.ts";
 import { matchCommand, type Match } from "./command-match.ts";
 import { matchShellPath } from "./path-match.ts";
 import type {
@@ -44,9 +45,8 @@ export function collectShellFacts(
 	const matchesShell = ({ shell }: ShellScope) => shell === undefined || shell === request.tool;
 	const matches: ShellFactMatch[] = [];
 	const possible: ShellFactMatch[] = [];
-	const commands = request.units.flatMap((unit) => unit.commands ? [{ unit, views: unit.commands.map(interpretCommand) }] : []);
+	const { analysis, commands, pipelines } = analyzeShell(request, policy.windows);
 	const powerShell = request.tool === "powershell";
-	const pipelines = request.pipelines.map(({ unit, stages }) => ({ unit, stages: stages.map((stage) => stage.map(interpretCommand)) }));
 	for (const [factId, fact] of Object.entries(policy.facts)) {
 		if (!matchesShell(fact)) continue;
 		const add = (unit: ShellUnit, classifier: string, result: Match = "definite") => {
@@ -57,7 +57,7 @@ export function collectShellFacts(
 		} else if (fact.path_globs) {
 			for (const unit of request.units) add(unit, "path_globs", matchShellPath(unit.target, fact.path_globs));
 		}
-		for (const unit of request.units) if (unit.analysisFact === factId) add(unit, "analysis");
+		for (const unit of analysis.get(factId) ?? []) add(unit, "analysis");
 		for (const matcher of fact.commands) {
 			if (!matchesShell(matcher)) continue;
 			if ("pipeline" in matcher) {

@@ -1,6 +1,5 @@
-import path from "node:path/posix";
 import picomatch from "picomatch";
-import { matchPathGlob, matchesGeneratedFile, matchesGeneratedFileValue, matchesGuidValue, mayMatchGuidGlob } from "./path-match.ts";
+import { matchCommandPaths, matchesGeneratedFileValue, matchesGuidValue } from "./path-match.ts";
 import { isSingleField, nestedCommandStarts, subcommandOptions, type CommandView } from "./command-syntax.ts";
 import type { CommandRule, ShellArg } from "../types.ts";
 
@@ -11,10 +10,10 @@ function alternatives(word: string): string[] {
 	return /^\{[^,{}]+(?:,[^,{}]+)+\}$/u.test(word) ? word.slice(1, -1).split(",") : [word];
 }
 
-function compilePrefix({ command: [program, ...words], exact, arg_globs }: CommandRule, nocase: boolean, windows: boolean, exception = false) {
+function compilePrefix({ command: [program, ...words], exact, arg_globs, path_globs }: CommandRule, nocase: boolean, windows: boolean, exception = false) {
 	const sc = windows && alternatives(program).every((name) => /^sc(?:\.exe)?$/iu.test(name));
 	const matchesProgram = picomatch(program, { dot: true, nonegate: true, nocase: nocase || sc });
-	const glob = arg_globs?.map(matchPathGlob);
+	const glob = arg_globs && picomatch(arg_globs, { dot: true, nonegate: true });
 	const groups = words.map(alternatives);
 	const [head, ...tail] = groups;
 	const first = sc ? head?.map((word) => word.toLowerCase()) : head;
@@ -49,33 +48,30 @@ function compilePrefix({ command: [program, ...words], exact, arg_globs }: Comma
 			return matchesOperands(argv.slice(end));
 		}
 		function matchesOperands(args: readonly ShellArg[]): boolean {
-			return !glob || args.some((arg) => {
-				if (possible && typeof arg !== "string" && arg.unresolved) return true;
-				const file = typeof arg === "object" && arg.generatedFile;
-				if (file && arg_globs?.some(g => matchesGeneratedFile(file, g))) return true;
-				const text = typeof arg === "string" ? arg : arg.source.replace(/^["']|["']$/gu, "");
-				if (typeof arg !== "string" && arg.elements?.some(value => glob.some(matches => matches(value) || matches(path.normalize(value.replaceAll("\\", "/")))))) return true;
-				const prefix = typeof arg === "object" && arg.guidPrefix;
-				if (prefix && arg_globs?.some(g => mayMatchGuidGlob(g, prefix) || mayMatchGuidGlob(g, path.normalize(prefix.replaceAll("\\", "/"))))) return true;
-				const normalized = path.normalize(text.replaceAll("\\", "/"));
-				return glob.some(matches => matches(text) || matches(normalized));
+			if (!glob) return true;
+			return args.some(arg => {
+				if (typeof arg === "string") return glob(arg);
+				if (possible && arg.unresolved) return true;
+				return arg.elements?.some(value => glob(value)) || glob(arg.source.replace(/^["']|["']$/gu, ""));
 			});
 		}
-		// cmd 开关可以位于目标前后，路径模式只匹配非开关参数。
-		if (view.argv[0].startsWith("cmd:") && glob && groups.length && groups.every(group => group.every(w => /^\/[a-z]+$/iu.test(w)))) {
-			return groups.every(group => group.some(w => argv.includes(w.toLowerCase(), 1)))
-				&& matchesOperands(argv.slice(1).filter(arg => typeof arg !== "string" || !/^\/[a-z]+$/iu.test(arg)));
+		// cmd 开关可以位于目标前后。
+		if (path_globs && argv[0].startsWith("cmd:") && groups.length && groups.every(group => group.every(w => /^\/[a-z]+$/iu.test(w)))) {
+			return groups.every(group => group.some(w => argv.includes(w.toLowerCase(), 1)));
 		}
 		if (!first) return exact && view.packageManager ? start === argv.length : matchesTail(1);
 
+		if (!exception && !exact && !tail.length) {
+			if (!glob && first.length === 1 && first[0] === "-" && view.input) return view.input.kind === "stdin";
+			if (view.transfer && first.every(word => /^--?[a-z]/iu.test(word))) {
+				return view.transfer.options.some(({ name, value }) => first.some(word => name === (word.length === 2 ? word : word.toLowerCase()))
+					&& (!glob || value !== undefined && matchesOperands([value])));
+			}
+		}
 		if (!exception && !exact && options) {
 			if (options.kind === "clustered" && options.flags.some((t) => first.includes(t.rawName) && matchesTail(t.index + 2))) return true;
-			if (optionRule) {
-				if (options.kind === "prefix" && !tail.length) return unknownOption(1) || options.words.some((arg) => first.some((name) => arg.startsWith(name)));
-				if (options.kind === "long" && !tail.length && first.every(isLongOption)) return unknownOption(1) || options.names.some((name) => first.includes(name));
-				if (options.kind === "unordered") return groups.every((group) => group.every(isOption)
-					? unknownOption(1) || group.some((name) => options.names.includes(name)) : possible || group.some((word) => argv.includes(word, 1)));
-			}
+			if (optionRule && options.kind === "unordered") return groups.every((group) => group.every(isOption)
+				? unknownOption(1) || group.some((name) => options.names.includes(name)) : possible || group.some((word) => argv.includes(word, 1)));
 		}
 		const at = (pos: number) => {
 			const arg = argv[pos];
@@ -99,15 +95,20 @@ export type Match = "definite" | "possible" | "none";
 
 export function matchCommand(rule: CommandRule, nocase: boolean, windows: boolean): (views: CommandView[]) => Match {
 	const main = compilePrefix(rule, nocase, windows);
+	const matchesPath = rule.path_globs && matchCommandPaths(rule.path_globs);
+	const anyProgram = rule.command[0] === "*";
 	const exclusions = rule.except?.map(command => compilePrefix({ command }, nocase, windows, true)) ?? [];
 	return views => {
 		let result: Match = "none";
 		for (const view of views) {
 			const program = view.argv[0];
 			if (!main.matchesProgram(program)) continue;
+			const paths = anyProgram ? view.allPaths : view.paths;
+			const pathMiss = matchesPath && !paths.some(matchesPath);
+			if (pathMiss && (anyProgram || !view.unknownPath)) continue;
 			for (const start of view.starts) {
 				if (exclusions.some(prefix => prefix.matchesProgram(program) && prefix.matchesArgs(view, start))) continue;
-				if (main.matchesArgs(view, start)) return "definite";
+				if (!pathMiss && main.matchesArgs(view, start)) return "definite";
 				if (result === "none" && view.hasUnresolved && main.matchesArgs(view, start, true)) result = "possible";
 			}
 		}

@@ -87,7 +87,7 @@ export function openWorkspace(input: string) {
 		throw new Error("Unknown worker request");
 	}
 
-	const { platform, temporaryDirectory, canonicalTemporaryDirectory, hasPowerShell } = hostSite;
-	const info: WorkspaceInfo = { platform, homeDirectory, root, temporaryDirectory, canonicalTemporaryDirectory, hasPowerShell };
+	const { platform, agentDirectory, temporaryDirectory, canonicalTemporaryDirectory, hasPowerShell } = hostSite;
+	const info: WorkspaceInfo = { platform, homeDirectory, agentDirectory, root, temporaryDirectory, canonicalTemporaryDirectory, hasPowerShell };
 	return { info, handle, dispose: files.dispose };
 }

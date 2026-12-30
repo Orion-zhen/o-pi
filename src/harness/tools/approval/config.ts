@@ -14,7 +14,10 @@ import type {
 
 let validateComplete: Validator | undefined;
 
-type ConfigStage = ShellCommandPrefix | { command: ShellCommandPrefix; arg_globs: string[] };
+type ConfigStage = ShellCommandPrefix | ({ command: ShellCommandPrefix } & (
+	| { arg_globs: string[]; path_globs?: never }
+	| { path_globs: string[]; arg_globs?: never }
+));
 type ConfigMatcher = ShellScope & { platform?: "linux" | "darwin" | "win32" } & (CommandRule<string> | { pipeline: ConfigStage[] });
 type ConfigShellFact = ShellFactSettings<string> & { commands?: Record<string, ConfigMatcher | false> };
 
@@ -29,23 +32,24 @@ interface ConfigFile extends Omit<ApprovalGateConfig, "tools"> {
 	};
 }
 
-type ApprovalEnvironment = Pick<WorkspaceSite, "platform" | "paths" | "homeDirectory" | "readEnvironment">;
+type ApprovalEnvironment = Pick<WorkspaceSite, "platform" | "paths" | "homeDirectory" | "agentDirectory" | "readEnvironment">;
 
 export async function loadApprovalGateConfig(environment: ApprovalEnvironment, signal?: AbortSignal): Promise<ApprovalGateConfig> {
 	const merged = await loadMergedConfig(CONFIG_DEFINITIONS.approvalGate);
 
 	const bindings: Array<[name: string, glob: PathGlob]> = [];
-	const variables = { homeDirectory: environment.homeDirectory, paths: environment.paths, bindings };
-	const config = compileConfig(merged, (patterns, use) => resolvePathGlobs(patterns, use, variables), environment.platform);
+	const { homeDirectory, agentDirectory, paths } = environment;
+	const variables = { homeDirectory, agentDirectory, paths, bindings };
+	const config = compileConfig(merged, patterns => resolvePathGlobs(patterns, variables), environment.platform);
 	if (bindings.length) {
 		const names = new Set(bindings.map(([name]) => name));
 		const env = await environment.readEnvironment([...names], signal);
-		for (const [name, glob] of bindings) glob.directory = approvalGlobDirectory(name, env[name], environment.paths);
+		for (const [name, glob] of bindings) glob.directory = approvalGlobDirectory(name, env[name], paths);
 	}
 	return config;
 }
 
-type ResolveGlobs = (patterns: string[], use: "path" | "argument") => ReturnType<typeof resolvePathGlobs>;
+type ResolveGlobs = (patterns: string[]) => PathGlob[];
 
 function compileConfig(value: unknown, globs: ResolveGlobs, platform: NodeJS.Platform): ApprovalGateConfig {
 	validateComplete ??= completeSchemaValidator();
@@ -65,7 +69,7 @@ function compileConfig(value: unknown, globs: ResolveGlobs, platform: NodeJS.Pla
 }
 
 function compileFileFact(fact: FileFact<string>, globs: ResolveGlobs): FileFact {
-	return "path_globs" in fact ? { ...fact, path_globs: globs(fact.path_globs, "path") } : fact;
+	return "path_globs" in fact ? { ...fact, path_globs: globs(fact.path_globs) } : fact;
 }
 
 function compileTool<F extends object, R>(file: ToolPolicy<F | false>, compileFact: (fact: F) => R): ToolPolicy<R> {
@@ -77,8 +81,8 @@ function compileTool<F extends object, R>(file: ToolPolicy<F | false>, compileFa
 }
 
 function compileCommand(rule: CommandRule<string>, globs: ResolveGlobs): CommandRule {
-	const { arg_globs, ...prefix } = rule;
-	return arg_globs ? { ...rule, arg_globs: globs(arg_globs, "argument") } : prefix;
+	const { path_globs, ...prefix } = rule;
+	return path_globs ? { ...rule, path_globs: globs(path_globs) } : prefix;
 }
 
 function compileMatcher(classifier: string, { shell, platform, ...rule }: ConfigMatcher, globs: ResolveGlobs, target: NodeJS.Platform): ShellPolicyCommandMatcher | undefined {
@@ -102,7 +106,7 @@ function compileShellPolicy(file: ShellPolicyFile, globs: ResolveGlobs, platform
 			const matcher = compileMatcher(classifier, rule, globs, platform);
 			if (matcher) commands.push(matcher);
 		}
-		facts[factId] = { ...settings, commands, ...(path_globs && { path_globs: globs(path_globs, "path") }) };
+		facts[factId] = { ...settings, commands, ...(path_globs && { path_globs: globs(path_globs) }) };
 	}
 	const combinations: Record<string, ShellPolicyCombination> = {};
 	for (const [name, combination] of Object.entries(file.combinations)) {

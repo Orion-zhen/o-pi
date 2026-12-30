@@ -24,6 +24,7 @@ export function readWorkspaceInfo(value: unknown) {
 	return {
 		paths, platform, root, hasPowerShell,
 		homeDirectory: readRemoteAbsolutePath(value.homeDirectory, paths),
+		agentDirectory: readRemoteAbsolutePath(value.agentDirectory, paths),
 		temporaryDirectory: readRemotePathString(value.temporaryDirectory),
 		canonicalTemporaryDirectory: canonicalTemporaryDirectory === undefined ? undefined : readRemoteAbsolutePath(canonicalTemporaryDirectory, paths),
 	} satisfies WorkspaceInfo & { paths: typeof path };

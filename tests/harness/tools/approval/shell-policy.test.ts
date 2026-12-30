@@ -37,7 +37,7 @@ it("继承 xtrace 时状态查询仍需确认", async () => {
 it("共享规则禁止读取 Windows 用户的 rclone 凭据，不阻止查看项目样例", async () => {
 	await setShellFacts({
 		rclone: { action: "deny", reason: "保护 rclone 凭据", commands: {
-			read: { command: ["cat"], arg_globs: ["%APPDATA%/rclone/rclone.conf"] },
+			read: { command: ["cat"], path_globs: ["%APPDATA%/rclone/rclone.conf"] },
 		} },
 	});
 	if (process.platform === "win32") {
@@ -63,9 +63,9 @@ it.each(["linux", "darwin"] as const)("SSH %s 按远端平台和目录匹配审�
 			kickstart: { platform: "darwin", command: ["launchctl", "kickstart"] },
 		} },
 		hidden: { action: "deny", reason: "protected", path_globs: ["$XDG_CONFIG_HOME/**", "%APPDATA%/**"],
-			commands: { read: { command: ["cat"], arg_globs: ["${XDG_CONFIG_HOME}/**", "$env:HOME/first", "${env:HOME}/second"] } } },
+			commands: { read: { command: ["cat"], path_globs: ["${XDG_CONFIG_HOME}/**", "$env:HOME/first", "${env:HOME}/second"] } } },
 	});
-	const config = await loadApprovalGateConfig({ platform, paths: path.posix, homeDirectory: "/home/dev", async readEnvironment(names) {
+	const config = await loadApprovalGateConfig({ platform, paths: path.posix, homeDirectory: "/home/dev", agentDirectory: "/home/dev/.pi/agent", async readEnvironment(names) {
 		expect(names).toEqual(["XDG_CONFIG_HOME"]);
 		return { XDG_CONFIG_HOME: "/remote/config" };
 	} });
@@ -98,11 +98,16 @@ it("POSIX PowerShell 只从大写 TMPDIR 推断临时文件目录", async () => 
 	expect(result.units.find(u => u.action === "write_file")?.target.value).toBe("/work/tmp/<temporary>.tmp");
 });
 
+const windows = {
+	platform: "win32", paths: path.win32, homeDirectory: "C:/Users/Dev", agentDirectory: "C:/Users/Dev/.pi/agent",
+	temporaryDirectory: "D:/Temp", readEnvironment: hostSite.readEnvironment,
+} as const;
+const windowsPaths = workspaceApprovalPaths(windows);
+
 it("远端 PowerShell 审批使用远端盘符、工作目录和临时目录", async () => {
-	const site = workspaceApprovalPaths({ paths: path.win32, homeDirectory: "C:\\Users\\Dev", temporaryDirectory: "D:\\Temp" });
 	const command = "Write-Output x > local.log; Write-Output x > $env:OUTFILE";
 	const call = { command, cwd: "C:\\Projects\\My App", env: { OutFile: "D:\\Temp\\out.log" } };
-	const request = await buildPowerShellApprovalRequest(command, call, site);
+	const request = await buildPowerShellApprovalRequest(command, call, windowsPaths);
 	expect(request.cwd).toBe("C:/Projects/My App");
 	const targets = request.units.filter(unit => unit.action === "write_redirect");
 	expect(targets.map(unit => [unit.target.value, unit.effect_scope])).toEqual([
@@ -115,6 +120,19 @@ it.each(["bash", "powershell"] as const)("%s 单独推送需确认，读取环�
 	const read = shell === "bash" ? "cat" : "Get-Content";
 	const decision = await decide(shell, `${read} .env; git push`);
 	expect(decision).toMatchObject({ kind: "deny", rule_name: "configuration.exfiltrate" });
+});
+
+async function decideWindows(command: string, env: NodeJS.ProcessEnv = {}) {
+	const request = await buildPowerShellApprovalRequest(command, { command, cwd: "C:/repo", env }, windowsPaths);
+	return evaluateGatePolicy(request, await loadApprovalGateConfig(windows), new SessionApprovalStore());
+}
+
+it("Bun 从带空格的临时目录运行脚本时按展开后的路径审批", async () => {
+	await setShellFacts({
+		runner: { action: "deny", reason: "禁止执行临时脚本", commands: { bun: { command: ["bun"], path_globs: ["C:/Local Temp/reports/**"] } } },
+	});
+	const run = "$dir=Join-Path $env:TEMP reports; bun $dir/compare.ts";
+	expect(await decideWindows(run, { TEMP: "C:\\Local Temp" })).toMatchObject({ kind: "deny", rule_name: "runner" });
 });
 
 const screenshot = String.raw`$target = 'D:\AICoding\gpt-protocol-reg';
@@ -130,7 +148,7 @@ it.each([
 	['cmd /c rd /q D:\\', "allow"], ['cmd /c echo rd /s D:\\', "allow"],
 	['Write-Output \'cmd /c rd /s D:\\\'', "allow"],
 ] as const)("只按 cmd 内层开关和目标匹配盘根规则：%s", async (command, kind) => {
-	const decision = await powershell(command);
+	const decision = await decideWindows(command);
 	expect(decision.kind).toBe(kind);
 	if (decision.kind === "deny") expect(decision.rule_name).toBe("filesystem.delete-drive-root");
 	if (decision.kind === "ask") expect(decision.items.map(item => item.reason)).toContainEqual(expect.stringContaining("Possible match (filesystem.delete-drive-root)"));
@@ -138,7 +156,7 @@ it.each([
 
 it.each([[{ action: "ask" }, "ask"], [false, "allow"]] as const)("盘根规则可通过配置覆盖：%j", async (override, kind) => {
 	await setShellFacts({ "filesystem.delete-drive-root": override });
-	const decision = await powershell('cmd /c rd /s D:\\');
+	const decision = await decideWindows('cmd /c rd /s D:\\');
 	expect(decision.kind).toBe(kind);
 });
 
@@ -186,12 +204,11 @@ it("PowerShell 重定向到受保护文件时拒绝，无法确定写入目标�
 });
 
 it("PowerShell 的 PID 重定向按数字文件名匹配，不记忆具体文件", async () => {
-	const site = workspaceApprovalPaths({ paths: path.win32, homeDirectory: "C:/Users/Dev", temporaryDirectory: "D:/Temp" });
 	await setShellFacts({
 		protected: { action: "deny", reason: "保护报告", path_globs: ["C:/reports/run-314.log"] },
 	});
-	const config = await loadApprovalGateConfig({ platform: "win32", paths: path.win32, homeDirectory: "C:/Users/Dev", async readEnvironment() { return {}; } });
-	const inspect = (command: string) => buildPowerShellApprovalRequest(command, { command, cwd: "C:/repo", env: { OUT: "C:/reports" } }, site);
+	const config = await loadApprovalGateConfig(windows);
+	const inspect = (command: string) => buildPowerShellApprovalRequest(command, { command, cwd: "C:/repo", env: { OUT: "C:/reports" } }, windowsPaths);
 	const decide = (r: Awaited<ReturnType<typeof inspect>>) => evaluateGatePolicy(r, config, new SessionApprovalStore()).kind;
 	for (const command of ['Write-Output ok > "$env:OUT/run-$PID.log"', 'Write-Output ok >> "C:/reports/run-${pId}.log"', 'Write-Output ok >"C:/reports/run-$Pid.log"']) {
 		const r = await inspect(command);

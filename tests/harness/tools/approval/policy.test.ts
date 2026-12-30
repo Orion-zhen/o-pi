@@ -125,12 +125,14 @@ it("从 JSONC 加载命令和管道规则，按参数边界及管道阶段匹配
 		action: "deny", reason: "Release operations are disabled.", commands: {
 			tag: { command: ["git", "tag", "stable"], exact: true },
 			artifact: { command: ["cp"], arg_globs: ["dist/**"] },
+			archive: { pipeline: [{ command: ["cat"], path_globs: [`${commandCwd}/dist/**`] }, ["gzip"]] },
 			stream: { pipeline: [{ command: ["git", "archive"], arg_globs: ["HEAD"] }, ["gzip"]] },
 		},
 	} } } });
 	for (const [command, kind] of [
 		["git tag stable", "deny"], ["git tag stable HEAD", "allow"],
-		['cp "dist/release notes" backup/', "deny"], ["cp README.md backup/", "allow"],
+		['cp "dist/release notes" backup/', "deny"], ["cp ./dist/report backup/", "allow"],
+		["cat ./dist/report | gzip", "deny"], ["cd dist && cat ../report | gzip", "allow"],
 		["git archive HEAD | tee release.tar | gzip >release.tgz", "deny"], ["git archive v1 | gzip", "allow"],
 		["git archive -o release.tar HEAD; gzip release.tar", "allow"],
 	] as const) {
@@ -141,6 +143,7 @@ it("从 JSONC 加载命令和管道规则，按参数边界及管道阶段匹配
 it.each([
 	{ command: [] }, { pipeline: [["git", "archive"]] }, { command: ["git"], shell: "cmd" },
 	{ command: ["docker"], except: ["inspect"] }, { command: ["cp"], exact: true, arg_globs: ["dist/**"] },
+	{ command: ["cp"], arg_globs: ["dist/**"], path_globs: ["/etc/**"] },
 ])("拒绝无效分类器 %j", async rule => {
 	await expect(loadOverrides({ shell: { facts: { custom: { commands: { rule } } } } })).rejects.toThrow("does not match schema");
 });

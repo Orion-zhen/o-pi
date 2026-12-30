@@ -3,7 +3,14 @@
 	// 硬阻止：不能直接访问，也不会出现在搜索结果中。
 	"blocked_path": [
 		".git/",
-		"~/.ssh/id_*",
+		".ssh/id_rsa",
+		".ssh/id_dsa",
+		".ssh/id_ecdsa",
+		".ssh/id_ecdsa_sk",
+		".ssh/id_ed25519",
+		".ssh/id_ed25519_sk",
+		".ssh/id_xmss",
+		"~/.pi/agent/auth.json",
 		"~/.aws/credentials",
 		"~/.config/gcloud/application_default_credentials.json",
 		"~/.config/doctl/config.yaml",
@@ -15,9 +22,21 @@
 		"~/.netrc",
 		"~/.wrangler/config/default.toml",
 		"~/.config/gh/hosts.yml",
+		".bash_history",
+		".zsh_history",
+		"PSReadLine/ConsoleHost_history.txt",
+		".config/codex/config.toml",
+		".codexrc",
 		".env",
 		".env.local",
-		".env.production"
+		".env.development",
+		".env.development.local",
+		".env.test",
+		".env.test.local",
+		".env.staging",
+		".env.staging.local",
+		".env.production",
+		".env.production.local"
 	],
 	// 软忽略：允许显式读写，read 标记 ignored。
 	"ignored_path": [

@@ -1,7 +1,7 @@
 import type path from "node:path";
 import type { SyntaxNode } from "../../../../platform/syntax-tree/types.ts";
 import type { ShellUnit, ShellArg, ShellArgv } from "../../types.ts";
-import { IncompleteBashAnalysis, UNKNOWN_DIRECTORY, UNSET, readVariable, joinDirectories,
+import { IncompleteBashAnalysis, UNKNOWN_DIRECTORY, UNSET, readVariable, joinDirectories, knownDirectories,
 	type Directories, type BashAnalysisContext, type ResolvedShellValue } from "./branches.ts";
 import {
 	MAX_EXPANDED_FIELDS,
@@ -18,6 +18,7 @@ import {
 	type WordUse,
 } from "./state.ts";
 import { temporaryGitDirectories } from "../../rules/command-syntax.ts";
+import { sensitiveName } from "../../rules/sensitive.ts";
 import { plainField } from "./simple-expansion.ts";
 import { NUMERIC_FIELD, commandWords, normalizeCommandNode } from "./syntax.ts";
 
@@ -176,7 +177,7 @@ export function commandUnit(node: SyntaxNode, context: BashAnalysisContext, invo
 	const shell = shellInvocation(effective);
 	const nestedShell = shell && shell !== "dynamic" ? { script: shell.script, bash: effective.program === "bash",
 		args: fields.slice(fields.length - effective.args.length + shell.argsStart) } : undefined;
-	const unit = executionUnit(node, [rawFacts, facts, effective], !contextResolved, shell === "dynamic", globVariant);
+	const unit = executionUnit(node, invocation.cwd, [rawFacts, facts, effective], !contextResolved, shell === "dynamic", globVariant);
 	if (commandEffectsStayTemporary(facts, invocation, rawFacts === facts)) unit.effect_scope = "temporary";
 	return {
 		unit,
@@ -191,16 +192,16 @@ export function commandUnit(node: SyntaxNode, context: BashAnalysisContext, invo
 	};
 }
 
-export function dynamicCommandUnit(node: SyntaxNode, context: BashAnalysisContext): ShellUnit | undefined {
+export function dynamicCommandUnit(node: SyntaxNode, context: BashAnalysisContext): ParsedCommand["unit"] | undefined {
 	const { facts: raw, globVariant } = resolveCommand(node, context);
 	const facts = unwrapCommand(raw);
 	const effective = effectiveCommand(facts);
 	if (shellInvocation(effective) !== "dynamic") return undefined;
-	return executionUnit(node, [raw, facts, effective], false, true, globVariant);
+	return executionUnit(node, context.cwd, [raw, facts, effective], false, true, globVariant);
 }
 
 function executionUnit(
-	node: SyntaxNode, views: CommandFacts[], remember: boolean, opaque: boolean, globVariant: CommandFacts | undefined,
+	node: SyntaxNode, cwd: Directories, views: CommandFacts[], remember: boolean, opaque: boolean, globVariant: CommandFacts | undefined,
 ): ParsedCommand["unit"] {
 	if (globVariant) {
 		const unwrapped = unwrapCommand(globVariant);
@@ -213,7 +214,7 @@ function executionUnit(
 	return {
 		action: "execute",
 		target: { kind: "command", value: normalizeCommandNode(node) },
-		commands,
+		commands, directories: knownDirectories(cwd),
 		...(opaque && { analysisFact: "shell.run-opaque-input" }),
 		remember,
 	};
@@ -221,6 +222,19 @@ function executionUnit(
 
 export function commandFacts(node: SyntaxNode, context: BashAnalysisContext): CommandFacts {
 	return resolveCommand(node, context).facts;
+}
+
+function unresolvedArgument(node: SyntaxNode, source: string, context: BashAnalysisContext) {
+	const field: Exclude<ShellArg, string> = { source };
+	for (const { text: name } of node.descendantsOfType("variable_name")) {
+		if (!sensitiveName.test(name)) continue;
+		const binding = context.variables.get(name);
+		if (binding && binding !== UNSET && "startup" in binding && binding.startup !== UNSET && binding.startup.value) {
+			readVariable(name, context);
+			field.sensitive = true;
+		}
+	}
+	return field;
 }
 
 function resolveCommand(node: SyntaxNode, context: BashAnalysisContext) {
@@ -239,6 +253,11 @@ function resolveCommand(node: SyntaxNode, context: BashAnalysisContext) {
 	const loopVariables = context.loopVariables && hasDefaultIFS(context) ? context.loopVariables : undefined;
 	const values = words.map((word, index) => {
 		if (word.literal !== undefined) return { value: word.literal, field: word.literal };
+		if (word.node.type === "process_substitution") {
+			exactWords = false;
+			const field = { source: word.source, singleField: true as const };
+			return { value: field, field };
+		}
 		const field = loopVariables && plainField(word.source, context, loopVariables);
 		if (field !== undefined) {
 			contextResolved = true;
@@ -254,7 +273,7 @@ function resolveCommand(node: SyntaxNode, context: BashAnalysisContext) {
 		if (!resolved || resolved.value.includes(NUMERIC_FIELD) || (resolved.fileDirectory !== undefined && !resolved.temporary)) {
 			// 简单双引号标量即使值未知也只占一个参数；"$@" 和裸展开没有这个保证。
 			const scalar = /^"\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})"$/u.test(word.source);
-			const field = { source: word.source };
+			const field = unresolvedArgument(word.node, word.source, context);
 			return { value: scalar ? { ...field, singleField: true as const } : field, field };
 		}
 		const singleField = word.source === word.node.text && !resolved.value.includes("\0") && (

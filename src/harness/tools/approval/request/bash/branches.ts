@@ -36,6 +36,10 @@ export interface BashAnalysisContext {
 	exitTrap: string | undefined;
 }
 
+export function knownDirectories(cwd: Directories): string[] {
+	return cwd.filter(dir => dir !== UNKNOWN_DIRECTORY).map(dir => dir.value);
+}
+
 export function cloneContext(context: BashAnalysisContext): BashAnalysisContext {
 	return { ...context, variables: new Map(context.variables) };
 }

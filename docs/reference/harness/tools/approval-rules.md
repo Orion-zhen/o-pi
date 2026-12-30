@@ -125,7 +125,7 @@ Shell 事实可由分析器、写入目标 `path_globs` 或 `commands` 中任一
 
 ```jsonc
 "facts": {
-  "history.read": { "commands": { "read-file": { "arg_globs": ["**/*.bash_history", "**/*.zsh_history", "**/PSReadLine/ConsoleHost_history.txt", "**/*.custom_history"] } } },
+  "history.read": { "commands": { "read-file": { "path_globs": ["**/*.bash_history", "**/*.zsh_history", "**/PSReadLine/ConsoleHost_history.txt", "**/*.custom_history"] } } },
   "project.deploy": {
     "action": "ask", "reason": "This operation may deploy the project or publish build artifacts.",
     "commands": {
@@ -138,17 +138,19 @@ Shell 事实可由分析器、写入目标 `path_globs` 或 `commands` 中任一
 ```
 
 - `command` 的首项用 glob 匹配程序的基本名称，后续各项按位置匹配。整项 `"*"` 占一个参数，不能匹配缺失的位置。`{a,b}` 接受 `a` 或 `b` 两个字面值，不能嵌套。`foo*`、`?` 仍按字面匹配。`command`、`except` 和 `pipeline` 的命令前缀都遵循这条约定。旧配置中单独的 `"*"` 不再只匹配星号本身。规则检查直接调用和解析器可解包的调用。Windows 上明确指定 `sc`、`sc.exe` 或两者的组合 `{sc,sc.exe}` 时，程序名和第一个操作名不区分大小写。Git、Docker、Podman、`gh` 和下述包管理器还会在全局选项后匹配子命令。例如 `["git", "push"]` 匹配 `git -C repo push`，不匹配 `git -C push status` 或 `git log --grep push`。
-- 不设 `exact: true` 和 `arg_globs` 时，`["git", "子命令", "--选项"]` 和 `["wget", "--选项"]` 会在 `--` 之前查找该选项，不要求它紧跟子命令或程序名。Git 匹配完整参数，wget 也匹配 `--选项=值`。例如 `git reset HEAD --hard` 命中硬重置规则，`git reset HEAD -- --hard` 中的 `--hard` 是路径，不命中。
-- 同样不设 `exact: true` 和 `arg_globs` 时，`["curl", "选项"]` 在 `--` 之前按选项前缀匹配。`rm`、`chmod`、`chown` 的规则以选项开头时，列出的每组参数都必须出现，顺序不限。短选项可以合写，`--` 之后的文本不算选项，文件名和权限值仍按整个参数匹配。
-- `exact: true` 要求没有尾随参数。`arg_globs` 要求前缀之后至少一个参数完整匹配任一 glob，区分大小写。两者不能同用。匹配同时检查原文和统一分隔符、折叠 `.` 与 `..` 后的文本。值未知时检查去掉外层引号的源词，不展开变量。匹配不区分文件名、搜索词和选项值。例如 `grep -F .env README.md` 和 `grep -f .env README.md` 都命中 `configuration.read-sensitive`，默认询问。
+- `exact: true` 要求没有尾随参数。`exact: true`、`arg_globs` 和 `path_globs` 三者互斥。
+- `arg_globs` 匹配命令前缀之后的完整参数文本，区分大小写。它不补全工作目录，不折叠 `..`，也不把配置里的 `$HOME` 展开成目录。未知参数按去掉外层引号的源词检查。
+- `path_globs` 匹配命令的路径候选。相对路径按执行处的工作目录解析，包括 `cd` 或 `Set-Location` 后的候选目录。普通参数按原值解析，不拆分 `--name=value`。搜索词或内容也可能是路径，例如 `grep -F .env README.md` 仍会命中敏感文件规则。`command: ["*"]` 检查所有已知参数路径，包括上传文件和普通输出参数。指定程序时按对应程序的文件操作检查，目标不确定时可触发询问。
+- `git` 在子命令后查找选项，`--` 后的文本不算选项。`rm`、`chmod`、`chown` 的规则以选项开头时，列出的每组参数都必须出现，顺序不限。短选项可以合写，文件名和权限值仍按整个参数匹配。
+- `curl`、`wget` 和 PowerShell Web 命令按选项名匹配上传选项，支持 `--选项=值`、`-d值` 等形式。规则指定了上传选项时，`arg_globs` 只检查该选项绑定的值。只指定程序名时，`arg_globs` 仍检查所有参数。
 - `except` 只用于 `command` 规则。每项是含程序名的命令前缀，任一项确定匹配，只跳过当前命令候选的这条规则。其他候选、规则和命令照常检查。例外要求能确认匹配，不把用于触发审批的推测视作豁免依据。用户配置省略 `except` 时继承默认列表，指定数组时整体替换，`[]` 清除全部例外。
-- `pipeline` 至少包含两个阶段，按顺序匹配同一条管道，中间可以有其他命令。每个阶段写成命令前缀数组，或用 `{ "command": [...], "arg_globs": [...] }` 限定该阶段的参数。阶段不能嵌套管道。例如 `[["build-tool", "pack"], ["corp-publish"]]` 匹配 `build-tool pack | gzip | corp-publish`，不匹配反向顺序或两条独立管道。命中时显示整条管道，不按单个阶段记忆授权。
+- `pipeline` 至少包含两个阶段，按顺序匹配同一条管道，中间可以有其他命令。每个阶段写成命令前缀数组，或用带 `command` 和 `arg_globs` 或 `path_globs` 的对象限定该阶段的参数或路径。阶段不能嵌套管道。例如 `[["build-tool", "pack"], ["corp-publish"]]` 匹配 `build-tool pack | gzip | corp-publish`，不匹配反向顺序或两条独立管道。命中时显示整条管道，不按单个阶段记忆授权。
 - 每个分类器只能选 `command` 或 `pipeline`。`platform` 限制运行平台（`linux`、`darwin` 或 `win32`），`shell` 限制发起调用的工具（`bash` 或 `powershell`）。两个条件都省略时不限，同时指定时必须都满足。事实或组合上的 `shell` 限制整条规则，分类器不能放宽所属事实的范围。
 - PowerShell 按程序基本名称匹配，不区分该名称的大小写。共享规则不会把 PowerShell 别名或参数自动翻译成 Unix 命令或选项。内置的 `read-file` 用同一份路径列表检查 `cat` 和 `Get-Content`。
 
 Docker 和 Podman 共用 `container-*` 规则。例如，`podman inspect prune` 命中 `container-remove` 的查询例外，不需审批。`podman push prune` 也命中该例外，但仍由 `container-push` 要求审批。`container-remove` 的 `arg_globs` 匹配参数，不判断该参数是不是操作名，因此 `docker --context rm build .` 也会命中。
 
-`remote-rsync` 的 `arg_globs` 同时覆盖 `host:file` 和 `host:/dir/file`。即使主机名未知，源参数 `"$host:/dir/file"` 也会命中。`find-env-to-cat` 只在 `find` 阶段检查 `.env` 模式，后面同一管道还必须出现 `xargs cat`。
+`remote-rsync` 检查 `rsync` 的远端源和目标，包括 `host:file` 和 `host:/dir/file`。即使主机名未知，源参数 `"$host:/dir/file"` 也会命中。远端地址不作为本地上传文件。`find-env-to-cat` 只在 `find` 阶段检查 `.env` 模式，后面同一管道还必须出现 `xargs cat`。
 
 `git-clean-force` 识别合写的 `-f`。只有可确认 `-n` 或 `--dry-run` 生效时才跳过这条规则。含空格的字面路径不影响预演判断。`--` 后的 `-n` 是路径，不构成预演。
 
@@ -157,6 +159,14 @@ Git 全局选项取值后才匹配子命令。`git -C "$dir" status` 中，`-C` 
 `["systemctl", "*"]` 和 `["launchctl", "*"]` 的 `"*"` 匹配全局选项之后的操作名。`systemctl --user` 没有操作名，`systemctl -H status restart nginx` 的操作是 `restart`。`["service", "*", "*"]` 要求服务名和操作名都存在。`service nginx status` 命中查询例外，`service status restart` 不命中。若服务名来自可能分词或展开为多个文件名的参数，就不能确认 `status` 的位置，仍需审批。
 
 Bash 读取 `.env`、`.env.local` 或 `.env.production` 等敏感配置时默认询问。同一次调用还命中对外传输规则时，`configuration.exfiltrate` 直接拒绝。以 `.env.example`、`.env.sample` 或 `.env.template` 结尾的文件按模板处理，不因该文件名询问。普通 `config.yaml` 和 `config.yml` 也不命中这条规则。SSH 私钥和云凭据仍由 `credential.read` 默认拒绝。
+
+`credential.access-opi` 检查命令的路径参数和重定向目标，只保护执行端 Pi 用户目录下的 `auth.json`。Bash 输入重定向用 `command: ["<"]` 匹配。
+
+指定 `dd` 时，`path_globs` 检查 `of=` 指定的输出路径。指定传输命令时，`path_globs` 检查本地上传文件。`curl -d @.env` 读取 `.env`，`curl --data-raw @.env` 只发送字面文本。`scp` 和 `rsync` 不把远端地址或 `-i` 登录密钥当作上传文件，选项仍按普通命令前缀匹配。上传路径未知时，审批器不把参数源码当作文件路径。
+
+普通上传默认询问。直接发送敏感环境变量，或用 `echo`、`printf`、`Write-Output` 输出敏感值后通过管道上传，默认拒绝。普通认证头不触发上传规则。仅凭局部变量名或未设置的环境变量名不会拒绝上传。
+
+解释器规则中的 `-` 表示从标准输入执行脚本，包括 Python 和 Node 省略 `-` 的写法。`python -m json.tool` 和 `node parse.js` 把标准输入当数据。审批器还检查脚本位置上的下载替换和内联解码执行，不解码或执行载荷。
 
 `/approval-check git push origin main` 显示 `network.write-external` 下的 `git-push`。在该事实的 `commands` 下设置 `"git-push": false` 只禁用 Git 推送规则，不影响容器镜像推送。仍由分析器识别的条件显示为 `analysis`。
 
@@ -227,19 +237,19 @@ Bash 读取 `.env`、`.env.local` 或 `.env.production` 等敏感配置时默认
 }
 ```
 
-`write`、`edit` 的 `path_globs` 匹配目标文件，Shell 的 `path_globs` 匹配分析器识别的写重定向目标。普通命令参数不是写入目标，要匹配它们，应在 `commands` 分类器中使用 `arg_globs`。
+`write`、`edit` 的 `path_globs` 匹配目标文件。Shell 事实上的 `path_globs` 匹配分析器识别的写入目标。命令和管道阶段上的 `path_globs` 只匹配该命令的路径。
 
 `path_globs` 的目标转为使用 `/` 的绝对路径，技能保留 `skill://`。glob 使用 picomatch，`*` 匹配一个路径段，`**` 跨段，数组任一命中即可。
 
-`path_globs` 和 `arg_globs`（包括管道阶段）都可以用目标工作区的目录变量作为第一个完整路径段：
+`path_globs`（包括命令和管道阶段）可以用目标工作区的目录变量作为第一个完整路径段：
 
-- `$HOME/.ssh/id_*` 中的 `$HOME` 表示当前用户的主目录，适用于 Windows、macOS 和 Linux。
+- `$HOME` 表示执行端用户的主目录。`$PI_CODING_AGENT_DIR` 表示执行端实际使用的 Pi 用户目录，默认是 `~/.pi/agent`。
 - `$NAME`、`${NAME}` 和 PowerShell 的 `$env:NAME` 读取目标机器的环境变量。例如 `${XDG_CONFIG_HOME}/gh/hosts.yml` 要求目标机器已设置 `XDG_CONFIG_HOME`。
 - Windows 还支持 `%APPDATA%/GitHub CLI/hosts.yml`、`%ProgramFiles(x86)%/**`。其他平台只跳过对应的 `%NAME%` 模式。同一列表的其他模式仍生效。列表中没有适用模式时，不匹配任何目标。
 
-变量在加载配置时按目标机器的启动环境解析。远程工作区只查询规则引用的远端目录变量，命令内的赋值和 Shell 工具的过滤配置不会改变规则指向的目录。当前平台适用的变量必须指向绝对路径，否则配置加载失败。变量值按字面目录匹配，Windows 忽略目录前缀的大小写。后缀仍按原有 glob 规则匹配。`arg_globs` 不会把相对参数补全到变量目录。
+变量在加载配置时按目标机器的启动环境解析。远程工作区只查询规则引用的远端目录变量，命令内的赋值和 Shell 工具的过滤配置不会改变规则指向的目录。当前平台适用的变量必须指向绝对路径，否则配置加载失败。变量值按字面目录匹配，Windows 忽略目录前缀的大小写。后缀仍按原有 glob 规则匹配。
 
-Shell 默认的 `filesystem.write-system-path` 使用 `arg_globs`，只检查指定文件操作命令的参数，不把相对参数补全为绝对路径。`cp /etc/hosts ./hosts` 即使只从系统目录读取，也会命中。`ls /etc/hosts` 和单纯写重定向不命中这条规则。要按重定向目标审批，可另配 Shell `path_globs`。
+Shell 默认的 `filesystem.write-system-path` 使用命令上的 `path_globs`，只检查指定文件操作命令的路径。`cp /etc/hosts ./hosts` 即使只从系统目录读取，也会命中。`ls /etc/hosts` 和单纯写重定向不命中这条规则。要按重定向目标审批，可另配 Shell `path_globs`。
 
 ## webfetch 网络范围
 

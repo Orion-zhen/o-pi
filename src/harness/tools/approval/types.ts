@@ -19,7 +19,7 @@ export interface ShellPathTarget {
 }
 
 /** 未知参数保留源词，不作为字面值。 */
-export type ShellArg = string | { source: string; singleField?: true; unresolved?: true; generatedFile?: GeneratedFile; guidPrefix?: string; elements?: readonly string[] };
+export type ShellArg = string | { source: string; singleField?: true; unresolved?: true; sensitive?: true; generatedFile?: GeneratedFile; guidPrefix?: string; elements?: readonly string[] };
 export type ShellArgv = readonly [program: string, ...args: ShellArg[]];
 
 export interface ShellPipeline {
@@ -28,10 +28,13 @@ export interface ShellPipeline {
 	stages: ShellArgv[][];
 }
 
+type CommandContext = { commands: ShellArgv[]; directories: string[] };
+
 export type ShellUnit = (
-	| { action: "execute"; target: CommandTarget; commands?: ShellArgv[] }
+	| { action: "execute"; target: CommandTarget; commands?: never }
+	| ({ action: "execute"; target: CommandTarget } & CommandContext)
 	| { action: "write_redirect"; target: CommandTarget | ShellPathTarget | { kind: "path-suffix"; value: string }; commands?: never }
-	| { action: "write_file"; target: ShellPathTarget; commands: ShellArgv[] }
+	| ({ action: "write_file"; target: ShellPathTarget } & CommandContext)
 	| { action: "create_directory"; target: ShellPathTarget; commands?: never }
 ) & {
 	analysisFact?: "shell.run-opaque-input" | "system.disrupt-host";
@@ -51,8 +54,7 @@ export interface WebFetchTarget {
 	addresses: readonly string[];
 }
 
-export interface ShellApprovalRequest {
-	tool: ShellName;
+export type ShellApprovalRequest = ({ tool: "bash" } | { tool: "powershell"; homeDirectory: string }) & {
 	cwd: string;
 	units: ShellUnit[];
 	pipelines: ShellPipeline[];
@@ -114,8 +116,9 @@ export interface PathGlob {
 export type ShellScope = { shell?: ShellName };
 
 export type CommandRule<G = PathGlob> = { command: ShellCommandPrefix; except?: ShellCommandPrefix[] } & (
-	| { exact: true; arg_globs?: never }
-	| { exact?: false; arg_globs?: G[] }
+	| { exact: true; arg_globs?: never; path_globs?: never }
+	| { exact?: false; arg_globs?: string[]; path_globs?: never }
+	| { exact?: false; arg_globs?: never; path_globs: G[] }
 );
 
 export type ShellPolicyCommandMatcher = ShellScope & { classifier: string } & (CommandRule | { pipeline: CommandRule[] });

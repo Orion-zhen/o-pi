@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { SyntaxNode } from "../../../../platform/syntax-tree/types.ts";
 import type { ShellUnit } from "../../types.ts";
-import { UNKNOWN_DIRECTORY, type BashAnalysisContext } from "./branches.ts";
+import { knownDirectories, UNKNOWN_DIRECTORY, type BashAnalysisContext } from "./branches.ts";
 import { resolveShellWord } from "./command.ts";
 import { displayTemporaryPath, resolvePathCandidates } from "./state.ts";
 import { normalizeSource, requiredField } from "./syntax.ts";
@@ -14,6 +14,12 @@ function pathSuffix(value: string): string | undefined {
 
 export function redirectUnits(node: SyntaxNode, context: BashAnalysisContext): ShellUnit[] {
 	const operator = node.children.find(child => !child.isNamed)?.text;
+	if (operator === "<") {
+		const file = resolveShellWord(requiredField(node, "destination"), context, "redirect");
+		if (!file?.value) return [];
+		return [{ action: "execute", target: { kind: "command", value: normalizeSource(node.text) }, remember: false,
+			commands: [[operator, file.value]], directories: knownDirectories(context.cwd) }];
+	}
 	if (operator === ">&") {
 		if (node.childForFieldName("descriptor") !== null) return [];
 	} else if (!operator || ![">", ">>", ">|", "&>", "&>>"].includes(operator)) return [];

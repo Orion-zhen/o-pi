@@ -3,6 +3,7 @@ import { mkdir, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { findPowerShell } from "../platform/process/shell-config.ts";
+import { getAgentDir } from "../platform/storage/agent-paths.ts";
 import { isFullyQualifiedPath } from "../platform/storage/paths.ts";
 import { safeRealpath } from "./resources/paths.ts";
 import { NodeNativeFileSystem } from "./filesystem/platform/node/native-filesystem.ts";
@@ -12,6 +13,7 @@ export interface WorkspaceSite {
 	platform: NodeJS.Platform;
 	paths: typeof path;
 	homeDirectory: string;
+	agentDirectory: string;
 	temporaryDirectory: string;
 	canonicalTemporaryDirectory?: string | undefined;
 	hasPowerShell: boolean;
@@ -26,6 +28,7 @@ export interface WorkspaceSite {
 const sessionCwd = (ctx: { cwd: string }) => ctx.cwd;
 export const hostSite: WorkspaceSite = {
 	get platform() { return process.platform; }, paths: path,
+	get agentDirectory() { return path.resolve(getAgentDir()); },
 	get homeDirectory() { return os.homedir(); }, get temporaryDirectory() { return os.tmpdir(); },
 	get canonicalTemporaryDirectory() {
 		const dir = this.temporaryDirectory;

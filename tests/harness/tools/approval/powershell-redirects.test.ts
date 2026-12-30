@@ -11,7 +11,7 @@ function inspect(command: string) {
 	return buildPowerShellApprovalRequest(command, { command, cwd: "C:/Temp/repo", env: {} }, site);
 }
 function decide(request: Awaited<ReturnType<typeof inspect>>, pattern: string) {
-	const path_globs = resolvePathGlobs([pattern], "path", { paths: path.win32, homeDirectory: site.homeDirectory, bindings: [] });
+	const path_globs = resolvePathGlobs([pattern], { paths: path.win32, homeDirectory: site.homeDirectory, agentDirectory: "C:/Users/Dev/.pi/agent", bindings: [] });
 	return evaluateShellGatePolicy(request, { windows: true, default_action: "allow", combinations: {}, facts: {
 		protected: { action: "deny", reason: "protected", commands: [], path_globs },
 		"shell.run-opaque-input": { action: "ask", reason: "unknown", commands: [] },

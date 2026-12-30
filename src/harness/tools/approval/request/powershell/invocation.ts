@@ -4,7 +4,8 @@ import type { SyntaxNode } from "../../../../platform/syntax-tree/types.ts";
 import type { ShellArg, ShellArgv } from "../../types.ts";
 import { cmdInput } from "./cmd-input.ts";
 import { argumentsFor, changesCommandBindings, contentWriteTarget, modeledCmdlets, outputVariables, standalone, temporaryCommand, wordValues, writesSessionState } from "./commands.ts";
-import { guidDirectoryPrefix, invalidate, type Binding, type Environment, type Flow } from "./state/flow.ts";
+import { guidDirectoryPrefix, invalidate, lookup, variable, type Binding, type Environment, type Flow } from "./state/flow.ts";
+import { sensitiveName } from "../../rules/sensitive.ts";
 import { visibleFunctions } from "./state/functions.ts";
 import { CHOICE_LIMIT, filePath, locationChange, locations, type Location } from "./state/locations.ts";
 import { pathResult } from "./queries.ts";
@@ -13,6 +14,20 @@ import { temporaryFileOperand } from "./data/temp-file.ts";
 import { pushUnit, type AnalysisState, type ScriptInput } from "./units.ts";
 
 type ParsedCommand = ReturnType<typeof powerShellCommand>;
+
+function unresolvedArgument({ source, expression }: PowerShellWord, flow: Flow, env: Environment): ShellArg {
+	const arg: Exclude<ShellArg, string> = { source, unresolved: true };
+	if (!expression) return arg;
+	// 紧贴原生程序选项的变量可能属于同一个 token。
+	const tokens = expression.type === "command_parameter" || expression.type === "generic_token"
+		? Array.from(source.matchAll(/(?<!`)\$(?:env:\w+|\{env:\w+\})/giu), match => match[0])
+		: expression.descendantsOfType(["variable", "braced_variable"]).map(node => node.text);
+	for (const token of tokens) {
+		const key = variable(token, flow);
+		if (key?.scope === "env" && sensitiveName.test(key.name) && lookup(key, flow, env).values.some(Boolean)) arg.sensitive = true;
+	}
+	return arg;
+}
 
 function bindOperands({ operator, name, args: rawArgs, hasRedirection }: ParsedCommand, flow: Flow, env: Environment, piped: boolean) {
 	const literalName = name.value?.toLowerCase();
@@ -88,7 +103,7 @@ export function inspectInvocation(node: SyntaxNode, syntax: ParsedCommand, flow:
 		changesBindings ||= definitions.length > 0 && !local;
 		for (const body of definitions) bodies.set(body.id, body);
 		for (const values of variants) {
-			const operands: ShellArg[] = args.map((arg, i) => values[i] ?? modeledArgs.get(arg) ?? { source: arg.source, unresolved: true });
+			const operands = args.map((arg, i) => values[i] ?? modeledArgs.get(arg) ?? unresolvedArgument(arg, flow, state.env));
 			commands.push([path.win32.basename(key), ...operands]);
 			const writePath = writeIndex === undefined ? undefined : operands[writeIndex];
 			const providerArgs = writePath === undefined ? operands : [writePath];
@@ -124,6 +139,7 @@ export function inspectInvocation(node: SyntaxNode, syntax: ParsedCommand, flow:
 	}
 	const analysisNote = reason ?? argumentNote;
 	pushUnit(state, { action: "execute", target: { kind: "command", value: input.code.slice(node.startIndex, node.endIndex).trim() }, commands,
+		directories: before.flatMap(([cwd]) => typeof cwd === "string" ? [cwd] : []),
 		remember: remember && !reason && !bodies.size, ...(reason && { analysisFact: "shell.run-opaque-input" }),
 		...(analysisNote && { analysisNote }), ...(temporary && !reason && { effect_scope: "temporary" }) });
 	for (const target of paths?.directories ?? []) {

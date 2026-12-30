@@ -10,9 +10,9 @@ import { buildBashApprovalRequest } from "../../../../src/harness/tools/approval
 
 vi.mock("node:path", async (load) => ({ default: (await load<typeof import("node:path")>()).win32 }));
 
-const windows = { paths: path.win32, homeDirectory: "C:/Users/Dev", temporaryDirectory: "D:/Temp" };
+const windows = { agentDirectory: "C:/Users/Dev/.pi/agent", paths: path.win32, homeDirectory: "C:/Users/Dev", temporaryDirectory: "D:/Temp" };
 const runtime = workspaceApprovalPaths(windows);
-const pathGlobs = (...patterns: string[]) => resolvePathGlobs(patterns, "path", { ...windows, bindings: [] });
+const pathGlobs = (...patterns: string[]) => resolvePathGlobs(patterns, { ...windows, bindings: [] });
 
 function bashRequest(command: string, cwd: string) {
 	return buildBashApprovalRequest(command, { command, cwd, env: {} }, { runtime });
@@ -42,8 +42,8 @@ it("Windows 上审批远端写入和重定向时只使用 Linux 路径与 HOME",
 	expect(shell.cwd).toBe(cwd);
 	expect(file.unit.target).toEqual({ kind: "path", value: `${cwd}/OUT` });
 	expect(redirect?.target).toEqual(file.unit.target);
-	const variables = { paths: path.posix, homeDirectory: home, bindings: [] };
-	const globs = resolvePathGlobs(["$HOME/repo/**", "%SystemRoot%/**"], "path", variables);
+	const variables = { paths: path.posix, homeDirectory: home, agentDirectory: `${home}/.pi/agent`, bindings: [] };
+	const globs = resolvePathGlobs(["$HOME/repo/**", "%SystemRoot%/**"], variables);
 	expect(variables.bindings).toEqual([]);
 	expect(matchesExactPath(file.unit.target.value, globs)).toBe(true);
 	expect(matchesExactPath("/home/dev/repo/OUT", globs)).toBe(false);

@@ -169,16 +169,16 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 		if (call?.kind === "create") {
 			const commands: ShellArgv[] = [["mktemp"]];
 			const directory = temporaryFileDirectory(branch.flow, env);
-			if (directory) pushUnit(state, { action: "write_file", target: temporaryFileTarget(directory), commands, remember: false,
+			if (directory) pushUnit(state, { action: "write_file", target: temporaryFileTarget(directory), commands, directories: [], remember: false,
 				...(!input.depth && input.code === state.display && { source: expr.text }) });
-			else pushUnit(state, { action: "execute", target: { kind: "command", value: expr.text }, commands, remember: false,
+			else pushUnit(state, { action: "execute", target: { kind: "command", value: expr.text }, commands, directories: [], remember: false,
 				analysisFact: "shell.run-opaque-input", analysisNote: describe("Unresolved temporary directory", expr.startIndex, expr.endIndex) });
 			yield ["error", branch.flow];
 			return { commands, output: { type: call.type, values: [undefined], ...(directory && { tempFileDirectory: directory }) } };
 		}
 		if (call?.kind === "read") {
 			const commands = fileReadCommands(call.operand, call.type === "string", branch.flow, env, processCwd);
-			pushUnit(state, { action: "execute", target: { kind: "command", value: expr.text }, commands, remember: false });
+			pushUnit(state, { action: "execute", target: { kind: "command", value: expr.text }, commands, directories: [], remember: false });
 			if (branch.flow.uncertain === "bindings") opaque(expr, "Uncertain method binding");
 			yield* embedded(call.operand, branch, depth + 1);
 			yield ["error", branch.flow];
@@ -186,7 +186,7 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 		}
 		const mutation = call?.kind === "mutation" && temporaryFileMutation(call, expr.text, branch.flow, env, dataType);
 		if (mutation) {
-			pushUnit(state, { ...mutation, remember: false, ...(!input.depth && { effect_scope: "temporary" }),
+			pushUnit(state, { ...mutation, directories: [], remember: false, ...(!input.depth && { effect_scope: "temporary" }),
 				...(!input.depth && input.code === state.display && { source: expr.text }) });
 			for (const arg of call.args) yield* embedded(arg, branch, depth + 1);
 			yield ["error", branch.flow];
@@ -298,7 +298,7 @@ export function analyzePowerShell(tree: SyntaxTreeDocument, input: ScriptInput, 
 				if (argument && value === undefined) yield* visit(argument, branch, depth + 1);
 				const commands: ShellArgv[] = argument ? wordValues({ expression: argument, value }, branch.flow, env)
 					.map(v => ["exit", v ?? { source: argument.text, unresolved: true }]) : [["exit"]];
-				pushUnit(state, { action: "execute", target: { kind: "command", value: node.text }, commands, remember: false });
+				pushUnit(state, { action: "execute", target: { kind: "command", value: node.text }, commands, directories: [], remember: false });
 				yield ["exit", branch.flow];
 				// 参数求值可能失败，保留异常和继续执行的路径，不推断退出码类型。
 				if (argument && value === undefined) { yield ["error", branch.flow]; return branch.flow; }

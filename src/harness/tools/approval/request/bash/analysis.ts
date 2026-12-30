@@ -202,17 +202,20 @@ async function analyzeSimpleUnits(
 			for (const assignment of assignments) recordAssignment(assignment, invocation);
 			return { variant, invocation, command: commandUnit(node, variant, invocation) };
 		});
-		const seenOpaque = new Set<string>();
-		function append(unit: ShellUnit | undefined): void {
+		const seenOpaque = new Map<string, ShellArgv[]>();
+		function append(unit: ReturnType<typeof dynamicCommandUnit>, stage?: ShellArgv[]): void {
 			if (!unit) return;
 			if (contexts.length > 1 && unit.analysisFact) {
-				const key = JSON.stringify([unit.commands, unit.remember, unit.effect_scope]);
-				if (seenOpaque.has(key)) return;
-				seenOpaque.add(key);
+				const key = JSON.stringify([unit.commands, unit.directories, unit.remember, unit.effect_scope]);
+				const previous = seenOpaque.get(key);
+				if (previous) { stage?.push(...previous); return; }
+				seenOpaque.set(key, unit.commands);
 			}
 			pushUnit(state, unit);
+			stage?.push(...unit.commands);
 		}
 		const pipeline = inPipeline(node);
+		const stage = state.stage && belongsToStage(node, state.stage.node) ? state.stage.commands : undefined;
 		if (contexts.length > 1 && (pipeline || calls.some(({ command }) => !command.concreteExecution))) append(dynamicCommandUnit(node, context));
 		const checkedDirectories = new Set<Directories>();
 		const destinations = [];
@@ -224,7 +227,7 @@ async function analyzeSimpleUnits(
 				checkedDirectories.add(variant.cwd);
 				append(dynamicCommandUnit(node, { ...variant, variables: new Map() }));
 			}
-			append(command.unit);
+			append(command.unit, stage);
 			paths.push(...await analyzeCommand(node, variant, invocation, command, state));
 			// 同名函数可能取代内建 cd，不能按内建命令的退出状态收窄。
 			destinations.push(variant.functionNames.has(command.invoked.program ?? "") ? undefined : command.cdTarget);
@@ -245,7 +248,6 @@ async function analyzeCommand(
 	node: SyntaxNode, context: BashAnalysisContext, invocation: BashAnalysisContext,
 	command: ReturnType<typeof commandUnit>, state: BashAnalysisState,
 ): Promise<Paths> {
-	if (state.stage && belongsToStage(node, state.stage.node)) state.stage.commands.push(...command.unit.commands);
 	if (command.nestedShell !== undefined) {
 		const nestedContext: BashAnalysisContext = {
 			functionNames: context.functionNames, definitions: new Map(), plainBindings: false, bash: command.nestedShell.bash,
